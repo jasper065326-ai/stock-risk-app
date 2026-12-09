@@ -16,7 +16,7 @@ st.set_page_config(
     layout="wide"
 )
 
-st.title("jasper 交易風險管理")
+st.title("交易風險管理")
 st.caption("行情查詢｜指標狀態｜資金試算｜交易紀錄")
 st.info(
     "本工具僅供教育與計算練習，不提供任何個股買賣建議，也不保證獲利。"
