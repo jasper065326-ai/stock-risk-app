@@ -16,8 +16,16 @@ st.set_page_config(
     layout="wide"
 )
 
-st.title("📈 股票資金管理 V3.2")
-st.caption("股票行情｜技術分析｜資金管理｜交易風險")
+st.title("Jasper 交易風險管理")
+st.caption("行情查詢｜指標狀態｜資金試算｜交易紀錄")
+st.info(
+    "本工具僅供教育與計算練習，不提供任何個股買賣建議，也不保證獲利。"
+    "投資有風險，請自行判斷並負擔盈虧。"
+)
+st.caption(
+    "本工具不收集、也不儲存個人資料。"
+    "交易紀錄只留在這次的瀏覽器工作階段，重新整理或關掉分頁後就會消失。"
+)
 
 # =========================
 # 1. 股票資料查詢
@@ -73,7 +81,9 @@ st.header("一、股票行情查詢")
 
 code = st.text_input(
     "輸入股票代號",
-    value="2330"
+    value="0050",
+    placeholder="例如 0050",
+    help="預設是 0050，只是拿來練習查詢，不是推薦標的。",
 )
 
 timeframe = st.radio(
@@ -113,8 +123,8 @@ st.caption(
 )
 
 st.caption(
-    "資料來源：Yahoo Finance。行情可能延遲，"
-    "當期K線可能尚未收盤。"
+    "行情來自第三方 Yahoo Finance（程式用 yfinance 讀取）。"
+    "資料可能延遲或錯誤，當期 K 線可能尚未收盤。"
 )
 
 # =========================
@@ -286,13 +296,13 @@ c3.metric("MA60", f"{last['MA60']:.2f}")
 if pd.notna(last["MA60"]):
 
     if latest_price > last["MA5"] > last["MA20"] > last["MA60"]:
-        st.write("🔴 均線呈多頭排列")
+        st.write("🔴 均線多頭排列（指標狀態描述，非買賣建議）")
 
     elif latest_price < last["MA5"] < last["MA20"] < last["MA60"]:
-        st.write("🟢 均線呈空頭排列")
+        st.write("🟢 均線空頭排列（指標狀態描述，非買賣建議）")
 
     else:
-        st.write("🟡 均線未呈完整多頭或空頭排列")
+        st.write("🟡 均線沒有排成完整的多頭或空頭（指標狀態描述，非買賣建議）")
 
 else:
     st.info("歷史資料不足，部分均線無法計算。")
@@ -302,13 +312,13 @@ if len(df) >= 2:
     prev = df.iloc[-2]
 
     if prev["DIF"] <= prev["Signal"] and last["DIF"] > last["Signal"]:
-        st.write("🔴 MACD 黃金交叉")
+        st.write("🔴 MACD：DIF 向上穿越 Signal（指標狀態描述，非買賣建議）")
 
     elif prev["DIF"] >= prev["Signal"] and last["DIF"] < last["Signal"]:
-        st.write("🟢 MACD 死亡交叉")
+        st.write("🟢 MACD：DIF 向下穿越 Signal（指標狀態描述，非買賣建議）")
 
     else:
-        st.write("MACD 尚未出現新的交叉訊號")
+        st.write("這根 K 線的 MACD 沒有新的交叉（指標狀態描述，非買賣建議）")
 
     h1 = prev["Histogram"]
     h2 = last["Histogram"]
@@ -325,7 +335,9 @@ if len(df) >= 2:
     elif h2 < 0 and h2 > h1:
         st.write("綠柱縮短：負向動能減弱")
 
-st.caption("技術指標僅供分析，不代表必然漲跌。")
+st.caption(
+    "上面只描述均線和 MACD 現在的狀態，不是買進或賣出訊號，也不是看多或看空的建議。"
+)
 
 # =========================
 # 5. 資金管理的計算公式
@@ -756,7 +768,7 @@ def breakeven_price(shares, entry, fee_rate, tax_rate, min_fee):
 
 def zero_share_message(shares_by_risk, shares_by_capital):
     """股數是 0 時要講明白，不要只秀一個 0。"""
-    headline = "風險太大或本金不足，建議不要進場"
+    headline = "依你設定的風險，算出來是 0 股（風險太大或本金不足）"
     if shares_by_risk <= 0 and shares_by_capital <= 0:
         detail = "一股的虧損就超過風險預算，而且本金也買不起一股（含買進手續費）。"
     elif shares_by_risk <= 0:
@@ -917,7 +929,7 @@ def build_plan(
     remaining_cash = round(capital - investment, 2)
     capital_usage_pct = round(investment / capital * 100, 2)
 
-    # 滑價和跳空只做情境，不回頭改建議股數。
+    # 滑價和跳空只做情境，不回頭改試算股數。
     stop_execution = stop * (1 - float(slippage_pct) / 100)
     gap_execution = stop_execution * (1 - float(gap_pct) / 100)
     if stop_execution < 0:
@@ -986,7 +998,7 @@ def resistance_assessment(entry, stop, resistance):
         return {"error": "要先讓停損價低於買進價，才能算到壓力的報酬。"}
     if resistance <= entry:
         return {
-            "error": "第一壓力價要高於買進價。壓力沒有在買進價上面，這筆多單沒有上檔空間。"
+            "error": "第一壓力價要高於買進價。壓力沒有高於買進價時，這個比值不會是正的報酬。"
         }
 
     risk = entry - stop
@@ -995,7 +1007,7 @@ def resistance_assessment(entry, stop, resistance):
     text = f"1:{rr:.2f}"
     warn = None
     if rr < 2:
-        warn = f"到第一壓力只有 {text}，報酬不夠，建議不要進場或等突破"
+        warn = f"到第一壓力只有 {text}，低於 1:2，不符合常見的風險報酬條件"
     return {
         "error": None,
         "rr": rr,
@@ -1006,9 +1018,9 @@ def resistance_assessment(entry, stop, resistance):
 
 
 def atr_stop_price(entry, atr, multiplier, product):
-    """建議停損 = 買進價 − 倍數 × ATR，再對齊升降單位。"""
+    """ATR 試算停損 = 買進價 − 倍數 × ATR，再對齊升降單位。"""
     if _is_blank(atr):
-        return None, "ATR 可以不填。填了之後會告訴你一個建議停損價。"
+        return None, "ATR 可以不填。填了之後會算出一個 ATR 試算停損。"
 
     entry = _as_float(entry)
     atr = _as_float(atr)
@@ -1020,16 +1032,16 @@ def atr_stop_price(entry, atr, multiplier, product):
 
     raw = entry - multiplier * atr
     if raw <= 0:
-        return None, "ATR 太大，建議停損會變成 0 或負數。請把倍數改小。"
+        return None, "ATR 太大，試算停損會變成 0 或負數。請把倍數改小。"
 
     price = round_to_tick(raw, product, "nearest")
     if price is None or price >= entry:
         price = round_to_tick(entry - tick_size(entry, product), product, "down")
     if price is None or price >= entry or price < 0.01:
-        return None, "建議停損沒有低於買進價，請把 ATR 或倍數調小。"
+        return None, "ATR 試算停損沒有低於買進價，請把 ATR 或倍數調小。"
 
     message = (
-        f"建議停損價 = 買進價 − {format_number(multiplier)} × ATR"
+        f"ATR 試算停損 = 買進價 − {format_number(multiplier)} × ATR"
         f" = {format_price(entry)} − {format_number(multiplier)} × {format_price(atr)}"
         f" = {format_price(raw)}，對齊升降單位後是 {format_price(price)} 元。"
     )
@@ -1094,7 +1106,7 @@ def scale_out_plan(plan):
     if one_r >= plan["target"]:
         return {
             "ok": False,
-            "message": "1R 的價格已經到達或超過目標價，不需要再分成兩段賣。",
+            "message": "1R 的價格已經到達或超過目標價，這個分批試算用不上。",
         }
 
     def net_at(price):
@@ -1376,7 +1388,7 @@ def formula_table(plan):
             "買進金額 + 買進手續費 ≤ 本金",
             f"{plan['shares_by_capital']:,} 股",
         ),
-        ("建議股數", share_how, f"{plan['shares']:,} 股"),
+        ("試算股數", share_how, f"{plan['shares']:,} 股"),
     ]
     return pd.DataFrame(rows, columns=["項目", "怎麼算", "結果"])
 
@@ -1444,16 +1456,20 @@ def render_resistance_block(plan, resistance):
     if assessment["warn"]:
         st.warning(assessment["warn"])
     else:
-        st.success(f"到第一壓力有 {assessment['text']}，達到 2 倍以上。")
+        st.success(
+            f"依你填的第一壓力價，報酬風險比是 {assessment['text']}，"
+            "達到常見的 1:2 條件。"
+        )
 
 
 def render_scale_out(plan):
     """分批出場：一半在 1R 賣，剩下的停損改到兩平。"""
     st.subheader("分批出場與移動停損")
     st.caption(
-        "漲到 1 個 R（賺的價差等於每股風險）時先賣一半，"
-        "剩下的停損移到兩平價。兩平價有把手續費和證交稅算進去。"
-        "這樣若後來被停損，整筆大約不賺不賠；剩下的部位繼續等到原來的目標價。"
+        "這個試算假設：價格到 1 個 R（賺的價差等於每股風險）時先賣一半，"
+        "剩下的停損改到兩平價。兩平價有把手續費和證交稅算進去。"
+        "若剩下的部位後來停在兩平價，整筆大約不賺不賠；"
+        "若繼續到你填的目標價，再另算一列損益。"
     )
     result = scale_out_plan(plan)
     if not result["ok"]:
@@ -1527,7 +1543,7 @@ def render_liquidity(plan, avg_volume_lots):
                 f"計畫買進 {plan['shares']:,} 股，超過日均量的 1%"
                 f"（日均量 {format_number(checked['lots'])} 張"
                 f" = {checked['daily_shares']:,.0f} 股）。"
-                "部位太大，可能不好成交，建議減少股數。"
+                "依你填的日均量，試算股數超過 1%。"
             )
         else:
             st.success("計畫股數沒有超過日均量的 1%。")
@@ -1555,8 +1571,8 @@ def render_liquidity(plan, avg_volume_lots):
     )
     if down_loss > plan["loss_after"] + 0.001:
         st.warning(
-            "跌停價比停損價更差，實際虧損會大於計畫。"
-            "停損單遇到跌停可能根本成交不了。"
+            "依這個跌停價，虧損大於你填的停損虧損。"
+            "跌停時，掛在停損價的單可能沒有成交。"
         )
 
 
@@ -1581,9 +1597,9 @@ def render_plan(plan, resistance=None, avg_volume_lots=None):
 
     st.subheader("計算過程")
     st.caption(
-        "建議股數 = 風險股數和本金股數取較小值。"
+        "試算股數 = 風險股數和本金股數取較小值。"
         "風險股數只看買進價和停損價的價差，先不扣手續費；"
-        "本金股數會把買進手續費算進去，避免買了股票卻付不起手續費。"
+        "本金股數會把買進手續費算進去，避免買進金額加手續費超過本金。"
     )
     st.dataframe(
         formula_table(plan),
@@ -1592,19 +1608,19 @@ def render_plan(plan, resistance=None, avg_volume_lots=None):
     )
 
     if plan["shares"] <= 0:
-        st.caption("建議股數是 0，所以不再往下試算投入金額和損益。")
+        st.caption("試算股數是 0，所以不再往下算投入金額和損益。")
         return
 
     if plan["shares_by_risk"] < plan["shares_by_capital"]:
-        st.write("這次風險預算先到上限，建議股數等於風險股數。")
+        st.write("依你設定的風險預算，試算股數等於風險股數。")
     elif plan["shares_by_capital"] < plan["shares_by_risk"]:
-        st.write("這次本金先不夠（已含買進手續費），建議股數等於本金股數。")
+        st.write("依你設定的本金（已含買進手續費），試算股數等於本金股數。")
     else:
         st.write("風險股數和本金股數相同。")
 
     a, b = st.columns(2)
 
-    a.metric("建議股數（試算）", f"{plan['shares']:,} 股")
+    a.metric("試算股數", f"{plan['shares']:,} 股")
     b.metric("目標價", f"{format_price(plan['target'])} 元")
 
     a.metric("每股風險", f"{format_price(plan['risk_per_share'])} 元")
@@ -1674,14 +1690,15 @@ def render_plan(plan, resistance=None, avg_volume_lots=None):
             f"補充：未扣成本的停損虧損是 {plan['loss_before']:,.2f} 元，"
             f"沒有超過最大虧損 {plan['max_loss']:,.2f} 元。"
             f"把手續費和證交稅算進去之後，虧損變成 {plan['loss_after']:,.2f} 元，"
-            "會超過風險預算。若你希望連成本都控在預算內，就要再少買一點。"
-            "上面的建議股數仍依照價差計算，沒有偷偷改掉。"
+            "高於你設定的最大虧損。"
+            "若把成本也放進這個上限，試算股數會更少。"
+            "目前的試算股數仍只依價差計算。"
         )
 
     st.subheader("跳空風險模擬")
     st.caption(
-        "滑價和跳空只是更差的成交價情境，不會改變上面的建議股數。"
-        "建議股數仍然用你填的停損價來算。"
+        "滑價和跳空只是更差的成交價情境，不會改變上面的試算股數。"
+        "試算股數仍然用你填的停損價來算。"
     )
     st.write(f"滑價後停損成交價：{format_price(plan['stop_execution'])} 元")
     st.write(f"跳空情境成交價：{format_price(plan['gap_execution'])} 元")
@@ -1700,15 +1717,15 @@ def render_plan(plan, resistance=None, avg_volume_lots=None):
     st.write(f"達標後預估資產：{plan['cash_after_target']:,.2f} 元")
 
     if plan["profit_after"] < 0:
-        st.warning("扣完手續費和證交稅之後，就算漲到目標價仍然虧損。")
+        st.warning("依這筆試算，扣完手續費和證交稅之後，目標價的結果仍是虧損。")
     elif plan["net_rr"] is None:
         pass
     elif plan["net_rr"] >= 3:
-        st.success("淨報酬／風險達到 3 倍試算條件")
+        st.success("依這筆試算，扣成本後的報酬除以風險達到 3 倍。")
     elif plan["net_rr"] >= 2:
-        st.info("淨報酬／風險介於 2 至 3 倍")
+        st.info("依這筆試算，扣成本後的報酬除以風險介於 2 到 3 倍。")
     else:
-        st.warning("淨報酬／風險低於 2 倍")
+        st.warning("依這筆試算，扣成本後的報酬除以風險低於 2 倍。")
 
     render_scale_out(plan)
     render_liquidity(plan, avg_volume_lots)
@@ -1832,11 +1849,11 @@ gap_pct = st.number_input(
     step=0.5,
 )
 
-st.subheader("ATR 停損小幫手（可以不填）")
+st.subheader("ATR 試算停損（可以不填）")
 st.caption(
     "ATR 是平均真實波幅，單位是元。"
-    "建議停損 = 買進價 − 倍數 × ATR。常見倍數是 2。"
-    "按下按鈕後，上面的「預計停損價格」會改成建議價。"
+    "ATR 試算停損 = 買進價 − 倍數 × ATR。常見倍數是 2。"
+    "按下按鈕後，上面的「預計停損價格」會改成這個試算價。"
 )
 atr_value = st.number_input(
     "ATR（元，可以不填）",
@@ -1847,18 +1864,18 @@ atr_multiplier = st.number_input(
     "ATR 倍數",
     value=2.0,
     step=0.5,
-    help="建議停損 = 買進價 − 倍數 × ATR。",
+    help="ATR 試算停損 = 買進價 − 倍數 × ATR。",
 )
 atr_price, atr_message = atr_stop_price(entry, atr_value, atr_multiplier, product)
 st.caption(atr_message)
 if atr_price is not None:
     if st.button(
-        "用這個建議價當停損",
+        "把 ATR 試算價填進停損欄",
         key=f"apply_atr_{symbol}",
         on_click=apply_saved_stop,
         args=(stop_key, atr_price),
     ):
-        st.caption("已把建議停損價填進上面的停損欄。")
+        st.caption("已把 ATR 試算價填進上面的停損欄。")
 
 avg_volume_lots = st.number_input(
     "日均量（張，可以不填）",
@@ -1939,7 +1956,7 @@ if "open_positions" not in st.session_state:
     st.session_state.open_positions = []
 
 with st.form("add_open_position", clear_on_submit=True):
-    position_name = st.text_input("部位名稱", placeholder="例如 2330")
+    position_name = st.text_input("部位名稱", placeholder="例如 0050")
     position_risk = st.number_input(
         "這筆停損會虧的金額（元）",
         min_value=0.0,
@@ -2005,7 +2022,7 @@ if heat_rows:
         if heat["warn"]:
             st.warning(
                 f"目前總風險 {heat['pct']:.2f}%，超過 6%。"
-                "這些部位若一起去停損，本金會少掉超過百分之 6，建議減少部位。"
+                "依你填的部位，總風險超過本金的 6%。"
             )
         else:
             st.success(f"總風險 {heat['pct']:.2f}%，還沒有超過 6%。")
@@ -2033,14 +2050,13 @@ st.divider()
 
 st.header("七、交易紀錄與期望值")
 st.caption(
-    "期望值是每做一筆交易，長期平均賺或賠多少。"
-    "算法是：勝率 × 平均賺的 R − 敗率 × 平均賠的 R。"
-    "大於 0，代表這套做法長期看是賺的。"
+    "期望值只描述你輸入的這些紀錄：勝率 × 平均賺的 R − 敗率 × 平均賠的 R。"
+    "大於 0 表示這份紀錄的平均結果是正的，不代表以後也會賺。"
 )
 st.caption(
     "每一筆的損益會用上面現在的手續費、證交稅和最低手續費重算。"
-    "紀錄存在這次開啟網頁的工作階段裡。換頁或重新整理可能消失，"
-    "所以可以用 CSV 下載，下次再上傳。"
+    "這裡不收集個人資料。紀錄只留在這次瀏覽器工作階段，"
+    "重新整理後會消失，所以可以自己下載 CSV，下次再上傳。"
 )
 
 if "journal" not in st.session_state:
@@ -2056,7 +2072,7 @@ journal_min_fee = float(min_fee) if _as_float(min_fee) is not None else 0.0
 
 with st.form("add_journal_trade", clear_on_submit=True):
     trade_date = st.date_input("交易日期", value=date.today())
-    trade_stock = st.text_input("股票代號或名稱", placeholder="例如 2330")
+    trade_stock = st.text_input("股票代號或名稱", placeholder="例如 0050")
     trade_entry = st.number_input("實際買進價", min_value=0.0, value=0.0, step=0.01)
     trade_stop = st.number_input("當初停損價", min_value=0.0, value=0.0, step=0.01)
     trade_exit = st.number_input("實際賣出價", min_value=0.0, value=0.0, step=0.01)
@@ -2145,11 +2161,11 @@ if scored_trades:
         if summary["scratches"]:
             st.caption(f"其中 {summary['scratches']} 筆損益是 0，不算勝也不算敗。")
         if summary["expectancy_r"] > 0:
-            st.success("期望值是正的。用這個樣本來看，長期平均是賺的。樣本很少時只能當參考。")
+            st.success("依目前這幾筆紀錄，期望值是正的。這只描述這份紀錄，樣本很少時更不能外推。")
         elif summary["expectancy_r"] < 0:
-            st.warning("期望值是負的。用這個樣本來看，長期平均是賠的。")
+            st.warning("依目前這幾筆紀錄，期望值是負的。這只描述這份紀錄。")
         else:
-            st.info("期望值是 0。長期平均不賺不賠。")
+            st.info("依目前這幾筆紀錄，期望值是 0。")
 
     csv_rows = journal_rows_for_csv(
         st.session_state.journal,
@@ -2209,6 +2225,10 @@ if uploaded_journal is not None and st.button("把 CSV 加進紀錄"):
 st.divider()
 
 st.caption("教育用途，非投資建議。")
+st.caption(
+    "行情來自第三方 Yahoo Finance（程式用 yfinance 讀取），可能延遲或錯誤。"
+    "本工具不收集、也不儲存個人資料；交易紀錄只留在這次瀏覽器工作階段。"
+)
 st.caption(
     "手續費預設為法定上限 0.1425%，再乘上你填的折扣；"
     "證交稅股票 0.3%、ETF 0.1%，只在賣出時收取。"
