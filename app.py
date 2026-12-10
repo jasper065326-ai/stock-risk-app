@@ -8,12 +8,12 @@ import json
 from urllib.request import Request, urlopen
 from concurrent.futures import ThreadPoolExecutor
 st.set_page_config(
-    page_title="股票資金管理 V3.2",
+    page_title="Jasper 台股看盤",
     page_icon="📈",
     layout="centered"
 )
 
-st.title("📈 股票資金管理 V3.2")
+st.title("📈 Jasper 台股看盤")
 st.caption("股票行情｜技術分析｜資金管理｜交易風險")
 
 # =========================
