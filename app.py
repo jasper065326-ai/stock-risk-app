@@ -14,13 +14,18 @@ _BRAND_LOGO = Path(__file__).resolve().parent / "assets" / "j-logo.png"
 def _brand_logo_url() -> str:
     from streamlit.runtime import get_instance
 
-    # Serve the attached file unchanged. st.image would re-encode it.
-    return get_instance().media_file_mgr.add(
+    # Serve the attached file unchanged. The manager returns a root-absolute
+    # path (/media/...). Streamlit image elements rejoin that path with the
+    # app base, but a stylesheet does not. On Community Cloud the app lives
+    # at /~/+/, so /media/... misses the file. A relative URL follows the
+    # document (/ locally, /~/+/ when deployed).
+    url = get_instance().media_file_mgr.add(
         str(_BRAND_LOGO),
         "image/png",
         "j-brand-logo",
         file_name="j-logo.png",
     )
+    return url.lstrip("/")
 
 st.set_page_config(
     page_title="J台股看盤",
