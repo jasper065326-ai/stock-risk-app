@@ -7,13 +7,48 @@ from plotly.subplots import make_subplots
 import json
 from urllib.request import Request, urlopen
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+_BRAND_LOGO = Path(__file__).resolve().parent / "assets" / "j-logo.png"
+
+def _brand_logo_url() -> str:
+    from streamlit.runtime import get_instance
+
+    # Serve the attached file unchanged. st.image would re-encode it.
+    return get_instance().media_file_mgr.add(
+        str(_BRAND_LOGO),
+        "image/png",
+        "j-brand-logo",
+        file_name="j-logo.png",
+    )
+
 st.set_page_config(
-    page_title="Jasper 台股看盤",
+    page_title="J台股看盤",
     page_icon="📈",
     layout="centered"
 )
 
-st.title("📈 Jasper 台股看盤")
+# Style-only HTML is not laid out, so the title spacing stays the same.
+# The logo is sized in em so it tracks the heading on phone and desktop.
+st.html(
+    f"""
+    <style>
+    [data-testid="stHeading"] h1::before {{
+      content: "";
+      display: inline-block;
+      width: 1.15em;
+      height: 1.15em;
+      margin-right: 0.22em;
+      vertical-align: -0.22em;
+      background-image: url("{_brand_logo_url()}");
+      background-repeat: no-repeat;
+      background-position: center;
+      background-size: contain;
+    }}
+    </style>
+    """
+)
+st.title("J台股看盤")
 st.caption("股票行情｜技術分析｜資金管理｜交易風險")
 
 # =========================
