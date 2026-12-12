@@ -1162,8 +1162,10 @@ if page == "大盤總覽":
                     marker_color=_vcol), row=2, col=1)
             _fig_idx.update_layout(
                 height=420, margin=dict(l=4, r=4, t=10, b=4),
-                xaxis=dict(fixedrange=True, rangeslider=dict(visible=False)),
-                xaxis2=dict(fixedrange=True),
+                xaxis=dict(fixedrange=True, rangeslider=dict(visible=False),
+                           rangebreaks=[dict(bounds=["sat", "mon"])]),
+                xaxis2=dict(fixedrange=True,
+                            rangebreaks=[dict(bounds=["sat", "mon"])]),
                 yaxis=dict(fixedrange=True, title="指數"),
                 yaxis2=dict(fixedrange=True, title="量（億）"),
                 legend=dict(orientation="h", y=1.08, x=0),
