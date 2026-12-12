@@ -1264,10 +1264,8 @@ if page == "大盤總覽":
 if page in ["個股概況", "技術分析"]:
     st.header("個股概況" if page == "個股概況" else "技術分析")
 
-    _draw_tool = st.selectbox(
-        "畫筆", ["✖", "╱", "▭", "○", "🖊", "🧽"],
-        index=0, key="draw_tool", label_visibility="collapsed")
-    _draw_mode = _draw_tool not in (None, "✖")
+    _draw_tool = st.session_state.get("draw_tool", "✖ 關閉")
+    _draw_mode = _draw_tool not in (None, "✖ 關閉")
     _ov1, _ov2, _ov3 = st.columns(3)
     _show_trend = _ov1.toggle("自動趨勢線", value=False)
     _show_neck = _ov2.toggle("頸線（20日高）", value=False)
@@ -1565,9 +1563,9 @@ if page in ["個股概況", "技術分析"]:
     fig.update_yaxes(fixedrange=True)
     if _draw_mode:
         fig.update_layout(
-            dragmode={"╱": "drawline", "▭": "drawrect", "○": "drawcircle",
-                      "🖊": "drawopenpath",
-                      "🧽": "eraseshape"}.get(_draw_tool, "drawline"),
+            dragmode={"╱ 直線": "drawline", "▭ 方框": "drawrect",
+                      "○ 圓形": "drawcircle", "🖊 自由畫": "drawopenpath",
+                      "🧽 橡皮擦": "eraseshape"}.get(_draw_tool, "drawline"),
             newshape=dict(line_color="#d32f2f", line_width=2,
                           fillcolor="rgba(211,47,47,0.25)"))
         _chart_config = {
@@ -1583,7 +1581,12 @@ if page in ["個股概況", "技術分析"]:
     else:
         _chart_config = {"displayModeBar": False, "scrollZoom": False,
                          "doubleClick": False}
-    st.plotly_chart(fig, width="stretch", config=_chart_config)
+    _chart_col, _tool_col = st.columns([5, 1])
+    with _chart_col:
+        st.plotly_chart(fig, width="stretch", config=_chart_config)
+    with _tool_col:
+        st.selectbox("畫筆", ["✖ 關閉", "╱ 直線", "▭ 方框", "○ 圓形",
+                              "🖊 自由畫", "🧽 橡皮擦"], key="draw_tool")
 
     st.caption(f"支撐 {support:.2f}｜壓力 {resistance:.2f}（最近 20 根 K 線）")
     with st.expander("說明（點開展開）", expanded=False):
