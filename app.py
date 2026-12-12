@@ -1708,151 +1708,151 @@ def _render_insti_summary():
         st.caption(f"資料日期 {_row['日期']:%Y-%m-%d}，來源：{_src}。")
 
 
-    if page == "個股概況":
-        st.subheader("三大法人摘要")
-        if _is_us:
-            st.info("三大法人為台股專屬資料，美股不適用。")
+if page == "個股概況":
+    st.subheader("三大法人摘要")
+    if _is_us:
+        st.info("三大法人為台股專屬資料，美股不適用。")
+    else:
+        _render_insti_summary()
+    st.subheader("指標與成交量")
+    _k_ser, _d_ser = _kd_series(df)
+    _rsi_now = float(_rsi_series(df["Close"]).iloc[-1])
+    _vol5 = float(df["Volume"].tail(5).mean())
+    _vol20 = float(df["Volume"].tail(20).mean())
+    _vol_ratio = (volume / _vol5) if _vol5 else float("nan")
+    _ma20_now = float(df["Close"].rolling(20).mean().iloc[-1])
+    _bias20 = ((latest_price - _ma20_now) / _ma20_now * 100
+               if pd.notna(_ma20_now) and _ma20_now else float("nan"))
+    _dif_now = float(df["DIF"].iloc[-1]) if "DIF" in df else float("nan")
+    st.html(f"""
+    <div class="field-grid">
+      <div><div class="lab">RSI(14)</div><div class="val">{_rsi_now:.1f}</div></div>
+      <div><div class="lab">KD</div><div class="val">K {float(_k_ser.iloc[-1]):.1f}／D {float(_d_ser.iloc[-1]):.1f}</div></div>
+      <div><div class="lab">MACD DIF</div><div class="val">{_dif_now:+.2f}</div></div>
+      <div><div class="lab">月線乖離</div><div class="val">{_bias20:+.2f}%</div></div>
+      <div><div class="lab">今日量（張）</div><div class="val">{volume / 1000:,.0f}</div></div>
+      <div><div class="lab">量比（對5日均量）</div><div class="val">{_vol_ratio:.2f} 倍</div></div>
+      <div><div class="lab">5日均量（張）</div><div class="val">{_vol5 / 1000:,.0f}</div></div>
+      <div><div class="lab">20日均量（張）</div><div class="val">{_vol20 / 1000:,.0f}</div></div>
+    </div>
+    """)
+    st.caption("指標依目前選擇的K線週期計算，僅供參考，不構成投資建議。")
+
+    st.subheader("均線數值")
+    _ma_cells = []
+    for _n in (5, 10, 20, 60, 120, 240):
+        _ser = df["Close"].rolling(_n).mean()
+        if len(_ser.dropna()) >= 2:
+            _v, _pv = float(_ser.iloc[-1]), float(_ser.iloc[-2])
+            _arrow = "↑" if _v > _pv else "↓" if _v < _pv else "→"
+            _ma_cells.append(
+                f'<div><div class="lab">MA{_n}</div>'
+                f'<div class="val">{_v:,.2f}{_arrow}</div></div>')
+    if _ma_cells:
+        st.html('<div class="field-grid">' + "".join(_ma_cells) + "</div>")
+    _ema_cells = []
+    for _n in (5, 10, 20, 30, 60):
+        _ser = df["Close"].ewm(span=_n, adjust=False).mean()
+        if len(_ser) >= 2:
+            _v, _pv = float(_ser.iloc[-1]), float(_ser.iloc[-2])
+            _arrow = "↑" if _v > _pv else "↓" if _v < _pv else "→"
+            _ema_cells.append(
+                f'<div><div class="lab">EMA{_n}</div>'
+                f'<div class="val">{_v:,.2f}{_arrow}</div></div>')
+    if _ema_cells:
+        st.html('<div class="field-grid">' + "".join(_ema_cells) + "</div>")
+
+    if not _is_us:
+        st.subheader("五檔報價")
+        _five = _five_levels(shown_code, "TWSE" if str(symbol).endswith(".TW") else "TPEX")
+        if not _five:
+            st.info("五檔資料暫時無法取得（非交易時段或官方資料延遲時會如此）。")
         else:
-            _render_insti_summary()
-        st.subheader("指標與成交量")
-        _k_ser, _d_ser = _kd_series(df)
-        _rsi_now = float(_rsi_series(df["Close"]).iloc[-1])
-        _vol5 = float(df["Volume"].tail(5).mean())
-        _vol20 = float(df["Volume"].tail(20).mean())
-        _vol_ratio = (volume / _vol5) if _vol5 else float("nan")
-        _ma20_now = float(df["Close"].rolling(20).mean().iloc[-1])
-        _bias20 = ((latest_price - _ma20_now) / _ma20_now * 100
-                   if pd.notna(_ma20_now) and _ma20_now else float("nan"))
-        _dif_now = float(df["DIF"].iloc[-1]) if "DIF" in df else float("nan")
-        st.html(f"""
-        <div class="field-grid">
-          <div><div class="lab">RSI(14)</div><div class="val">{_rsi_now:.1f}</div></div>
-          <div><div class="lab">KD</div><div class="val">K {float(_k_ser.iloc[-1]):.1f}／D {float(_d_ser.iloc[-1]):.1f}</div></div>
-          <div><div class="lab">MACD DIF</div><div class="val">{_dif_now:+.2f}</div></div>
-          <div><div class="lab">月線乖離</div><div class="val">{_bias20:+.2f}%</div></div>
-          <div><div class="lab">今日量（張）</div><div class="val">{volume / 1000:,.0f}</div></div>
-          <div><div class="lab">量比（對5日均量）</div><div class="val">{_vol_ratio:.2f} 倍</div></div>
-          <div><div class="lab">5日均量（張）</div><div class="val">{_vol5 / 1000:,.0f}</div></div>
-          <div><div class="lab">20日均量（張）</div><div class="val">{_vol20 / 1000:,.0f}</div></div>
-        </div>
-        """)
-        st.caption("指標依目前選擇的K線週期計算，僅供參考，不構成投資建議。")
-
-        st.subheader("均線數值")
-        _ma_cells = []
-        for _n in (5, 10, 20, 60, 120, 240):
-            _ser = df["Close"].rolling(_n).mean()
-            if len(_ser.dropna()) >= 2:
-                _v, _pv = float(_ser.iloc[-1]), float(_ser.iloc[-2])
-                _arrow = "↑" if _v > _pv else "↓" if _v < _pv else "→"
-                _ma_cells.append(
-                    f'<div><div class="lab">MA{_n}</div>'
-                    f'<div class="val">{_v:,.2f}{_arrow}</div></div>')
-        if _ma_cells:
-            st.html('<div class="field-grid">' + "".join(_ma_cells) + "</div>")
-        _ema_cells = []
-        for _n in (5, 10, 20, 30, 60):
-            _ser = df["Close"].ewm(span=_n, adjust=False).mean()
-            if len(_ser) >= 2:
-                _v, _pv = float(_ser.iloc[-1]), float(_ser.iloc[-2])
-                _arrow = "↑" if _v > _pv else "↓" if _v < _pv else "→"
-                _ema_cells.append(
-                    f'<div><div class="lab">EMA{_n}</div>'
-                    f'<div class="val">{_v:,.2f}{_arrow}</div></div>')
-        if _ema_cells:
-            st.html('<div class="field-grid">' + "".join(_ema_cells) + "</div>")
-
-        if not _is_us:
-            st.subheader("五檔報價")
-            _five = _five_levels(shown_code, "TWSE" if str(symbol).endswith(".TW") else "TPEX")
-            if not _five:
-                st.info("五檔資料暫時無法取得（非交易時段或官方資料延遲時會如此）。")
-            else:
-                _rows = []
-                for _i in range(5):
-                    _b = _five["bid"][_i] if _i < len(_five["bid"]) else ("—", "—")
-                    _a = _five["ask"][_i] if _i < len(_five["ask"]) else ("—", "—")
-                    _rows.append({"委買量（張）": _b[1], "買價": _b[0],
-                                  "賣價": _a[0], "委賣量（張）": _a[1]})
-                st.dataframe(pd.DataFrame(_rows), hide_index=True,
-                             width="stretch")
-                st.caption(f"來源：證券交易所公開資料，時間 {_five['time']}，"
-                           "可能延遲，僅供參考。")
-
-        st.subheader("盤中走勢")
-        _intra = _intraday(symbol)
-        if _intra.empty or len(_intra) < 5:
-            st.info("盤中走勢暫時無法取得（非交易時段或資料延遲時會如此）。")
-        else:
-            _fig_i = make_subplots(rows=2, cols=1, shared_xaxes=True,
-                                   row_heights=[0.72, 0.28],
-                                   vertical_spacing=0.04)
-            _icol = "#d32f2f" if float(_intra["Close"].iloc[-1]) >= prev_price else "#2e7d32"
-            _fig_i.add_trace(go.Scatter(
-                x=_intra.index, y=_intra["Close"], mode="lines",
-                name="價格", line=dict(color=_icol, width=1.6),
-                fill="tozeroy"), row=1, col=1)
-            _fig_i.add_hline(y=prev_price, line_dash="dash",
-                             line_color="#888", row=1, col=1)
-            if "Volume" in _intra.columns:
-                _fig_i.add_trace(go.Bar(
-                    x=_intra.index, y=_intra["Volume"] / 1000,
-                    name="量（張）", marker_color="#f4b400"), row=2, col=1)
-            _fig_i.update_layout(
-                height=380, margin=dict(l=4, r=4, t=10, b=4),
-                xaxis=dict(fixedrange=True), xaxis2=dict(fixedrange=True),
-                yaxis=dict(fixedrange=True, title="價格",
-                           range=[float(_intra["Close"].min()) * 0.998,
-                                  float(_intra["Close"].max()) * 1.002]),
-                yaxis2=dict(fixedrange=True, title="量（張）"),
-                showlegend=False)
-            st.plotly_chart(_fig_i, width="stretch",
-                            config={"displayModeBar": False,
-                                    "scrollZoom": False, "doubleClick": False})
-            st.caption("來源：Yahoo Finance，可能延遲，僅供參考。")
-
-        st.subheader("累計漲跌")
-        _long = _long_history(symbol)
-        if _long.empty:
-            st.info("累計漲跌資料暫時無法取得。")
-        else:
-            _now = float(_long["Close"].iloc[-1])
-            _periods = [("週", 5), ("月", 21), ("季", 63), ("半年", 126),
-                        ("1年", 252), ("3年", 756), ("5年", 1260)]
             _rows = []
-            for _label, _days in _periods:
-                _seg = _long.tail(_days)
-                if len(_seg) < 2:
-                    continue
-                _base = float(_seg["Close"].iloc[0])
-                _rows.append({
-                    "區間": _label,
-                    "最高價": round(float(_seg["High"].max()), 2),
-                    "最低價": round(float(_seg["Low"].min()), 2),
-                    "漲跌幅%": round((_now / _base - 1) * 100, 2) if _base else None,
-                })
-            _ytd = _long[_long.index.year == _long.index[-1].year]
-            if len(_ytd) >= 2:
-                _base = float(_ytd["Close"].iloc[0])
-                _rows.insert(4, {
-                    "區間": "今年",
-                    "最高價": round(float(_ytd["High"].max()), 2),
-                    "最低價": round(float(_ytd["Low"].min()), 2),
-                    "漲跌幅%": round((_now / _base - 1) * 100, 2) if _base else None,
-                })
-            st.dataframe(pd.DataFrame(_rows), hide_index=True, width="stretch")
-            st.caption("以收盤價計算，來源：Yahoo Finance，僅供參考，不構成投資建議。")
+            for _i in range(5):
+                _b = _five["bid"][_i] if _i < len(_five["bid"]) else ("—", "—")
+                _a = _five["ask"][_i] if _i < len(_five["ask"]) else ("—", "—")
+                _rows.append({"委買量（張）": _b[1], "買價": _b[0],
+                              "賣價": _a[0], "委賣量（張）": _a[1]})
+            st.dataframe(pd.DataFrame(_rows), hide_index=True,
+                         width="stretch")
+            st.caption(f"來源：證券交易所公開資料，時間 {_five['time']}，"
+                       "可能延遲，僅供參考。")
 
-        st.subheader("個股新聞")
-        with st.spinner("查詢新聞…"):
-            _news = _stock_news(shown_code, display_name)
-        if not _news:
-            st.info("新聞暫時無法取得，請稍後再試。")
-        else:
-            for _n in _news:
-                _meta = "・".join(x for x in (_n["source"], _n["date"][:25]) if x)
-                st.markdown(f"- [{_n['title']}]({_n['link']})" + (f"  \n  {_meta}" if _meta else ""))
-            st.caption("新聞標題來自各媒體，點標題看原文；本站不轉載內文，內容以原媒體為準。")
+    st.subheader("盤中走勢")
+    _intra = _intraday(symbol)
+    if _intra.empty or len(_intra) < 5:
+        st.info("盤中走勢暫時無法取得（非交易時段或資料延遲時會如此）。")
+    else:
+        _fig_i = make_subplots(rows=2, cols=1, shared_xaxes=True,
+                               row_heights=[0.72, 0.28],
+                               vertical_spacing=0.04)
+        _icol = "#d32f2f" if float(_intra["Close"].iloc[-1]) >= prev_price else "#2e7d32"
+        _fig_i.add_trace(go.Scatter(
+            x=_intra.index, y=_intra["Close"], mode="lines",
+            name="價格", line=dict(color=_icol, width=1.6),
+            fill="tozeroy"), row=1, col=1)
+        _fig_i.add_hline(y=prev_price, line_dash="dash",
+                         line_color="#888", row=1, col=1)
+        if "Volume" in _intra.columns:
+            _fig_i.add_trace(go.Bar(
+                x=_intra.index, y=_intra["Volume"] / 1000,
+                name="量（張）", marker_color="#f4b400"), row=2, col=1)
+        _fig_i.update_layout(
+            height=380, margin=dict(l=4, r=4, t=10, b=4),
+            xaxis=dict(fixedrange=True), xaxis2=dict(fixedrange=True),
+            yaxis=dict(fixedrange=True, title="價格",
+                       range=[float(_intra["Close"].min()) * 0.998,
+                              float(_intra["Close"].max()) * 1.002]),
+            yaxis2=dict(fixedrange=True, title="量（張）"),
+            showlegend=False)
+        st.plotly_chart(_fig_i, width="stretch",
+                        config={"displayModeBar": False,
+                                "scrollZoom": False, "doubleClick": False})
+        st.caption("來源：Yahoo Finance，可能延遲，僅供參考。")
+
+    st.subheader("累計漲跌")
+    _long = _long_history(symbol)
+    if _long.empty:
+        st.info("累計漲跌資料暫時無法取得。")
+    else:
+        _now = float(_long["Close"].iloc[-1])
+        _periods = [("週", 5), ("月", 21), ("季", 63), ("半年", 126),
+                    ("1年", 252), ("3年", 756), ("5年", 1260)]
+        _rows = []
+        for _label, _days in _periods:
+            _seg = _long.tail(_days)
+            if len(_seg) < 2:
+                continue
+            _base = float(_seg["Close"].iloc[0])
+            _rows.append({
+                "區間": _label,
+                "最高價": round(float(_seg["High"].max()), 2),
+                "最低價": round(float(_seg["Low"].min()), 2),
+                "漲跌幅%": round((_now / _base - 1) * 100, 2) if _base else None,
+            })
+        _ytd = _long[_long.index.year == _long.index[-1].year]
+        if len(_ytd) >= 2:
+            _base = float(_ytd["Close"].iloc[0])
+            _rows.insert(4, {
+                "區間": "今年",
+                "最高價": round(float(_ytd["High"].max()), 2),
+                "最低價": round(float(_ytd["Low"].min()), 2),
+                "漲跌幅%": round((_now / _base - 1) * 100, 2) if _base else None,
+            })
+        st.dataframe(pd.DataFrame(_rows), hide_index=True, width="stretch")
+        st.caption("以收盤價計算，來源：Yahoo Finance，僅供參考，不構成投資建議。")
+
+    st.subheader("個股新聞")
+    with st.spinner("查詢新聞…"):
+        _news = _stock_news(shown_code, display_name)
+    if not _news:
+        st.info("新聞暫時無法取得，請稍後再試。")
+    else:
+        for _n in _news:
+            _meta = "・".join(x for x in (_n["source"], _n["date"][:25]) if x)
+            st.markdown(f"- [{_n['title']}]({_n['link']})" + (f"  \n  {_meta}" if _meta else ""))
+        st.caption("新聞標題來自各媒體，點標題看原文；本站不轉載內文，內容以原媒體為準。")
 
 def _recent_days(count=10):
     _days = pd.DatetimeIndex(df.index).normalize().unique().sort_values()
