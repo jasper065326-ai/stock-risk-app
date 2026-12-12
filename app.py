@@ -948,6 +948,10 @@ with st.form("stock_search", clear_on_submit=True, border=False):
 
 if submitted and typed.strip():
     st.session_state["stock_code"] = typed.strip().upper()
+    st.session_state["fav_pills"] = (
+        typed.strip().upper()
+        if typed.strip().upper() in st.session_state.get("watchlist", [])
+        else None)
     st.rerun()  # 讓搜尋框提示的「目前：代號」跟上剛查的股票
 
 code = st.session_state["stock_code"]
@@ -1687,8 +1691,10 @@ if page == "個股概況":
     if _ema_cells:
         st.html('<div class="field-grid">' + "".join(_ema_cells) + "</div>")
 
-    if not _is_us:
-        st.subheader("五檔報價")
+    st.subheader("五檔報價")
+    if _is_us:
+        st.info("五檔報價為台股專屬資料，美股不適用。")
+    else:
         _five = _five_levels(shown_code, "TWSE" if str(symbol).endswith(".TW") else "TPEX")
         if not _five:
             st.info("五檔資料暫時無法取得（非交易時段或官方資料延遲時會如此）。")
