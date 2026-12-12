@@ -964,16 +964,18 @@ else:
     if _fav_cols[1].button(f"☆ 加入最愛 {_current}", width="stretch", type="primary"):
         _watch.append(_current)
         st.rerun()
-if not _watch:
-    st.caption("還沒有最愛：查到想追蹤的股票，點上方「☆ 加入最愛」就會出現在這裡，點一下就能切換。")
-for _row_start in range(0, len(_watch), 3):
-    _chip_cols = st.columns(3)
-    for _col, _wcode in zip(_chip_cols, _watch[_row_start:_row_start + 3]):
-        _wname = stock_names.get(_wcode, _wcode)
-        if _col.button(f"★ {_wname} {_wcode}", width="stretch",
-                       type="primary" if _wcode == _current else "secondary"):
-            st.session_state["stock_code"] = _wcode
-            st.rerun()
+if _watch:
+    _fav_pick = st.pills(
+        "我的最愛（左右滑動選擇）",
+        _watch,
+        default=_current if _current in _watch else None,
+        format_func=lambda c: f"★ {stock_names.get(c, c)} {c}",
+        label_visibility="collapsed",
+        key="fav_pills",
+    )
+    if _fav_pick and _fav_pick != _current:
+        st.session_state["stock_code"] = _fav_pick
+        st.rerun()
 with st.expander("我的最愛管理（點開展開）", expanded=False):
     st.caption("最愛會寫進網址，把這個連結加到書籤或手機主畫面，下次打開還在。不收集個人資料；分享連結時對方會看到你的最愛清單。登入功能完成後可跨裝置同步。")
     _remove = st.multiselect("移除最愛", _watch, default=[])
