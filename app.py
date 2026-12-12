@@ -1316,26 +1316,25 @@ if page in ["個股概況", "技術分析"]:
 
     _draw_tool = st.session_state.get("draw_tool", "✖ 關閉")
     _draw_mode = _draw_tool not in (None, "✖ 關閉")
-    with st.expander("圖表工具（趨勢線・頸線・費波那契・均線・畫筆）",
-                     expanded=False):
-        _ov1, _ov2, _ov3 = st.columns(3)
-        _show_trend = _ov1.toggle("自動趨勢線", value=False)
-        _show_neck = _ov2.toggle("頸線（20日高）", value=False)
-        _show_fib = _ov3.toggle("費波那契線", value=False)
-        _show_smc = st.toggle("SMC（訂單塊・流動性・結構突破）", value=False)
-        _ma_dots = {"MA5": "🟠", "MA10": "🔵", "MA20": "🔷",
-                    "MA60": "🟣", "MA120": "🟤", "MA240": "⚪"}
-        show_ma = st.pills(
-            "顯示均線（顏色對照圖例）",
-            list(_ma_dots),
-            default=["MA5", "MA10", "MA20", "MA60"],
-            selection_mode="multi",
-            format_func=lambda m: f"{_ma_dots[m]} {m}") or []
-        st.pills("畫筆", ["✖ 關閉", "╱ 直線", "▭ 方框", "○ 圓形",
-                          "🖊 自由畫", "🧽 橡皮擦"],
-                 default="✖ 關閉", key="draw_tool")
+    _ov = st.pills("圖表工具（左右滑動，可多選）",
+                   ["趨勢線", "頸線", "費波那契", "SMC"],
+                   selection_mode="multi", key="overlay_pills") or []
+    _show_trend = "趨勢線" in _ov
+    _show_neck = "頸線" in _ov
+    _show_fib = "費波那契" in _ov
+    _show_smc = "SMC" in _ov
+    _ma_dots = {"MA5": "🟠", "MA10": "🔵", "MA20": "🔷",
+                "MA60": "🟣", "MA120": "🟤", "MA240": "⚪"}
+    show_ma = st.pills(
+        "均線", list(_ma_dots),
+        default=["MA5", "MA10", "MA20", "MA60"],
+        selection_mode="multi",
+        format_func=lambda m: f"{_ma_dots[m]}{m}") or []
+    st.pills("畫筆", ["✖ 關閉", "╱ 直線", "▭ 方框", "○ 圓形",
+                      "🖊 自由畫", "🧽 橡皮擦"],
+             default="✖ 關閉", key="draw_tool")
     if _draw_mode:
-        st.caption("在圖上用手指或滑鼠拖曳作畫；橡皮擦點一下要刪的圖形。"
+        st.caption("在圖上拖曳作畫；橡皮擦點一下要刪的圖形。"
                    "切換股票或重新整理後畫的線會消失。")
 
     chart_data = df.tail(45)
