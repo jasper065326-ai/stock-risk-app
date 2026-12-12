@@ -1136,14 +1136,48 @@ if page == "大盤總覽":
         if _idx_name == "櫃買指數" and float(_idx["Open"].iloc[-1]) == _last:
             st.caption("櫃買指數官方備援資料僅提供收盤指數，開盤／最高／最低同收盤顯示。")
         _tail = _idx.tail(60)
-        _fig_idx = go.Figure(go.Scatter(
-            x=_tail.index, y=_tail["Close"], mode="lines",
-            line=dict(color=_color if _chg != 0 else "#888", width=2)))
-        _fig_idx.update_layout(height=260, margin=dict(l=4, r=4, t=10, b=4),
-                               xaxis=dict(fixedrange=True),
-                               yaxis=dict(fixedrange=True,
-                                          range=[float(_tail["Close"].min()) * 0.995,
-                                                 float(_tail["Close"].max()) * 1.005]))
+        _has_ohlc = not (_tail["Open"] == _tail["Close"]).all()
+        _has_vol = ("Volume" in _tail.columns
+                    and float(_tail["Volume"].fillna(0).sum()) > 0)
+        if _has_ohlc:
+            _fig_idx = make_subplots(rows=2, cols=1, shared_xaxes=True,
+                                     row_heights=[0.72, 0.28],
+                                     vertical_spacing=0.04)
+            _fig_idx.add_trace(go.Candlestick(
+                x=_tail.index, open=_tail["Open"], high=_tail["High"],
+                low=_tail["Low"], close=_tail["Close"], name="K線",
+                increasing_line_color="#d32f2f",
+                decreasing_line_color="#2e7d32"), row=1, col=1)
+            for _ma, _mc in ((5, "#f4b400"), (20, "#7b1fa2"), (60, "#1565c0")):
+                _fig_idx.add_trace(go.Scatter(
+                    x=_idx.index[-len(_tail):],
+                    y=_idx["Close"].rolling(_ma).mean().tail(len(_tail)),
+                    mode="lines", name=f"MA{_ma}",
+                    line=dict(color=_mc, width=1.2)), row=1, col=1)
+            if _has_vol:
+                _vcol = ["#d32f2f" if c >= o else "#2e7d32"
+                         for c, o in zip(_tail["Close"], _tail["Open"])]
+                _fig_idx.add_trace(go.Bar(
+                    x=_tail.index, y=_tail["Volume"] / 1e8, name="成交量（億）",
+                    marker_color=_vcol), row=2, col=1)
+            _fig_idx.update_layout(
+                height=420, margin=dict(l=4, r=4, t=10, b=4),
+                xaxis=dict(fixedrange=True, rangeslider=dict(visible=False)),
+                xaxis2=dict(fixedrange=True),
+                yaxis=dict(fixedrange=True, title="指數"),
+                yaxis2=dict(fixedrange=True, title="量（億）"),
+                legend=dict(orientation="h", y=1.08, x=0),
+                showlegend=True)
+        else:
+            _fig_idx = go.Figure(go.Scatter(
+                x=_tail.index, y=_tail["Close"], mode="lines",
+                line=dict(color=_color if _chg != 0 else "#888", width=2)))
+            _fig_idx.update_layout(
+                height=260, margin=dict(l=4, r=4, t=10, b=4),
+                xaxis=dict(fixedrange=True),
+                yaxis=dict(fixedrange=True,
+                           range=[float(_tail["Close"].min()) * 0.995,
+                                  float(_tail["Close"].max()) * 1.005]))
         st.plotly_chart(_fig_idx, width="stretch",
                         config={"displayModeBar": False, "scrollZoom": False,
                                 "doubleClick": False})
