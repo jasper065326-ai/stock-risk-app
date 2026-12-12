@@ -2381,11 +2381,14 @@ if page == "選股器":
     st.caption("依證交所／櫃買中心公開資料篩選：本益比、殖利率、月營收年增、三大法人買賣超。"
                "僅供參考，不構成投資建議。")
     _preset = st.pills("大師選股（簡化版）",
-                       ["自訂", "巴菲特", "葛拉漢", "彼得林區"],
+                       ["自訂", "巴菲特", "葛拉漢", "彼得林區", "歐尼爾", "高股息", "法人跟單"],
                        default="自訂", key="screen_preset") or "自訂"
     _presets = {"巴菲特": (25, 2.0, 0, False),
                 "葛拉漢": (15, 3.0, -20, False),
-                "彼得林區": (30, 0.0, 10, True)}
+                "彼得林區": (30, 0.0, 10, True),
+                "歐尼爾": (40, 0.0, 20, True),
+                "高股息": (20, 5.0, -10, False),
+                "法人跟單": (60, 0.0, -50, True)}
     if _preset in _presets:
         _pe_max, _yield_min, _rev_min, _insti_buy = _presets[_preset]
         st.caption(f"{_preset}簡化條件：本益比≤{_pe_max}、殖利率≥{_yield_min}%、"
