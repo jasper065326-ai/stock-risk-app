@@ -66,6 +66,11 @@ st.html(
     .st-key-nav_scroll [data-testid="stColumn"] {{ flex: 0 0 auto !important; width: auto !important; }}
     .st-key-nav_scroll [data-testid="stButton"] button {{
       padding: 0.45rem 1.1rem; border-radius: 999px; font-size: 1rem; }}
+    [data-testid="stPills"] > div {{ flex-wrap: nowrap !important;
+      overflow-x: auto !important; scrollbar-width: none; }}
+    [data-testid="stPills"] button {{ white-space: nowrap !important;
+      flex: 0 0 auto !important; padding: 0.15rem 0.6rem !important;
+      font-size: 0.85rem !important; min-height: 1.8rem !important; }}
     .quote-head {{ display:flex; align-items:baseline; gap:0.8rem; flex-wrap:wrap;
       border:1px solid rgba(128,128,128,.35); border-bottom:none;
       border-radius:0.6rem 0.6rem 0 0; padding:0.6rem 0.8rem 0.2rem; }}
