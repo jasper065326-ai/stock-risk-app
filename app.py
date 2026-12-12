@@ -984,7 +984,6 @@ stock_names = {
     "00713": "元大台灣高息低波",
 }
 
-st.header("股票行情查詢")
 
 if "stock_code" not in st.session_state:
     st.session_state["stock_code"] = "2330"
@@ -1313,7 +1312,6 @@ if page == "大盤總覽":
         st.caption(f"資料日期 {_mi_day:%Y-%m-%d}，來源：證交所公開資料加總，僅供參考，不構成投資建議。")
 
 if page in ["個股概況", "技術分析"]:
-    st.header("個股概況" if page == "個股概況" else "技術分析")
 
     _draw_tool = st.session_state.get("draw_tool", "✖ 關閉")
     _draw_mode = _draw_tool not in (None, "✖ 關閉")
