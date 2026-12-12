@@ -689,6 +689,30 @@ def _index_history(symbol):
     return pd.DataFrame()
 
 
+@st.cache_data(ttl=900, show_spinner=False)
+def _tpex_index_history():
+    """櫃買指數：櫃買中心 open data 備援（Yahoo 無此指數代號時）。"""
+    for _url in ("https://www.tpex.org.tw/openapi/v1/tpex_index",
+                 "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_index"):
+        _obj = _fetch_json(_url)
+        if not isinstance(_obj, list) or not _obj:
+            continue
+        _rows = []
+        for _r in _obj:
+            _date = _r.get("Date") or _r.get("日期")
+            _close = _num(_r.get("Close") or _r.get("收盤指數")
+                          or _r.get("Index") or _r.get("指數"))
+            if _date and pd.notna(_close):
+                _rows.append({"Date": _date, "Open": _close,
+                              "High": _close, "Low": _close,
+                              "Close": _close})
+        if len(_rows) >= 2:
+            _df = pd.DataFrame(_rows)
+            _df["Date"] = pd.to_datetime(_df["Date"], errors="coerce")
+            return _df.dropna(subset=["Date"]).set_index("Date").sort_index()
+    return pd.DataFrame()
+
+
 @st.cache_data(ttl=3600, show_spinner=False)
 def _market_insti(day_str):
     """三大法人全市場合計（證交所 T86 加總，張）。"""
@@ -920,7 +944,7 @@ _market_label = ("上市" if str(symbol).endswith(".TW")
 st.html(
     f"""
     <div class="quote-head" aria-label="最新報價">
-      <span class="stock-name">{display_name} {shown_code}</span>
+      <span class="stock-name">{display_name if display_name != shown_code else ""} {shown_code}</span>
       <span class="big-price" style="color:{direction_color}">{latest_price:,.2f}</span>
       <span class="chg" style="color:{direction_color}">{change:+.2f}　{change_pct:+.2f}%</span>
     </div>
@@ -1028,6 +1052,8 @@ if page == "大盤總覽":
     st.header("大盤總覽")
     for _idx_name, _idx_symbol in (("加權指數", "^TWII"), ("櫃買指數", "^TWOII")):
         _idx = _index_history(_idx_symbol)
+        if _idx.empty and _idx_name == "櫃買指數":
+            _idx = _tpex_index_history()
         if _idx.empty or len(_idx) < 2:
             st.info(f"{_idx_name}資料暫時無法取得。")
             continue
