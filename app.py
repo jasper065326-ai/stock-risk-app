@@ -1264,13 +1264,16 @@ if page == "大盤總覽":
 if page in ["個股概況", "技術分析"]:
     st.header("個股概況" if page == "個股概況" else "技術分析")
 
-    _draw_mode = st.toggle("✏️ 畫線模式（在圖上畫線／畫框）", value=False)
+    _draw_tool = st.pills(
+        "畫圖工具", ["關閉", "✏️ 直線", "⬜ 方框", "🖊 自由畫", "🧽 橡皮擦"],
+        default="關閉", key="draw_tool")
+    _draw_mode = _draw_tool not in (None, "關閉")
     _ov1, _ov2, _ov3 = st.columns(3)
     _show_trend = _ov1.toggle("自動趨勢線", value=False)
     _show_neck = _ov2.toggle("頸線（20日高）", value=False)
     _show_fib = _ov3.toggle("費波那契線", value=False)
     if _draw_mode:
-        st.caption("工具列在圖右上：直線、方框、自由曲線、橡皮擦。用手指或滑鼠在圖上拖曳作畫；"
+        st.caption("在圖上用手指或滑鼠拖曳作畫；橡皮擦點一下要刪的圖形。"
                    "切換股票或重新整理後畫的線會消失。")
     with st.expander("均線設定（點開展開）", expanded=False):
         show_ma = st.multiselect(
@@ -1562,7 +1565,9 @@ if page in ["個股概況", "技術分析"]:
     fig.update_yaxes(fixedrange=True)
     if _draw_mode:
         fig.update_layout(
-            dragmode="drawline",
+            dragmode={"✏️ 直線": "drawline", "⬜ 方框": "drawrect",
+                      "🖊 自由畫": "drawopenpath",
+                      "🧽 橡皮擦": "eraseshape"}.get(_draw_tool, "drawline"),
             newshape=dict(line_color="#d32f2f", line_width=2,
                           fillcolor="rgba(211,47,47,0.12)"))
         _chart_config = {
