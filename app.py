@@ -233,6 +233,8 @@ stock_names = {
     "2337": "旺宏",
     "3711": "日月光投控",
     "6488": "環球晶",
+    "4174": "浩鼎",
+    "6812": "梭特",
 }
 
 st.header("一、股票行情查詢")
@@ -253,6 +255,7 @@ with st.form("stock_search", clear_on_submit=True, border=False):
 
 if submitted and typed.strip():
     st.session_state["stock_code"] = typed.strip().upper()
+    st.rerun()  # 讓搜尋框提示的「目前：代號」跟上剛查的股票
 
 code = st.session_state["stock_code"]
 
