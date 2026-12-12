@@ -110,7 +110,11 @@ st.html(
     </style>
     """
 )
-st.title("J台股看盤")
+_tc, _rc = st.columns([4, 1])
+_tc.title("J台股看盤")
+if _rc.button("🔄 重新整理"):
+    st.cache_data.clear()
+    st.rerun()
 _NAV_PAGES = ["大盤總覽", "個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "選股器", "資金管理"]
 _OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報"}
 if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
