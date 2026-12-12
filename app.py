@@ -115,6 +115,108 @@ with st.container(key="nav_scroll"):
             st.session_state["page_choice"] = _label
             st.rerun()
 
+
+# =========================
+# 登入（Google）＋雲端存檔（Supabase）
+# 未設定金鑰前自動停用，網站照常運作；金鑰只放 Streamlit Secrets，不進程式碼。
+# 只存：email、最愛、筆記、鬧鈴。設定步驟見 docs/login-setup.md
+# =========================
+
+def _secret(name):
+    try:
+        return st.secrets.get(name)
+    except Exception:
+        return None
+
+
+def _db_request(method, path, payload=None):
+    _url = _secret("SUPABASE_URL")
+    _key = _secret("SUPABASE_SERVICE_KEY")
+    if not _url or not _key:
+        return None
+    _req = Request(
+        f"{_url.rstrip('/')}/rest/v1/{path}",
+        data=json.dumps(payload).encode() if payload is not None else None,
+        headers={"apikey": _key, "Authorization": f"Bearer {_key}",
+                 "Content-Type": "application/json",
+                 "Prefer": "resolution=merge-duplicates,return=representation"},
+        method=method)
+    try:
+        with urlopen(_req, timeout=10) as _r:
+            _body = _r.read().decode()
+            return json.loads(_body) if _body else []
+    except Exception:
+        return None
+
+
+def _db_load(email):
+    from urllib.parse import quote as _q
+    _rows = _db_request("GET", f"user_data?email=eq.{_q(email)}&select=*")
+    return _rows[0] if _rows else None
+
+
+def _db_save(email):
+    _notes = {k[5:]: v for k, v in st.session_state.items()
+              if k.startswith("note_") and v}
+    _db_request("POST", "user_data", {
+        "email": email,
+        "favorites": st.session_state.get("watchlist", []),
+        "notes": _notes,
+        "alarms": st.session_state.get("price_alarms", {}),
+    })
+
+
+def _current_user_email():
+    try:
+        if st.user.is_logged_in:
+            return st.user.email
+    except Exception:
+        pass
+    return None
+
+
+_login_ready = bool(_secret("SUPABASE_URL") and _secret("SUPABASE_SERVICE_KEY"))
+_user_email = _current_user_email()
+with st.expander("👤 登入／我的帳號（點開展開）", expanded=False):
+    if not _login_ready:
+        st.caption("登入功能準備中：完成 Google 登入與資料庫設定後開放。"
+                   "目前最愛可先用網址書籤保存，不收集個人資料。")
+    elif _user_email:
+        st.write(f"已登入：{_user_email}")
+        st.caption("最愛、投資筆記、鬧鈴會自動同步到你的帳號，換裝置登入即可使用。"
+                   "本站只保存 email、最愛、筆記與鬧鈴，不保存密碼。")
+        _lc1, _lc2 = st.columns(2)
+        if _lc1.button("登出", width="stretch"):
+            st.logout()
+        if _lc2.button("刪除我的全部資料", width="stretch"):
+            from urllib.parse import quote as _q
+            _db_request("DELETE", f"user_data?email=eq.{_q(_user_email)}")
+            st.session_state.pop("cloud_loaded_for", None)
+            st.success("已刪除雲端保存的最愛、筆記與鬧鈴。")
+    else:
+        st.caption("用 Google 帳號登入後，最愛、筆記、鬧鈴跨裝置同步。"
+                   "只保存 email、最愛、筆記與鬧鈴，不保存密碼、不賣資料。"
+                   "未滿 18 歲請在家長或監護人同意下使用。")
+        _consent = st.checkbox("我同意隱私權政策（見頁尾）並同意保存上述資料")
+        if st.button("使用 Google 登入", width="stretch", disabled=not _consent):
+            st.login("google")
+
+# 登入後載入雲端資料（每個帳號只載入一次，與本機最愛合併）
+if _user_email and st.session_state.get("cloud_loaded_for") != _user_email:
+    _cloud = _db_load(_user_email)
+    if _cloud:
+        _url_fav = [c for c in st.query_params.get("fav", "").split(",")
+                    if c.isalnum() and 4 <= len(c) <= 6]
+        _merged = list(dict.fromkeys(
+            (st.session_state.get("watchlist") or []) + _url_fav
+            + (_cloud.get("favorites") or [])))
+        st.session_state["watchlist"] = _merged[:30]
+        for _code, _text in (_cloud.get("notes") or {}).items():
+            st.session_state.setdefault(f"note_{_code}", _text)
+        if _cloud.get("alarms"):
+            st.session_state["price_alarms"] = _cloud["alarms"]
+    st.session_state["cloud_loaded_for"] = _user_email
+
 # Cookie 同意（20 項合規基本要求）：只用維持運作的必要 Cookie，不放追蹤/廣告
 if "cookie_choice" not in st.session_state:
     st.info("本站只使用維持網站運作的必要 Cookie，不放廣告追蹤。詳見頁尾 Cookie 政策。")
@@ -2030,3 +2132,16 @@ with st.expander("Cookie 政策", expanded=False):
         "但部分功能可能無法正常運作。"
     )
 st.caption("營運者資訊：待填寫（正式營運前補上名稱與聯絡方式）｜字型使用系統字型，標誌為本站自有圖檔")
+
+
+# 雲端同步：最愛/筆記/鬧鈴有變更時才寫入
+if _user_email and st.session_state.get("cloud_loaded_for") == _user_email:
+    _sync_state = json.dumps({
+        "f": st.session_state.get("watchlist", []),
+        "n": {k: v for k, v in st.session_state.items()
+              if k.startswith("note_") and v},
+        "a": st.session_state.get("price_alarms", {}),
+    }, sort_keys=True, ensure_ascii=False)
+    if st.session_state.get("cloud_last_sync") != _sync_state:
+        _db_save(_user_email)
+        st.session_state["cloud_last_sync"] = _sync_state
