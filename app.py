@@ -1330,9 +1330,10 @@ if page in ["個股概況", "技術分析"]:
         default=["MA5", "MA10", "MA20", "MA60"],
         selection_mode="multi",
         format_func=lambda m: f"{_ma_dots[m]}{m}") or []
-    st.pills("畫筆", ["✖ 關閉", "╱ 直線", "▭ 方框", "○ 圓形",
-                      "🖊 自由畫", "🧽 橡皮擦"],
-             default="✖ 關閉", key="draw_tool")
+    with st.expander("畫筆（點選展開）", expanded=False):
+        st.pills("畫筆工具", ["✖ 關閉", "╱ 直線", "▭ 方框", "○ 圓形",
+                          "🖊 自由畫", "🧽 橡皮擦"],
+                 default="✖ 關閉", key="draw_tool")
     if _draw_mode:
         st.caption("在圖上拖曳作畫；橡皮擦點一下要刪的圖形。"
                    "切換股票或重新整理後畫的線會消失。")
