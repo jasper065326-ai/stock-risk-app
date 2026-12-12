@@ -681,7 +681,8 @@ def _stock_news(code, name):
 @st.cache_data(ttl=86400, show_spinner=False)
 def _fundamentals(symbol):
     """基本資料+近年財報（Yahoo 公開資料，快取 1 天）。抓不到回空 dict。"""
-    out = {"info": {}, "annual": pd.DataFrame(), "cashflow": pd.DataFrame()}
+    out = {"info": {}, "annual": pd.DataFrame(), "cashflow": pd.DataFrame(),
+           "balance": pd.DataFrame()}
     try:
         _t = yf.Ticker(symbol)
         try:
@@ -692,6 +693,12 @@ def _fundamentals(symbol):
             _inc = _t.income_stmt
             if _inc is not None and not _inc.empty:
                 out["annual"] = _inc
+        except Exception:
+            pass
+        try:
+            _bs = _t.balance_sheet
+            if _bs is not None and not _bs.empty:
+                out["balance"] = _bs
         except Exception:
             pass
         try:
@@ -2144,6 +2151,44 @@ if page == "基本財報":
                         ])
                     st.html(f'<div class="field-grid">{_rev_cells}</div>')
                     st.caption("來源：公開資訊觀測站月營收公告，僅供參考。")
+
+                st.subheader("資產負債表（近年）")
+                _bs = _fund.get("balance")
+                if _bs is None or _bs.empty:
+                    st.info("資產負債表資料暫時無法取得（ETF 或資料未公開時會如此）。")
+                else:
+                    _bs_rows = {}
+                    for _aliases, _zh in (
+                            (("Total Assets",), "總資產"),
+                            (("Total Liabilities Net Minority Interest", "Total Liabilities"), "總負債"),
+                            (("Stockholders Equity", "Total Equity Gross Minority Interest"), "股東權益"),
+                            (("Cash And Cash Equivalents", "Cash Cash Equivalents And Short Term Investments"), "現金及約當現金"),
+                            (("Total Debt",), "總借款"),
+                            (("Current Assets",), "流動資產"),
+                            (("Current Liabilities",), "流動負債"),
+                            (("Inventory",), "存貨"),
+                            (("Receivables", "Accounts Receivable"), "應收帳款")):
+                        for _a in _aliases:
+                            if _a in _bs.index:
+                                _bs_rows[_a] = _zh
+                                break
+                    _bs_cols = list(_bs.columns[:4])
+                    _bs_table = {}
+                    for _en, _zh in _bs_rows.items():
+                        _bs_table[_zh] = [
+                            f"{_bs.loc[_en, c] / 1e8:,.1f} 億"
+                            if pd.notna(_bs.loc[_en, c]) else "—"
+                            for c in _bs_cols]
+                    if _bs_table:
+                        st.dataframe(pd.DataFrame(
+                            _bs_table,
+                            index=[pd.Timestamp(c).strftime("%Y") + "年"
+                                   for c in _bs_cols]).T,
+                            width="stretch")
+                        st.caption("來源：Yahoo Finance 公開財報資料，僅供參考，"
+                                   "正式數字以公司公告財報為準。")
+                    else:
+                        st.info("資產負債表資料暫時無法取得。")
 
                 st.subheader("現金流量表（近年）")
                 _cf = _fund.get("cashflow")
