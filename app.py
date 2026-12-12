@@ -99,7 +99,7 @@ st.html(
     """
 )
 st.title("J台股看盤")
-_NAV_PAGES = ["個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "資金管理"]
+_NAV_PAGES = ["大盤總覽", "個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "資金管理"]
 _OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報"}
 if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
     st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
@@ -672,6 +672,56 @@ def _fundamentals(symbol):
     return out
 
 
+@st.cache_data(ttl=900, show_spinner=False)
+def _index_history(symbol):
+    try:
+        _df = yf.Ticker(symbol).history(period="6mo", interval="1d",
+                                         auto_adjust=False)
+        return _df.dropna(subset=["Close"])
+    except Exception:
+        return pd.DataFrame()
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _market_insti(day_str):
+    """三大法人全市場合計（證交所 T86 加總，張）。"""
+    _day = pd.Timestamp(day_str)
+    _url = ("https://www.twse.com.tw/rwd/zh/fund/T86"
+            f"?date={_day:%Y%m%d}&selectType=ALLBUT0999&response=json")
+    _obj = _fetch_json(_url)
+    if not _obj or _obj.get("stat") != "OK":
+        return None
+    _tot = {"外資": 0.0, "投信": 0.0, "自營商": 0.0, "合計": 0.0}
+    for _item in _obj.get("data") or []:
+        _n = [_num(v) / 1000 for v in _item[2:19]]
+        if len(_n) < 17:
+            continue
+        _tot["外資"] += _n[2] + _n[5]
+        _tot["投信"] += _n[8]
+        _tot["自營商"] += _n[9]
+        _tot["合計"] += _n[16]
+    return {k: round(v) for k, v in _tot.items()}
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def _monthly_revenue(code, market):
+    """月營收（公開資訊觀測站 open data）。回 dict 或 None。"""
+    _urls = []
+    if market == "TWSE":
+        _urls.append("https://openapi.twse.com.tw/v1/opendata/t187ap05_L")
+    else:
+        _urls.append("https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap05_O")
+        _urls.append("https://openapi.twse.com.tw/v1/opendata/t187ap05_O")
+    for _url in _urls:
+        _obj = _fetch_json(_url)
+        if not isinstance(_obj, list):
+            continue
+        for _row in _obj:
+            if str(_row.get("公司代號", "")).strip() == code:
+                return _row
+    return None
+
+
 @st.cache_data(ttl=86400, show_spinner=False)
 def _eps_table(symbol):
     try:
@@ -923,6 +973,63 @@ death_cross = (
 # 3. K線與MACD圖表
 # =========================
 _is_tech = page == "技術分析"
+
+if page == "大盤總覽":
+    st.header("大盤總覽")
+    for _idx_name, _idx_symbol in (("加權指數", "^TWII"), ("櫃買指數", "^TWOII")):
+        _idx = _index_history(_idx_symbol)
+        if _idx.empty or len(_idx) < 2:
+            st.info(f"{_idx_name}資料暫時無法取得。")
+            continue
+        _last = float(_idx["Close"].iloc[-1])
+        _prev = float(_idx["Close"].iloc[-2])
+        _chg = _last - _prev
+        _pct = _chg / _prev * 100 if _prev else 0.0
+        _color = "#d32f2f" if _chg > 0 else "#2e7d32" if _chg < 0 else "inherit"
+        st.html(f"""
+        <div class="quote-head">
+          <span class="stock-name">{_idx_name}</span>
+          <span class="big-price" style="color:{_color}">{_last:,.2f}</span>
+          <span class="chg" style="color:{_color}">{_chg:+,.2f}　{_pct:+.2f}%</span>
+        </div>
+        <div class="field-grid">
+          <div><div class="lab">開盤</div><div class="val">{float(_idx['Open'].iloc[-1]):,.2f}</div></div>
+          <div><div class="lab">最高</div><div class="val">{float(_idx['High'].iloc[-1]):,.2f}</div></div>
+          <div><div class="lab">最低</div><div class="val">{float(_idx['Low'].iloc[-1]):,.2f}</div></div>
+          <div><div class="lab">資料日期</div><div class="val">{_idx.index[-1].strftime('%Y-%m-%d')}</div></div>
+        </div>
+        """)
+        _tail = _idx.tail(60)
+        _fig_idx = go.Figure(go.Scatter(
+            x=_tail.index, y=_tail["Close"], mode="lines",
+            line=dict(color=_color if _chg != 0 else "#888", width=2),
+            fill="tozeroy", fillcolor="rgba(128,128,128,0.08)"))
+        _fig_idx.update_layout(height=260, margin=dict(l=4, r=4, t=10, b=4),
+                               xaxis=dict(fixedrange=True),
+                               yaxis=dict(fixedrange=True,
+                                          range=[float(_tail["Close"].min()) * 0.99,
+                                                 float(_tail["Close"].max()) * 1.01]))
+        st.plotly_chart(_fig_idx, width="stretch",
+                        config={"displayModeBar": False, "scrollZoom": False,
+                                "doubleClick": False})
+    st.subheader("三大法人合計（上市）")
+    _mi = None
+    _mi_day = None
+    with st.spinner("查詢法人資料…"):
+        for _d in reversed(df.index[-5:]):
+            _mi = _market_insti(_d.strftime("%Y-%m-%d"))
+            if _mi:
+                _mi_day = _d
+                break
+    if not _mi:
+        st.info("法人合計資料暫時無法取得，請稍後再試。")
+    else:
+        st.dataframe(pd.DataFrame({
+            "法人": ["外資", "投信", "自營商", "合計"],
+            "買賣超（張）": [f"{_mi[k]:+,.0f}" for k in ("外資", "投信", "自營商", "合計")],
+        }), hide_index=True, width="stretch")
+        st.caption(f"資料日期 {_mi_day:%Y-%m-%d}，來源：證交所公開資料加總，僅供參考，不構成投資建議。")
+
 if page in ["個股概況", "技術分析"]:
     st.header("個股概況" if page == "個股概況" else "技術分析")
 
@@ -1535,6 +1642,66 @@ if page == "基本財報":
                             config={"displayModeBar": False,
                                     "scrollZoom": False,
                                     "doubleClick": False})
+
+                st.subheader("月營收")
+                with st.spinner("查詢月營收…"):
+                    _rev = _monthly_revenue(shown_code, _market_code)
+                if not _rev:
+                    st.info("月營收資料暫時無法取得，請稍後再試。")
+                else:
+                    def _rv(*keys):
+                        for _k in keys:
+                            if _rev.get(_k) not in (None, ""):
+                                return str(_rev[_k])
+                        return "—"
+                    _rev_cells = "".join(
+                        f'<div><div class="lab">{k}</div><div class="val">{v}</div></div>'
+                        for k, v in [
+                            ("資料年月", _rv("資料年月")),
+                            ("當月營收（千元）", _rv("營業收入-當月營收")),
+                            ("月增率", _rv("營業收入-上月比較增減(%)") + "%"),
+                            ("年增率", _rv("營業收入-去年同月增減(%)") + "%"),
+                            ("累計營收（千元）", _rv("累計營業收入-當月累計營收")),
+                            ("累計年增率", _rv("累計營業收入-前期比較增減(%)") + "%"),
+                        ])
+                    st.html(f'<div class="field-grid">{_rev_cells}</div>')
+                    st.caption("來源：公開資訊觀測站月營收公告，僅供參考。")
+
+                st.subheader("三率走勢（近季）")
+                try:
+                    _q = yf.Ticker(symbol).quarterly_income_stmt
+                except Exception:
+                    _q = None
+                if _q is None or _q.empty or "Total Revenue" not in _q.index:
+                    st.info("三率資料暫時無法取得，請稍後再試。")
+                else:
+                    _qcols = list(reversed(list(_q.columns[:8])))
+                    _fig_m = go.Figure()
+                    for _en, _zh, _color in (
+                            ("Gross Profit", "毛利率", "#d32f2f"),
+                            ("Operating Income", "營益率", "#1976d2"),
+                            ("Net Income", "淨利率", "#2e7d32")):
+                        if _en in _q.index:
+                            _fig_m.add_trace(go.Scatter(
+                                x=[pd.Timestamp(c).strftime("%Y/%m") for c in _qcols],
+                                y=[(_q.loc[_en, c] / _q.loc["Total Revenue", c] * 100
+                                    if pd.notna(_q.loc[_en, c])
+                                    and pd.notna(_q.loc["Total Revenue", c])
+                                    and _q.loc["Total Revenue", c] else None)
+                                   for c in _qcols],
+                                name=_zh, mode="lines+markers",
+                                line=dict(color=_color, width=2)))
+                    _fig_m.update_layout(
+                        height=340, legend=dict(orientation="h", y=1.08),
+                        margin=dict(l=4, r=4, t=40, b=4),
+                        yaxis_title="%",
+                        xaxis=dict(fixedrange=True),
+                        yaxis=dict(fixedrange=True))
+                    st.plotly_chart(_fig_m, width="stretch",
+                                    config={"displayModeBar": False,
+                                            "scrollZoom": False,
+                                            "doubleClick": False})
+                    st.caption("毛利率／營益率／淨利率依季財報計算，來源：Yahoo Finance，僅供參考。")
 
                 st.subheader("本益比河流圖")
 
