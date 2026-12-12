@@ -1746,11 +1746,6 @@ if page in ["個股概況", "技術分析"]:
     st.plotly_chart(fig, width="stretch", config=_chart_config)
 
     st.caption(f"支撐 {support:.2f}｜壓力 {resistance:.2f}（最近 20 根 K 線）")
-    with st.expander("說明（點開展開）", expanded=False):
-        st.caption(
-            "均線依選擇週期計算：日K為日均線、週K為週均線、月K為月均線。"
-            "支撐為最近 20 根 K 線最低點，壓力為最高點。"
-        )
 
     if page == "個股概況":
         _support_levels, _resistance_levels = _support_resistance_levels(
