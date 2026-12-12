@@ -59,6 +59,13 @@ st.html(
     [data-testid="stHeading"] h2 {{ font-size: 1.55rem; padding: 0.7rem 0 0.35rem; line-height: 1.3; }}
     [data-testid="stHeading"] h3 {{ font-size: 1.25rem; padding: 0.5rem 0 0.3rem; line-height: 1.3; }}
     [data-testid="stButton"] button {{ padding: 0.35rem 0.1rem; font-size: 0.95rem; white-space: nowrap; }}
+    .st-key-nav_scroll [data-testid="stHorizontalBlock"] {{
+      overflow-x: auto; flex-wrap: nowrap !important; scrollbar-width: none;
+      -webkit-overflow-scrolling: touch; padding-bottom: 0.15rem; }}
+    .st-key-nav_scroll [data-testid="stHorizontalBlock"]::-webkit-scrollbar {{ display: none; }}
+    .st-key-nav_scroll [data-testid="stColumn"] {{ flex: 0 0 auto !important; width: auto !important; }}
+    .st-key-nav_scroll [data-testid="stButton"] button {{
+      padding: 0.45rem 1.1rem; border-radius: 999px; font-size: 1rem; }}
     .quote-head {{ display:flex; align-items:baseline; gap:0.8rem; flex-wrap:wrap;
       border:1px solid rgba(128,128,128,.35); border-bottom:none;
       border-radius:0.6rem 0.6rem 0 0; padding:0.6rem 0.8rem 0.2rem; }}
@@ -98,12 +105,11 @@ if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
     st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
 if st.session_state.get("page_choice") not in _NAV_PAGES:
     st.session_state["page_choice"] = "個股概況"
-for _row_start in (0, 3):
-    _nav_cols = st.columns(3)
-    for _col, _label in zip(_nav_cols, _NAV_PAGES[_row_start:_row_start + 3]):
+with st.container(key="nav_scroll"):
+    _nav_cols = st.columns(len(_NAV_PAGES))
+    for _col, _label in zip(_nav_cols, _NAV_PAGES):
         if _col.button(
             _label,
-            width="stretch",
             type="primary" if st.session_state["page_choice"] == _label else "secondary",
         ):
             st.session_state["page_choice"] = _label
