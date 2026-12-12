@@ -760,6 +760,29 @@ def _tpex_index_history():
     return pd.DataFrame()
 
 
+@st.cache_data(ttl=86400, show_spinner=False)
+def _industry_map():
+    _obj = _fetch_json(
+        "https://openapi.twse.com.tw/v1/opendata/t187ap03_L")
+    _names = {"01": "水泥", "02": "食品", "03": "塑膠", "04": "紡織",
+              "05": "電機", "06": "電器電纜", "08": "玻璃陶瓷",
+              "09": "造紙", "10": "鋼鐵", "11": "橡膠", "12": "汽車",
+              "14": "建材營造", "15": "航運", "16": "觀光餐旅",
+              "17": "金融保險", "18": "貿易百貨", "19": "綜合",
+              "20": "其他", "21": "化學", "22": "生技醫療",
+              "23": "油電燃氣", "24": "半導體", "25": "電腦及週邊",
+              "26": "光電", "27": "通信網路", "28": "電子零組件",
+              "29": "電子通路", "30": "資訊服務", "31": "其他電子",
+              "32": "文化創意", "33": "農業科技", "34": "電子商務",
+              "35": "綠能環保", "36": "數位雲端", "37": "運動休閒",
+              "38": "居家生活"}
+    if not isinstance(_obj, list):
+        return {}
+    return {str(r.get("公司代號", "")).strip():
+            _names.get(str(r.get("產業別", "")).strip(), "其他")
+            for r in _obj}
+
+
 @st.cache_data(ttl=3600, show_spinner=False)
 def _daily_ranking():
     """上市漲跌幅排行（證交所 open data STOCK_DAY_ALL）。"""
@@ -1290,12 +1313,15 @@ if page == "大盤總覽":
         st.info("熱力圖資料暫時無法取得，請稍後再試。")
     else:
         _hm = _hm[~_hm["代號"].str.startswith("00")].nlargest(60, "成交量（張）")
+        _imap = _industry_map()
+        _hm["產業"] = _hm["代號"].map(_imap).fillna("其他")
+        _sectors = sorted(_hm["產業"].unique())
         _fig_hm = go.Figure(go.Treemap(
-            labels=[f"{r['名稱']}<br>{r['代號']}<br>{r['漲跌幅%']:+.2f}%"
+            labels=_sectors + [f"{r['名稱']}<br>{r['代號']}<br>{r['漲跌幅%']:+.2f}%"
                     for _, r in _hm.iterrows()],
-            parents=[""] * len(_hm),
-            values=_hm["成交量（張）"].clip(lower=1),
-            marker=dict(colors=_hm["漲跌幅%"],
+            parents=[""] * len(_sectors) + list(_hm["產業"]),
+            values=[0] * len(_sectors) + list(_hm["成交量（張）"].clip(lower=1)),
+            marker=dict(colors=[0] * len(_sectors) + list(_hm["漲跌幅%"]),
                         colorscale=[[0, "#2e7d32"], [0.5, "#616161"],
                                     [1, "#d32f2f"]],
                         cmid=0, cmin=-5, cmax=5),
