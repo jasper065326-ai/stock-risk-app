@@ -741,6 +741,26 @@ def _tpex_index_history():
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
+def _daily_ranking():
+    """上市漲跌幅排行（證交所 open data STOCK_DAY_ALL）。"""
+    _obj = _fetch_json("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL")
+    if not isinstance(_obj, list):
+        return pd.DataFrame()
+    _rows = []
+    for _r in _obj:
+        _close = _num(_r.get("ClosingPrice"))
+        _chg = _num(_r.get("Change"))
+        if pd.isna(_close) or pd.isna(_chg) or _close - _chg <= 0:
+            continue
+        _rows.append({"代號": str(_r.get("Code", "")).strip(),
+                      "名稱": str(_r.get("Name", "")).strip(),
+                      "收盤": _close, "漲跌": _chg,
+                      "漲跌幅%": round(_chg / (_close - _chg) * 100, 2),
+                      "成交量（張）": int((_num(_r.get("TradeVolume")) or 0) / 1000)})
+    return pd.DataFrame(_rows)
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
 def _market_insti(day_str):
     """三大法人全市場合計（證交所 T86 加總，張）。"""
     _day = pd.Timestamp(day_str)
@@ -1085,7 +1105,10 @@ _is_tech = page == "技術分析"
 
 if page == "大盤總覽":
     st.header("大盤總覽")
-    for _idx_name, _idx_symbol in (("加權指數", "^TWII"), ("櫃買指數", "^TWOII")):
+    for _idx_name, _idx_symbol in (("加權指數", "^TWII"), ("櫃買指數", "^TWOII"),
+                                   ("道瓊工業指數", "^DJI"),
+                                   ("那斯達克指數", "^IXIC"),
+                                   ("標普500指數", "^GSPC")):
         _idx = _index_history(_idx_symbol)
         if _idx.empty and _idx_name == "櫃買指數":
             _idx = _tpex_index_history()
@@ -1110,6 +1133,8 @@ if page == "大盤總覽":
           <div><div class="lab">資料日期</div><div class="val">{_idx.index[-1].strftime('%Y-%m-%d')}</div></div>
         </div>
         """)
+        if _idx_name == "櫃買指數" and float(_idx["Open"].iloc[-1]) == _last:
+            st.caption("櫃買指數官方備援資料僅提供收盤指數，開盤／最高／最低同收盤顯示。")
         _tail = _idx.tail(60)
         _fig_idx = go.Figure(go.Scatter(
             x=_tail.index, y=_tail["Close"], mode="lines",
@@ -1122,6 +1147,21 @@ if page == "大盤總覽":
         st.plotly_chart(_fig_idx, width="stretch",
                         config={"displayModeBar": False, "scrollZoom": False,
                                 "doubleClick": False})
+    st.subheader("上市漲跌幅排行")
+    _rank = _daily_ranking()
+    if _rank.empty:
+        st.info("排行資料暫時無法取得，請稍後再試。")
+    else:
+        _rc1, _rc2 = st.columns(2)
+        with _rc1:
+            st.markdown("**漲幅前 10**")
+            st.dataframe(_rank.nlargest(10, "漲跌幅%"), hide_index=True,
+                         width="stretch")
+        with _rc2:
+            st.markdown("**跌幅前 10**")
+            st.dataframe(_rank.nsmallest(10, "漲跌幅%"), hide_index=True,
+                         width="stretch")
+        st.caption("來源：證券交易所公開資料，僅供參考，不構成投資建議。")
     st.subheader("三大法人合計（上市）")
     _mi = None
     _mi_day = None
@@ -1868,10 +1908,16 @@ if page == "基本財報":
                     )
 
                 
+                    if river_price.empty or "Close" not in river_price.columns:
+                        st.info("河流圖價格資料暫時無法取得，請稍後再試。")
+                        river_price = pd.DataFrame(columns=["Close"])
                     river_price = river_price[["Close"]].copy()
-                    river_price.index = pd.to_datetime(
-                        river_price.index.tz_convert("Asia/Taipei").tz_localize(None).normalize()
-                    ).astype("datetime64[ns]")
+                    if getattr(river_price.index, "tz", None) is not None:
+                        river_price.index = pd.to_datetime(
+                            river_price.index.tz_convert("Asia/Taipei").tz_localize(None).normalize()
+                        ).astype("datetime64[ns]")
+                    else:
+                        river_price.index = pd.to_datetime(river_price.index).astype("datetime64[ns]")
 
                     eps_daily = eps_table[["近四季EPS"]].dropna().copy()
                     eps_daily.index = pd.to_datetime(
