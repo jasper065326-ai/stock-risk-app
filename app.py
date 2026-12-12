@@ -1152,15 +1152,13 @@ if page == "大盤總覽":
     if _rank.empty:
         st.info("排行資料暫時無法取得，請稍後再試。")
     else:
-        _rc1, _rc2 = st.columns(2)
-        with _rc1:
-            st.markdown("**漲幅前 10**")
-            st.dataframe(_rank.nlargest(10, "漲跌幅%"), hide_index=True,
-                         width="stretch")
-        with _rc2:
-            st.markdown("**跌幅前 10**")
-            st.dataframe(_rank.nsmallest(10, "漲跌幅%"), hide_index=True,
-                         width="stretch")
+        _cols = ["代號", "名稱", "收盤", "漲跌幅%"]
+        st.markdown("**漲幅前 10**")
+        st.dataframe(_rank.nlargest(10, "漲跌幅%")[_cols], hide_index=True,
+                     width="stretch")
+        st.markdown("**跌幅前 10**")
+        st.dataframe(_rank.nsmallest(10, "漲跌幅%")[_cols], hide_index=True,
+                     width="stretch")
         st.caption("來源：證券交易所公開資料，僅供參考，不構成投資建議。")
     st.subheader("三大法人合計（上市）")
     _mi = None
