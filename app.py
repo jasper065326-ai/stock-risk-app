@@ -616,10 +616,20 @@ if submitted and typed.strip():
 
 code = st.session_state["stock_code"]
 
-# 我的最愛（點一下加入/移除，點晶片切換；只存在本次瀏覽，不登入、不存個資）
+# 我的最愛（點一下加入/移除，點晶片切換）
+# 存檔方式（登入上線前）：寫進網址參數 ?fav=代號,代號，把連結加書籤/主畫面即可保留；
+# 不收集任何個人資料。注意：分享連結時對方會看到你的最愛清單。
 if "watchlist" not in st.session_state:
-    st.session_state["watchlist"] = []
+    _fav_param = st.query_params.get("fav", "")
+    st.session_state["watchlist"] = [
+        c for c in _fav_param.split(",")
+        if c.isalnum() and 4 <= len(c) <= 6][:30]
 _watch = st.session_state["watchlist"]
+_fav_str = ",".join(_watch)
+if _fav_str and st.query_params.get("fav") != _fav_str:
+    st.query_params["fav"] = _fav_str
+elif not _fav_str and "fav" in st.query_params:
+    del st.query_params["fav"]
 _current = code.split(".")[0]
 _fav_cols = st.columns([2, 3])
 _fav_cols[0].markdown("**⭐ 我的最愛**")
@@ -642,7 +652,7 @@ for _row_start in range(0, len(_watch), 3):
             st.session_state["stock_code"] = _wcode
             st.rerun()
 with st.expander("我的最愛管理（點開展開）", expanded=False):
-    st.caption("我的最愛只存在本次瀏覽，關閉頁面後重置，不需登入。之後做登入功能可跨裝置保存。")
+    st.caption("最愛會寫進網址，把這個連結加到書籤或手機主畫面，下次打開還在。不收集個人資料；分享連結時對方會看到你的最愛清單。登入功能完成後可跨裝置同步。")
     _remove = st.multiselect("移除最愛", _watch, default=[])
     if _remove and st.button("確認移除"):
         st.session_state["watchlist"] = [c for c in _watch if c not in _remove]
