@@ -1289,7 +1289,7 @@ if page == "大盤總覽":
     if _hm.empty:
         st.info("熱力圖資料暫時無法取得，請稍後再試。")
     else:
-        _hm = _hm.nlargest(60, "成交量（張）")
+        _hm = _hm[~_hm["代號"].str.startswith("00")].nlargest(60, "成交量（張）")
         _fig_hm = go.Figure(go.Treemap(
             labels=[f"{r['名稱']}<br>{r['代號']}<br>{r['漲跌幅%']:+.2f}%"
                     for _, r in _hm.iterrows()],
