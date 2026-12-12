@@ -54,10 +54,10 @@ st.html(
     .block-container {{ padding: 0.1rem 0.6rem 2rem; max-width: 1100px; }}
     header[data-testid="stHeader"], [data-testid="stToolbar"],
     [data-testid="stDecoration"] {{ display: none !important; }}
-    [data-testid="stVerticalBlock"] {{ gap: 0.55rem; }}
-    [data-testid="stHeading"] h1 {{ font-size: 2.1rem; padding: 0.1rem 0; }}
-    [data-testid="stHeading"] h2 {{ font-size: 1.55rem; padding: 0.6rem 0 0.1rem; }}
-    [data-testid="stHeading"] h3 {{ font-size: 1.25rem; padding: 0.4rem 0 0.1rem; }}
+    [data-testid="stVerticalBlock"] {{ gap: 0.8rem; }}
+    [data-testid="stHeading"] h1 {{ font-size: 2.1rem; padding: 0.15rem 0 0.3rem; line-height: 1.25; }}
+    [data-testid="stHeading"] h2 {{ font-size: 1.55rem; padding: 0.7rem 0 0.35rem; line-height: 1.3; }}
+    [data-testid="stHeading"] h3 {{ font-size: 1.25rem; padding: 0.5rem 0 0.3rem; line-height: 1.3; }}
     .quote-bar {{ display:grid; grid-template-columns:repeat(4,1fr); gap:0.4rem;
       border:1px solid rgba(128,128,128,.35); border-radius:0.6rem; padding:0.55rem 0.7rem; }}
     .quote-bar .lab {{ font-size:0.78rem; opacity:.75; }}
