@@ -58,6 +58,7 @@ st.html(
     [data-testid="stHeading"] h1 {{ font-size: 2.1rem; padding: 0.15rem 0 0.3rem; line-height: 1.25; }}
     [data-testid="stHeading"] h2 {{ font-size: 1.55rem; padding: 0.7rem 0 0.35rem; line-height: 1.3; }}
     [data-testid="stHeading"] h3 {{ font-size: 1.25rem; padding: 0.5rem 0 0.3rem; line-height: 1.3; }}
+    [data-testid="stButton"] button {{ padding: 0.35rem 0.1rem; font-size: 0.95rem; white-space: nowrap; }}
     .quote-bar {{ display:grid; grid-template-columns:repeat(4,1fr); gap:0.4rem;
       border:1px solid rgba(128,128,128,.35); border-radius:0.6rem; padding:0.55rem 0.7rem; }}
     .quote-bar .lab {{ font-size:0.78rem; opacity:.75; }}
@@ -74,7 +75,17 @@ st.html(
     """
 )
 st.title("J台股看盤")
-st.caption("股票行情｜技術分析｜資金管理｜交易風險")
+if "page_choice" not in st.session_state:
+    st.session_state["page_choice"] = "走勢圖"
+_nav_cols = st.columns(4)
+for _col, _label in zip(_nav_cols, ["走勢圖", "技術分析", "河流圖", "資金管理"]):
+    if _col.button(
+        _label,
+        width="stretch",
+        type="primary" if st.session_state["page_choice"] == _label else "secondary",
+    ):
+        st.session_state["page_choice"] = _label
+        st.rerun()
 
 # =========================
 # 1. 股票資料查詢
@@ -335,12 +346,7 @@ if timeframe == "日K":
         recent_official.columns = ["開盤價", "最高價", "最低價", "收盤價", "成交股數"]
         st.dataframe(recent_official)
 
-page = st.radio(
-    "選擇頁面",
-    ["走勢圖", "技術分析", "河流圖", "資金管理"],
-    horizontal=True,
-    label_visibility="collapsed"
-)
+page = st.session_state["page_choice"]
 # =========================
 # 2. 技術指標計算
 # =========================
