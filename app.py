@@ -175,7 +175,8 @@ def _current_user_email():
     return None
 
 
-_login_ready = bool(_secret("SUPABASE_URL") and _secret("SUPABASE_SERVICE_KEY"))
+_login_ready = bool(_secret("SUPABASE_URL") and _secret("SUPABASE_SERVICE_KEY")
+                    and _secret("auth"))
 _user_email = _current_user_email()
 with st.expander("👤 登入／我的帳號（點開展開）", expanded=False):
     if not _login_ready:
@@ -190,9 +191,17 @@ with st.expander("👤 登入／我的帳號（點開展開）", expanded=False)
             st.logout()
         if _lc2.button("刪除我的全部資料", width="stretch"):
             from urllib.parse import quote as _q
-            _db_request("DELETE", f"user_data?email=eq.{_q(_user_email)}")
-            st.session_state.pop("cloud_loaded_for", None)
-            st.success("已刪除雲端保存的最愛、筆記與鬧鈴。")
+            _del = _db_request("DELETE", f"user_data?email=eq.{_q(_user_email)}")
+            if _del is None:
+                st.error("刪除失敗，請稍後再試。")
+            else:
+                st.session_state["cloud_deleted_for"] = _user_email
+                st.session_state["watchlist"] = []
+                st.session_state["price_alarms"] = {}
+                for _k in [k for k in st.session_state if k.startswith("note_")]:
+                    del st.session_state[_k]
+                st.session_state.pop("cloud_last_sync", None)
+                st.success("已刪除雲端保存的最愛、筆記與鬧鈴。")
     else:
         st.caption("用 Google 帳號登入後，最愛、筆記、鬧鈴跨裝置同步。"
                    "只保存 email、最愛、筆記與鬧鈴，不保存密碼、不賣資料。"
@@ -350,6 +359,16 @@ def get_daily_history(code, months=14):  # 14個月≈285交易日，足夠MA240
     舊版上櫃股先白打證交所 24 次，再循序抓櫃買 24 個月（每個月數秒）。"""
     # 速度優先：Yahoo 一次請求拿 18 個月日K（官方要逐月抓 14 次且常逾時）；
     # Yahoo 抓不到才退回證交所/櫃買中心官方逐月資料。法人/資券仍用官方。
+    if code.isalpha():  # 美股代號如 AAPL、NVDA
+        try:
+            _df = yf.Ticker(code).history(period="18mo", interval="1d",
+                                            auto_adjust=False)
+            _df = _df.dropna(subset=["Close"])
+            if len(_df) >= 20:
+                return code, _df
+        except Exception:
+            pass
+        return None, pd.DataFrame()
     for _suffix in (".TW", ".TWO"):
         try:
             _df = yf.Ticker(code + _suffix).history(
@@ -627,7 +646,7 @@ def _stock_news(code, name):
     """個股新聞：Google News RSS 標題+連結（不轉載內文），快取 30 分鐘。"""
     import xml.etree.ElementTree as _ET
     from urllib.parse import quote as _quote
-    _q = _quote(f"{code} {name} 股票")
+    _q = _quote(f"{code} {name}" if code.isalpha() else f"{code} {name} 股票")
     _url = (f"https://news.google.com/rss/search?q={_q}"
             "&hl=zh-TW&gl=TW&ceid=TW:zh-Hant")
     try:
@@ -644,11 +663,19 @@ def _stock_news(code, name):
         _src_el = _item.find("source")
         _src = (_src_el.text or "").strip() if _src_el is not None else ""
         if _title and _link:
+            try:
+                from email.utils import parsedate_to_datetime as _pdt
+                _dt = _pdt(_date)
+                _date = _dt.strftime("%Y-%m-%d %H:%M")
+            except Exception:
+                _dt = None
             _items.append({"title": _title, "link": _link,
-                           "date": _date, "source": _src})
-        if len(_items) >= 8:
-            break
-    return _items
+                           "date": _date, "source": _src, "_dt": _dt})
+    _items.sort(key=lambda x: x["_dt"] or pd.Timestamp.min.tz_localize("UTC"),
+                reverse=True)
+    for _it in _items:
+        _it.pop("_dt", None)
+    return _items[:8]
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
@@ -827,7 +854,7 @@ stock_names = {
     "00713": "元大台灣高息低波",
 }
 
-st.header("一、股票行情查詢")
+st.header("股票行情查詢")
 
 if "stock_code" not in st.session_state:
     st.session_state["stock_code"] = "2330"
@@ -946,8 +973,9 @@ _amplitude = (high_price - low_price) / prev_price * 100 if prev_price else 0.0
 _vs_ma60 = ((latest_price - _ma60_now) / _ma60_now * 100
             if pd.notna(_ma60_now) and _ma60_now else float("nan"))
 _vs_ma60_text = f"{_vs_ma60:+.2f}%" if pd.notna(_vs_ma60) else "—"
-_market_label = ("上市" if str(symbol).endswith(".TW")
-                 else "上櫃" if str(symbol).endswith(".TWO") else "")
+_is_us = bool(symbol) and not str(symbol).endswith((".TW", ".TWO"))
+_market_label = ("美股（USD）" if _is_us else
+                 "上市" if str(symbol).endswith(".TW") else "上櫃")
 st.html(
     f"""
     <div class="quote-head" aria-label="最新報價">
@@ -1431,31 +1459,37 @@ if page in ["個股概況", "技術分析"]:
         st.html(f'<div class="sr-card">{_sr_rows}</div>')
         st.caption("以近 60 根 K 線成交量集中的價格區間估算，僅供參考。")
 
-        st.subheader("三大法人摘要")
-        _market = "TWSE" if str(symbol).endswith(".TW") else "TPEX"
-        _insti = pd.DataFrame()
-        with st.spinner("查詢法人資料…"):
-            for _d in reversed(df.index[-5:]):  # 先查最新一天，沒有才往前找
-                _insti = get_insti_history(
-                    _market, shown_code, (_d.strftime("%Y-%m-%d"),))
-                if not _insti.empty:
-                    break
-        if _insti.empty:
-            st.info("法人資料暫時無法取得，請稍後再試。")
-        else:
-            _row = _insti.iloc[-1]
-            _src = "證交所" if _market == "TWSE" else "櫃買中心"
-            st.dataframe(pd.DataFrame({
-                "法人": ["外資", "投信", "自營商", "合計"],
-                "買進（張）": [_row["外資買進"], _row["投信買進"],
-                              _row["自營商買進"], _row["外資買進"] + _row["投信買進"] + _row["自營商買進"]],
-                "賣出（張）": [_row["外資賣出"], _row["投信賣出"],
-                              _row["自營商賣出"], _row["外資賣出"] + _row["投信賣出"] + _row["自營商賣出"]],
-                "買賣超（張）": [_row["外資買賣超"], _row["投信買賣超"],
-                                _row["自營商買賣超"], _row["合計買賣超"]],
-            }), hide_index=True, width="stretch")
-            st.caption(f"資料日期 {_row['日期']:%Y-%m-%d}，來源：{_src}。")
+def _render_insti_summary():
+    _market = "TWSE" if str(symbol).endswith(".TW") else "TPEX"
+    _insti = pd.DataFrame()
+    with st.spinner("查詢法人資料…"):
+        for _d in reversed(df.index[-5:]):  # 先查最新一天，沒有才往前找
+            _insti = get_insti_history(
+                _market, shown_code, (_d.strftime("%Y-%m-%d"),))
+            if not _insti.empty:
+                break
+    if _insti.empty:
+        st.info("法人資料暫時無法取得，請稍後再試。")
+    else:
+        _row = _insti.iloc[-1]
+        _src = "證交所" if _market == "TWSE" else "櫃買中心"
+        st.dataframe(pd.DataFrame({
+            "法人": ["外資", "投信", "自營商", "合計"],
+            "買進（張）": [_row["外資買進"], _row["投信買進"],
+                          _row["自營商買進"], _row["外資買進"] + _row["投信買進"] + _row["自營商買進"]],
+            "賣出（張）": [_row["外資賣出"], _row["投信賣出"],
+                          _row["自營商賣出"], _row["外資賣出"] + _row["投信賣出"] + _row["自營商賣出"]],
+            "買賣超（張）": [_row["外資買賣超"], _row["投信買賣超"],
+                            _row["自營商買賣超"], _row["合計買賣超"]],
+        }), hide_index=True, width="stretch")
+        st.caption(f"資料日期 {_row['日期']:%Y-%m-%d}，來源：{_src}。")
 
+
+        st.subheader("三大法人摘要")
+        if _is_us:
+            st.info("三大法人為台股專屬資料，美股不適用。")
+        else:
+            _render_insti_summary()
         st.subheader("指標與成交量")
         _k_ser, _d_ser = _kd_series(df)
         _rsi_now = float(_rsi_series(df["Close"]).iloc[-1])
@@ -1478,7 +1512,7 @@ if page in ["個股概況", "技術分析"]:
           <div><div class="lab">20日均量（張）</div><div class="val">{_vol20 / 1000:,.0f}</div></div>
         </div>
         """)
-        st.caption("指標依日K計算，僅供參考，不構成投資建議。")
+        st.caption("指標依目前選擇的K線週期計算，僅供參考，不構成投資建議。")
 
         st.subheader("個股新聞")
         with st.spinner("查詢新聞…"):
@@ -1501,8 +1535,11 @@ _source_name = "證交所" if _market_code == "TWSE" else "櫃買中心"
 
 if page == "法人動態":
     st.header("法人動態（三大法人買賣超）")
+    if _is_us:
+        st.info("三大法人為台股專屬資料，美股不適用。")
     with st.spinner("查詢法人資料…"):
-        _insti = get_insti_history(_market_code, shown_code, _recent_days(10))
+        _insti = (pd.DataFrame() if _is_us else
+                  get_insti_history(_market_code, shown_code, _recent_days(10)))
     if _insti.empty:
         st.info("法人資料暫時無法取得（興櫃股或官方資料尚未更新時會如此），"
                 "請稍後再試。")
@@ -1547,8 +1584,11 @@ if page == "法人動態":
 
 if page == "資券變化":
     st.header("資券變化（融資融券）")
+    if _is_us:
+        st.info("融資融券為台股專屬資料，美股不適用。")
     with st.spinner("查詢資券資料…"):
-        _margin = get_margin_history(_market_code, shown_code, _recent_days(10))
+        _margin = (pd.DataFrame() if _is_us else
+                   get_margin_history(_market_code, shown_code, _recent_days(10)))
     if _margin.empty:
         st.info("資券資料暫時無法取得（興櫃股或官方資料尚未更新時會如此），"
                 "請稍後再試。")
@@ -1739,7 +1779,8 @@ if page == "基本財報":
 
                 st.subheader("月營收")
                 with st.spinner("查詢月營收…"):
-                    _rev = _monthly_revenue(shown_code, _market_code)
+                    _rev = (None if _is_us else
+                            _monthly_revenue(shown_code, _market_code))
                 if not _rev:
                     st.info("月營收資料暫時無法取得，請稍後再試。")
                 else:
@@ -1748,15 +1789,23 @@ if page == "基本財報":
                             if _rev.get(_k) not in (None, ""):
                                 return str(_rev[_k])
                         return "—"
+
+                    def _rv_money(*keys):
+                        _v = _num(_rv(*keys))
+                        return f"{_v / 1e5:,.1f} 億" if pd.notna(_v) else "—"
+
+                    def _rv_pct(*keys):
+                        _v = _num(_rv(*keys))
+                        return f"{_v:+.2f}%" if pd.notna(_v) else "—"
                     _rev_cells = "".join(
                         f'<div><div class="lab">{k}</div><div class="val">{v}</div></div>'
                         for k, v in [
                             ("資料年月", _rv("資料年月")),
-                            ("當月營收（千元）", _rv("營業收入-當月營收")),
-                            ("月增率", _rv("營業收入-上月比較增減(%)") + "%"),
-                            ("年增率", _rv("營業收入-去年同月增減(%)") + "%"),
-                            ("累計營收（千元）", _rv("累計營業收入-當月累計營收")),
-                            ("累計年增率", _rv("累計營業收入-前期比較增減(%)") + "%"),
+                            ("當月營收", _rv_money("營業收入-當月營收")),
+                            ("月增率", _rv_pct("營業收入-上月比較增減(%)")),
+                            ("年增率", _rv_pct("營業收入-去年同月增減(%)")),
+                            ("累計營收", _rv_money("累計營業收入-當月累計營收")),
+                            ("累計年增率", _rv_pct("累計營業收入-前期比較增減(%)")),
                         ])
                     st.html(f'<div class="field-grid">{_rev_cells}</div>')
                     st.caption("來源：公開資訊觀測站月營收公告，僅供參考。")
@@ -2046,7 +2095,7 @@ if page == "技術分析":
 # =========================
 if page == "資金管理":
 
-    st.header("三、股票資金管理")
+    st.header("股票資金管理")
 
     capital = st.number_input(
         "投資本金（元）",
@@ -2091,7 +2140,7 @@ if page == "資金管理":
     # 6. 交易成本設定
     # =========================
 
-    st.header("四、交易成本與風險設定")
+    st.header("交易成本與風險設定")
 
     fee_pct = st.number_input(
         "買賣手續費率（%）",
@@ -2403,9 +2452,9 @@ st.caption(
     "成交結果可能與試算不同。"
 )
 st.caption(
-    "資料來源：日K、三大法人與融資融券為臺灣證券交易所／"
-    "證券櫃檯買賣中心公開資料。"
-    "週K、月K與分K仍為 Yahoo Finance。"
+    "資料來源：日K優先使用 Yahoo Finance，無法取得時使用證交所／櫃買中心公開資料；"
+    "三大法人、融資融券、月營收與選股器為證交所／櫃買中心官方公開資料。"
+    "週K、月K與分K為 Yahoo Finance。"
 )
 
 # =========================
@@ -2413,12 +2462,14 @@ st.caption(
 # =========================
 with st.expander("隱私權政策", expanded=False):
     st.write(
-        "本站目前不需註冊、不收集姓名、電話、Email 等個人資料。"
-        "自選股、投資鬧鈴與投資筆記只存在你本次瀏覽的暫存中，"
-        "關閉頁面即清除，不會上傳保存。行情資料來自臺灣證券交易所、"
-        "證券櫃檯買賣中心公開資料與 Yahoo Finance。"
+        "未登入使用時，本站不收集姓名、電話、Email 等個人資料；"
+        "我的最愛寫在網址參數中由你自行保存，筆記與鬧鈴只存在本次瀏覽。"
+        "若你使用 Google 登入，本站僅保存你的 Email、我的最愛、投資筆記與鬧鈴，"
+        "用於跨裝置同步，存放在 Supabase 資料庫，不保存密碼、不出售資料；"
+        "你可在「登入／我的帳號」隨時刪除全部保存資料。"
+        "行情資料來自臺灣證券交易所、證券櫃檯買賣中心公開資料與 Yahoo Finance，"
+        "新聞標題來自 Google News，登入服務由 Google 提供。"
         "未滿 18 歲使用者請在家長或監護人同意下使用。"
-        "如需申請刪除資料，因本站未保存個人資料，關閉頁面即完成清除；"
         "其他疑問請透過網站公告的聯絡方式提出（聯絡方式待填寫）。"
     )
 with st.expander("服務條款與退款政策", expanded=False):
@@ -2442,7 +2493,8 @@ st.caption("營運者資訊：待填寫（正式營運前補上名稱與聯絡�
 
 
 # 雲端同步：最愛/筆記/鬧鈴有變更時才寫入
-if _user_email and st.session_state.get("cloud_loaded_for") == _user_email:
+if (_user_email and st.session_state.get("cloud_loaded_for") == _user_email
+        and st.session_state.get("cloud_deleted_for") != _user_email):
     _sync_state = json.dumps({
         "f": st.session_state.get("watchlist", []),
         "n": {k: v for k, v in st.session_state.items()
