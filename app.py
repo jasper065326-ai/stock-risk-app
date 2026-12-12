@@ -1659,7 +1659,7 @@ def _render_insti_summary():
 
         if not _is_us:
             st.subheader("五檔報價")
-            _five = _five_levels(shown_code, _market_code)
+            _five = _five_levels(shown_code, "TWSE" if str(symbol).endswith(".TW") else "TPEX")
             if not _five:
                 st.info("五檔資料暫時無法取得（非交易時段或官方資料延遲時會如此）。")
             else:
