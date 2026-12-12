@@ -3099,7 +3099,7 @@ if page == "資金管理":
 
 if page == "資金管理":
     st.header("模擬交易")
-    st.caption("虛擬資金練習，不真下單；登入後可雲端保存。")
+    st.caption("虛擬資金練習，不真下單；台股／美股／加密貨幣皆可，搜尋代號切換。")
     if "paper_cash" not in st.session_state:
         st.session_state["paper_cash"] = 1000000.0
         st.session_state["paper_hold"] = {}
