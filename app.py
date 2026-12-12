@@ -1143,14 +1143,15 @@ if page == "大盤總覽":
             _fig_idx = make_subplots(rows=2, cols=1, shared_xaxes=True,
                                      row_heights=[0.72, 0.28],
                                      vertical_spacing=0.04)
+            _xdates = _tail.index.strftime("%Y-%m-%d")
             _fig_idx.add_trace(go.Candlestick(
-                x=_tail.index, open=_tail["Open"], high=_tail["High"],
+                x=_xdates, open=_tail["Open"], high=_tail["High"],
                 low=_tail["Low"], close=_tail["Close"], name="K線",
                 increasing_line_color="#d32f2f",
                 decreasing_line_color="#2e7d32"), row=1, col=1)
             for _ma, _mc in ((5, "#f4b400"), (20, "#7b1fa2"), (60, "#1565c0")):
                 _fig_idx.add_trace(go.Scatter(
-                    x=_idx.index[-len(_tail):],
+                    x=_xdates,
                     y=_idx["Close"].rolling(_ma).mean().tail(len(_tail)),
                     mode="lines", name=f"MA{_ma}",
                     line=dict(color=_mc, width=1.2)), row=1, col=1)
@@ -1158,14 +1159,13 @@ if page == "大盤總覽":
                 _vcol = ["#d32f2f" if c >= o else "#2e7d32"
                          for c, o in zip(_tail["Close"], _tail["Open"])]
                 _fig_idx.add_trace(go.Bar(
-                    x=_tail.index, y=_tail["Volume"] / 1e8, name="成交量（億）",
+                    x=_xdates, y=_tail["Volume"] / 1e8, name="成交量（億）",
                     marker_color=_vcol), row=2, col=1)
             _fig_idx.update_layout(
                 height=420, margin=dict(l=4, r=4, t=10, b=4),
                 xaxis=dict(fixedrange=True, rangeslider=dict(visible=False),
-                           rangebreaks=[dict(bounds=["sat", "mon"])]),
-                xaxis2=dict(fixedrange=True,
-                            rangebreaks=[dict(bounds=["sat", "mon"])]),
+                           type="category", nticks=6),
+                xaxis2=dict(fixedrange=True, type="category", nticks=6),
                 yaxis=dict(fixedrange=True, title="指數"),
                 yaxis2=dict(fixedrange=True, title="量（億）"),
                 legend=dict(orientation="h", y=1.08, x=0),
