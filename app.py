@@ -550,6 +550,27 @@ def _stock_news(code, name):
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
+def _fundamentals(symbol):
+    """基本資料+近年財報（Yahoo 公開資料，快取 1 天）。抓不到回空 dict。"""
+    out = {"info": {}, "annual": pd.DataFrame()}
+    try:
+        _t = yf.Ticker(symbol)
+        try:
+            out["info"] = _t.info or {}
+        except Exception:
+            pass
+        try:
+            _inc = _t.income_stmt
+            if _inc is not None and not _inc.empty:
+                out["annual"] = _inc
+        except Exception:
+            pass
+    except Exception:
+        pass
+    return out
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
 def _eps_table(symbol):
     try:
         _t = yf.Ticker(symbol).earnings_dates
@@ -793,6 +814,10 @@ _is_tech = page == "技術分析"
 if page in ["個股概況", "技術分析"]:
     st.header("個股概況" if page == "個股概況" else "技術分析")
 
+    _draw_mode = st.toggle("✏️ 畫線模式（在圖上畫線／畫框）", value=False)
+    if _draw_mode:
+        st.caption("工具列在圖右上：直線、方框、自由曲線、橡皮擦。用手指或滑鼠在圖上拖曳作畫；"
+                   "切換股票或重新整理後畫的線會消失。")
     with st.expander("均線設定（點開展開）", expanded=False):
         show_ma = st.multiselect(
             "顯示均線",
@@ -1061,15 +1086,25 @@ if page in ["個股概況", "技術分析"]:
 
     fig.update_xaxes(fixedrange=True, nticks=5)
     fig.update_yaxes(fixedrange=True)
-    st.plotly_chart(
-        fig,
-        width="stretch",
-        config={
-            "displayModeBar": False,
+    if _draw_mode:
+        fig.update_layout(
+            dragmode="drawline",
+            newshape=dict(line_color="#d32f2f", line_width=2,
+                          fillcolor="rgba(211,47,47,0.12)"))
+        _chart_config = {
+            "displayModeBar": True,
             "scrollZoom": False,
             "doubleClick": False,
+            "modeBarButtonsToAdd": ["drawline", "drawrect",
+                                    "drawopenpath", "eraseshape"],
+            "modeBarButtonsToRemove": ["zoom", "pan", "select", "lasso2d",
+                                       "zoomIn", "zoomOut", "autoScale",
+                                       "resetScale", "toImage"],
         }
-    )
+    else:
+        _chart_config = {"displayModeBar": False, "scrollZoom": False,
+                         "doubleClick": False}
+    st.plotly_chart(fig, width="stretch", config=_chart_config)
 
     st.caption(f"支撐 {support:.2f}｜壓力 {resistance:.2f}（最近 20 根 K 線）")
     with st.expander("說明（點開展開）", expanded=False):
@@ -1285,6 +1320,98 @@ if page == "基本財報":
                             st.write(f"・{_item}")
                     else:
                         st.write("・目前無明顯風險訊號")
+                st.subheader("基本資料")
+                with st.spinner("查詢基本資料…"):
+                    _fund = _fundamentals(symbol)
+                _info = _fund.get("info") or {}
+
+                def _fmt(v, kind="num"):
+                    if v is None or (isinstance(v, float) and pd.isna(v)):
+                        return "—"
+                    if kind == "pct":
+                        return f"{v * 100:.2f}%"
+                    if kind == "big":
+                        if abs(v) >= 1e12:
+                            return f"{v / 1e12:.2f} 兆"
+                        if abs(v) >= 1e8:
+                            return f"{v / 1e8:.1f} 億"
+                        return f"{v:,.0f}"
+                    return f"{v:,.2f}"
+
+                _fields = [
+                    ("本益比", _fmt(_info.get("trailingPE"))),
+                    ("股價淨值比", _fmt(_info.get("priceToBook"))),
+                    ("殖利率", _fmt(_info.get("dividendYield"), "pct")),
+                    ("每股盈餘 EPS", _fmt(_info.get("trailingEps"))),
+                    ("ROE", _fmt(_info.get("returnOnEquity"), "pct")),
+                    ("毛利率", _fmt(_info.get("grossMargins"), "pct")),
+                    ("營益率", _fmt(_info.get("operatingMargins"), "pct")),
+                    ("淨利率", _fmt(_info.get("profitMargins"), "pct")),
+                    ("負債權益比", _fmt(_info.get("debtToEquity"))),
+                    ("市值（元）", _fmt(_info.get("marketCap"), "big")),
+                    ("流通股數", _fmt(_info.get("sharesOutstanding"), "big")),
+                    ("52週高／低", f"{_fmt(_info.get('fiftyTwoWeekHigh'))}／{_fmt(_info.get('fiftyTwoWeekLow'))}"),
+                ]
+                _cells = "".join(
+                    f'<div><div class="lab">{k}</div><div class="val">{v}</div></div>'
+                    for k, v in _fields)
+                st.html(f'<div class="field-grid">{_cells}</div>')
+                _sector = "・".join(x for x in (_info.get("sector"),
+                                               _info.get("industry")) if x)
+                if _sector:
+                    st.caption(f"產業分類：{_sector}（Yahoo Finance 分類）")
+
+                st.subheader("近年財報")
+                _annual = _fund.get("annual")
+                if _annual is None or _annual.empty:
+                    st.info("近年財報暫時無法取得，請稍後再試。")
+                else:
+                    _rows = {"Total Revenue": "營收", "Gross Profit": "毛利",
+                             "Operating Income": "營業利益",
+                             "Net Income": "淨利", "Diluted EPS": "EPS（稀釋）"}
+                    _cols = list(_annual.columns[:4])
+                    _table = {}
+                    for _en, _zh in _rows.items():
+                        if _en in _annual.index:
+                            _table[_zh] = [
+                                (f"{_annual.loc[_en, c] / 1e8:,.1f} 億"
+                                 if _en != "Diluted EPS"
+                                 else f"{_annual.loc[_en, c]:,.2f}")
+                                if pd.notna(_annual.loc[_en, c]) else "—"
+                                for c in _cols]
+                    if _table:
+                        st.dataframe(pd.DataFrame(
+                            _table,
+                            index=[pd.Timestamp(c).strftime("%Y") + "年"
+                                   for c in _cols]).T,
+                            width="stretch")
+                        st.caption("金額單位：新台幣億元（EPS 為元）。來源：Yahoo Finance 公開財報資料，僅供參考。")
+                    if "Total Revenue" in _annual.index and "Net Income" in _annual.index:
+                        _years = [pd.Timestamp(c).strftime("%Y")
+                                  for c in reversed(_cols)]
+                        _fig_fin = go.Figure()
+                        _fig_fin.add_trace(go.Bar(
+                            x=_years, name="營收（億）",
+                            y=[_annual.loc["Total Revenue", c] / 1e8
+                               for c in reversed(_cols)],
+                            marker_color="#1976d2"))
+                        _fig_fin.add_trace(go.Bar(
+                            x=_years, name="淨利（億）",
+                            y=[_annual.loc["Net Income", c] / 1e8
+                               for c in reversed(_cols)],
+                            marker_color="#d32f2f"))
+                        _fig_fin.update_layout(
+                            barmode="group", height=340,
+                            legend=dict(orientation="h", y=1.08),
+                            margin=dict(l=4, r=4, t=40, b=4),
+                            xaxis=dict(fixedrange=True),
+                            yaxis=dict(fixedrange=True))
+                        st.plotly_chart(
+                            _fig_fin, width="stretch",
+                            config={"displayModeBar": False,
+                                    "scrollZoom": False,
+                                    "doubleClick": False})
+
                 st.subheader("本益比河流圖")
 
                 eps_table = _eps_table(symbol)
