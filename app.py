@@ -2380,10 +2380,24 @@ if page == "選股器":
     st.header("選股器（上市＋上櫃）")
     st.caption("依證交所／櫃買中心公開資料篩選：本益比、殖利率、月營收年增、三大法人買賣超。"
                "僅供參考，不構成投資建議。")
-    _pe_max = st.slider("本益比上限", 5, 60, 20)
-    _yield_min = st.slider("殖利率下限（%）", 0.0, 10.0, 3.0, step=0.5)
-    _rev_min = st.slider("月營收年增下限（%）", -50, 100, 0, step=5)
-    _insti_buy = st.checkbox("只要三大法人買超", value=True)
+    _preset = st.pills("大師選股（簡化版）",
+                       ["自訂", "巴菲特", "葛拉漢", "彼得林區"],
+                       default="自訂", key="screen_preset") or "自訂"
+    _presets = {"巴菲特": (25, 2.0, 0, False),
+                "葛拉漢": (15, 3.0, -20, False),
+                "彼得林區": (30, 0.0, 10, True)}
+    if _preset in _presets:
+        _pe_max, _yield_min, _rev_min, _insti_buy = _presets[_preset]
+        st.caption(f"{_preset}簡化條件：本益比≤{_pe_max}、殖利率≥{_yield_min}%、"
+                   f"月營收年增≥{_rev_min}%"
+                   + ("、法人買超" if _insti_buy else "")
+                   + "。完整大師條件含負債比/ROE/自由現金流，需財報資料庫，"
+                     "此為公開資料近似版，僅供參考。")
+    else:
+        _pe_max = st.slider("本益比上限", 5, 60, 20)
+        _yield_min = st.slider("殖利率下限（%）", 0.0, 10.0, 3.0, step=0.5)
+        _rev_min = st.slider("月營收年增下限（%）", -50, 100, 0, step=5)
+        _insti_buy = st.checkbox("只要三大法人買超", value=True)
     with st.spinner("查詢選股資料…"):
         _screen = pd.DataFrame()
         for _d in reversed(df.index[-5:]):
@@ -2405,7 +2419,7 @@ if page == "選股器":
             st.info("沒有符合條件的股票，放寬條件再試。")
         else:
             st.dataframe(_hit.head(30), hide_index=True, width="stretch")
-            st.caption("點下方代號直接查看該股：")
+            st.caption("點下方代號直接查看該股（含本益比河流圖，在基本財報頁）：")
             _top = list(_hit.head(9)["代號"])
             for _rs in range(0, len(_top), 3):
                 _cols = st.columns(3)
