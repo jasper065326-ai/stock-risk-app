@@ -3113,7 +3113,7 @@ if page == "資金管理":
 
 
 if page == "模擬交易":
-    st.header("模擬交易")
+    st.header("模擬交易"); st.subheader(f"{shown_code} 現價 {latest_price:,.2f}")
     st.caption("虛擬資金練習，不真下單；台股／美股／加密貨幣皆可，搜尋代號切換。")
     if "paper_cash" not in st.session_state:
         st.session_state["paper_cash"] = 1000000.0
@@ -3121,7 +3121,7 @@ if page == "模擬交易":
     st.metric("資產淨值（現金＋持股成本）", f"{st.session_state['paper_cash'] + sum(v[0]*v[1]*1000 for v in st.session_state.get('paper_hold',{}).values()):,.0f}")
     st.metric("虛擬現金", f"{st.session_state['paper_cash']:,.0f}")
     _pc = st.columns(3)
-    _qty = _pc[0].number_input("張數", min_value=1, value=1, key="paper_qty")
+    _qty = _pc[0].number_input("數量（張/股/顆）", min_value=1, value=1, key="paper_qty")
     if _pc[1].button("模擬買進"):
         _cost = latest_price * _qty * 1000
         if _cost <= st.session_state["paper_cash"]:
@@ -3148,7 +3148,7 @@ if page == "模擬交易":
     if st.session_state.get("paper_log"): st.dataframe(pd.DataFrame(st.session_state["paper_log"]), hide_index=True, width="stretch")
     if st.button("重置模擬帳戶"):
         st.session_state["paper_cash"] = 1000000.0
-        st.session_state["paper_hold"] = {}
+        st.session_state["paper_hold"] = {}; st.session_state["paper_log"] = []
         st.rerun()
 
 
