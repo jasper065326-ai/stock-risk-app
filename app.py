@@ -99,7 +99,7 @@ st.html(
     """
 )
 st.title("J台股看盤")
-_NAV_PAGES = ["大盤總覽", "個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "資金管理"]
+_NAV_PAGES = ["大盤總覽", "個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "選股器", "資金管理"]
 _OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報"}
 if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
     st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
@@ -727,6 +727,49 @@ def _monthly_revenue(code, market):
             if str(_row.get("公司代號", "")).strip() == code:
                 return _row
     return None
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _screener_data(day_str):
+    """選股器資料（上市）：本益比/殖利率/淨值比 + 月營收年增 + 法人買賣超。
+    來源：證交所 open data 與 T86，皆為官方公開資料。"""
+    _val = _fetch_json(
+        "https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL")
+    if not isinstance(_val, list) or not _val:
+        return pd.DataFrame()
+    _rows = {}
+    for _r in _val:
+        _code = str(_r.get("Code", "")).strip()
+        if not _code:
+            continue
+        _rows[_code] = {
+            "代號": _code,
+            "名稱": str(_r.get("Name", "")).strip(),
+            "本益比": _num(_r.get("PEratio")),
+            "殖利率%": _num(_r.get("DividendYield")),
+            "股價淨值比": _num(_r.get("PBratio")),
+            "月營收年增%": float("nan"),
+            "法人買賣超（張）": float("nan"),
+        }
+    _rev = _fetch_json(
+        "https://openapi.twse.com.tw/v1/opendata/t187ap05_L")
+    if isinstance(_rev, list):
+        for _r in _rev:
+            _code = str(_r.get("公司代號", "")).strip()
+            if _code in _rows:
+                _rows[_code]["月營收年增%"] = _num(
+                    _r.get("營業收入-去年同月增減(%)"))
+    _day = pd.Timestamp(day_str)
+    _insti = _fetch_json(
+        "https://www.twse.com.tw/rwd/zh/fund/T86"
+        f"?date={_day:%Y%m%d}&selectType=ALLBUT0999&response=json")
+    if _insti and _insti.get("stat") == "OK":
+        for _item in _insti.get("data") or []:
+            _code = str(_item[0]).strip()
+            if _code in _rows and len(_item) >= 19:
+                _rows[_code]["法人買賣超（張）"] = round(
+                    _num(_item[18]) / 1000)
+    return pd.DataFrame(list(_rows.values()))
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
@@ -1813,6 +1856,48 @@ if page == "基本財報":
                         st.dataframe(river_price[["Close"]].tail(5))
                         st.write("股價與近四季EPS對齊後，最後5筆")
                     st.dataframe(river.tail(5))
+
+if page == "選股器":
+    st.header("選股器（上市）")
+    st.caption("依證交所公開資料篩選：本益比、殖利率、月營收年增、三大法人買賣超。"
+               "僅供參考，不構成投資建議。")
+    _pe_max = st.slider("本益比上限", 5, 60, 20)
+    _yield_min = st.slider("殖利率下限（%）", 0.0, 10.0, 3.0, step=0.5)
+    _rev_min = st.slider("月營收年增下限（%）", -50, 100, 0, step=5)
+    _insti_buy = st.checkbox("只要三大法人買超", value=True)
+    with st.spinner("查詢選股資料…"):
+        _screen = pd.DataFrame()
+        for _d in reversed(df.index[-5:]):
+            _screen = _screener_data(_d.strftime("%Y-%m-%d"))
+            if not _screen.empty:
+                break
+    if _screen.empty:
+        st.info("選股資料暫時無法取得，請稍後再試。")
+    else:
+        _hit = _screen[
+            (_screen["本益比"] > 0) & (_screen["本益比"] <= _pe_max)
+            & (_screen["殖利率%"] >= _yield_min)
+            & (_screen["月營收年增%"] >= _rev_min)]
+        if _insti_buy:
+            _hit = _hit[_hit["法人買賣超（張）"] > 0]
+        _hit = _hit.sort_values("法人買賣超（張）", ascending=False)
+        st.write(f"符合條件：{len(_hit)} 檔（顯示前 30 檔，依法人買賣超排序）")
+        if _hit.empty:
+            st.info("沒有符合條件的股票，放寬條件再試。")
+        else:
+            st.dataframe(_hit.head(30), hide_index=True, width="stretch")
+            st.caption("點下方代號直接查看該股：")
+            _top = list(_hit.head(9)["代號"])
+            for _rs in range(0, len(_top), 3):
+                _cols = st.columns(3)
+                for _col, _code in zip(_cols, _top[_rs:_rs + 3]):
+                    _nm = _hit.loc[_hit["代號"] == _code, "名稱"].iloc[0]
+                    if _col.button(f"{_nm} {_code}", width="stretch",
+                                   key=f"screen_{_code}"):
+                        st.session_state["stock_code"] = _code
+                        st.session_state["page_choice"] = "個股概況"
+                        st.rerun()
+
 # =========================
 # 4. 技術分析判讀
 # =========================
