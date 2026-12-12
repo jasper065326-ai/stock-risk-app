@@ -116,7 +116,7 @@ _tc.title("J台股看盤")
 if _rc.button("🔄 重新整理"):
     st.cache_data.clear()
     st.rerun()
-_NAV_PAGES = ["大盤總覽", "個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "選股器", "資金管理"]
+_NAV_PAGES = ["大盤總覽", "個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "選股器", "資金管理", "模擬交易"]
 _OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報"}
 if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
     st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
@@ -3095,6 +3095,44 @@ if page == "資金管理":
                     data=_buf.getvalue(),
                     file_name=f"J台股看盤_資金管理_{shown_code}.xlsx",
                     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+if page == "模擬交易":
+    st.header("模擬交易")
+    st.caption("虛擬資金練習，不真下單；登入後可雲端保存。")
+    if "paper_cash" not in st.session_state:
+        st.session_state["paper_cash"] = 1000000.0
+        st.session_state["paper_hold"] = {}
+    st.metric("虛擬現金", f"{st.session_state['paper_cash']:,.0f}")
+    _pc = st.columns(3)
+    _qty = _pc[0].number_input("張數", min_value=1, value=1, key="paper_qty")
+    if _pc[1].button("模擬買進"):
+        _cost = latest_price * _qty * 1000
+        if _cost <= st.session_state["paper_cash"]:
+            st.session_state["paper_cash"] -= _cost
+            _h = st.session_state["paper_hold"].get(shown_code, [0, 0.0])
+            _h[1] = (_h[1] * _h[0] + latest_price * _qty) / (_h[0] + _qty)
+            _h[0] += _qty
+            st.session_state["paper_hold"][shown_code] = _h
+            st.rerun()
+        else:
+            st.error("虛擬現金不足")
+    if _pc[2].button("模擬賣出"):
+        _h = st.session_state["paper_hold"].get(shown_code)
+        if _h and _h[0] >= _qty:
+            st.session_state["paper_cash"] += latest_price * _qty * 1000
+            _h[0] -= _qty
+            if _h[0] == 0:
+                st.session_state["paper_hold"].pop(shown_code)
+            st.rerun()
+        else:
+            st.error("持股不足")
+    if st.session_state["paper_hold"]:
+        st.dataframe(pd.DataFrame([{"代號": k, "張數": v[0], "成本": round(v[1], 2)} for k, v in st.session_state["paper_hold"].items()]), hide_index=True, width="stretch")
+    if st.button("重置模擬帳戶"):
+        st.session_state["paper_cash"] = 1000000.0
+        st.session_state["paper_hold"] = {}
+        st.rerun()
 
 
 if page == "資金管理":
