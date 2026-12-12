@@ -1265,9 +1265,9 @@ if page in ["個股概況", "技術分析"]:
     st.header("個股概況" if page == "個股概況" else "技術分析")
 
     _draw_tool = st.pills(
-        "畫圖工具", ["關閉", "✏️ 直線", "⬜ 方框", "🖊 自由畫", "🧽 橡皮擦"],
-        default="關閉", key="draw_tool")
-    _draw_mode = _draw_tool not in (None, "關閉")
+        "畫圖工具", ["✖", "✏️", "🟥", "🖊", "🧽"],
+        default="✖", key="draw_tool")
+    _draw_mode = _draw_tool not in (None, "✖")
     _ov1, _ov2, _ov3 = st.columns(3)
     _show_trend = _ov1.toggle("自動趨勢線", value=False)
     _show_neck = _ov2.toggle("頸線（20日高）", value=False)
@@ -1565,11 +1565,11 @@ if page in ["個股概況", "技術分析"]:
     fig.update_yaxes(fixedrange=True)
     if _draw_mode:
         fig.update_layout(
-            dragmode={"✏️ 直線": "drawline", "⬜ 方框": "drawrect",
-                      "🖊 自由畫": "drawopenpath",
-                      "🧽 橡皮擦": "eraseshape"}.get(_draw_tool, "drawline"),
+            dragmode={"✏️": "drawline", "🟥": "drawrect",
+                      "🖊": "drawopenpath",
+                      "🧽": "eraseshape"}.get(_draw_tool, "drawline"),
             newshape=dict(line_color="#d32f2f", line_width=2,
-                          fillcolor="rgba(211,47,47,0.12)"))
+                          fillcolor="rgba(211,47,47,0.25)"))
         _chart_config = {
             "displayModeBar": True,
             "scrollZoom": False,
@@ -1635,6 +1635,7 @@ def _render_insti_summary():
         st.caption(f"資料日期 {_row['日期']:%Y-%m-%d}，來源：{_src}。")
 
 
+    if page == "個股概況":
         st.subheader("三大法人摘要")
         if _is_us:
             st.info("三大法人為台股專屬資料，美股不適用。")
