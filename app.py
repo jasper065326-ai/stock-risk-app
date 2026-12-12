@@ -674,12 +674,19 @@ def _fundamentals(symbol):
 
 @st.cache_data(ttl=900, show_spinner=False)
 def _index_history(symbol):
-    try:
-        _df = yf.Ticker(symbol).history(period="6mo", interval="1d",
-                                         auto_adjust=False)
-        return _df.dropna(subset=["Close"])
-    except Exception:
-        return pd.DataFrame()
+    _candidates = [symbol]
+    if symbol == "^TWOII":
+        _candidates += ["^TPEx", "TWOII", "^OTC"]
+    for _sym in _candidates:
+        try:
+            _df = yf.Ticker(_sym).history(period="6mo", interval="1d",
+                                            auto_adjust=False)
+            _df = _df.dropna(subset=["Close"])
+            if len(_df) >= 2:
+                return _df
+        except Exception:
+            continue
+    return pd.DataFrame()
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -1002,13 +1009,12 @@ if page == "大盤總覽":
         _tail = _idx.tail(60)
         _fig_idx = go.Figure(go.Scatter(
             x=_tail.index, y=_tail["Close"], mode="lines",
-            line=dict(color=_color if _chg != 0 else "#888", width=2),
-            fill="tozeroy", fillcolor="rgba(128,128,128,0.08)"))
+            line=dict(color=_color if _chg != 0 else "#888", width=2)))
         _fig_idx.update_layout(height=260, margin=dict(l=4, r=4, t=10, b=4),
                                xaxis=dict(fixedrange=True),
                                yaxis=dict(fixedrange=True,
-                                          range=[float(_tail["Close"].min()) * 0.99,
-                                                 float(_tail["Close"].max()) * 1.01]))
+                                          range=[float(_tail["Close"].min()) * 0.995,
+                                                 float(_tail["Close"].max()) * 1.005]))
         st.plotly_chart(_fig_idx, width="stretch",
                         config={"displayModeBar": False, "scrollZoom": False,
                                 "doubleClick": False})
@@ -1606,6 +1612,18 @@ if page == "基本財報":
                                  else f"{_annual.loc[_en, c]:,.2f}")
                                 if pd.notna(_annual.loc[_en, c]) else "—"
                                 for c in _cols]
+                    try:
+                        _eps_y = _eps_table(symbol)
+                        if not _eps_y.empty:
+                            _eps_y = _eps_y.copy()
+                            _eps_y["年"] = _eps_y.index.year
+                            _eps_sum = _eps_y.groupby("年")["Reported EPS"].sum()
+                            _table["EPS（年加總）"] = [
+                                f"{_eps_sum.get(pd.Timestamp(c).year, float('nan')):,.2f}"
+                                if pd.Timestamp(c).year in _eps_sum else "—"
+                                for c in _cols]
+                    except Exception:
+                        pass
                     if _table:
                         st.dataframe(pd.DataFrame(
                             _table,
@@ -1672,7 +1690,11 @@ if page == "基本財報":
                     _q = yf.Ticker(symbol).quarterly_income_stmt
                 except Exception:
                     _q = None
-                if _q is None or _q.empty or "Total Revenue" not in _q.index:
+                _q_rev = None
+                if _q is not None and not _q.empty:
+                    _q_rev = next((k for k in ("Total Revenue", "Operating Revenue")
+                                   if k in _q.index), None)
+                if _q is None or _q.empty or not _q_rev:
                     st.info("三率資料暫時無法取得，請稍後再試。")
                 else:
                     _qcols = list(reversed(list(_q.columns[:8])))
@@ -1684,10 +1706,10 @@ if page == "基本財報":
                         if _en in _q.index:
                             _fig_m.add_trace(go.Scatter(
                                 x=[pd.Timestamp(c).strftime("%Y/%m") for c in _qcols],
-                                y=[(_q.loc[_en, c] / _q.loc["Total Revenue", c] * 100
+                                y=[(_q.loc[_en, c] / _q.loc[_q_rev, c] * 100
                                     if pd.notna(_q.loc[_en, c])
-                                    and pd.notna(_q.loc["Total Revenue", c])
-                                    and _q.loc["Total Revenue", c] else None)
+                                    and pd.notna(_q.loc[_q_rev, c])
+                                    and _q.loc[_q_rev, c] else None)
                                    for c in _qcols],
                                 name=_zh, mode="lines+markers",
                                 line=dict(color=_color, width=2)))
@@ -1892,9 +1914,9 @@ if page == "技術分析":
             _notes.append(f"量比 {_vol_ratio:.2f} 倍，量能平穩")
     _notes.append(f"近 20 日高點 {_hi20:,.2f}、低點 {_lo20:,.2f}")
     if _sup_lv:
-        _notes.append(f"下方支撐 {_sup_lv[0]:,.2f}（距現價 {(latest_price / _sup_lv[0] - 1) * 100:+.1f}%）")
+        _notes.append(f"下方支撐 {_sup_lv[0]:,.2f}（在現價下方 {abs(latest_price / _sup_lv[0] - 1) * 100:.1f}%）")
     if _res_lv:
-        _notes.append(f"上方壓力 {_res_lv[0]:,.2f}（距現價 {(latest_price / _res_lv[0] - 1) * 100:+.1f}%）")
+        _notes.append(f"上方壓力 {_res_lv[0]:,.2f}（在現價上方 {abs(_res_lv[0] / latest_price - 1) * 100:.1f}%）")
     for _n in _notes:
         st.write(f"・{_n}")
     _verdict = ("偏多" if _score >= 2 else "偏空" if _score <= -2 else "中性整理")
