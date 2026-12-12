@@ -2878,6 +2878,24 @@ if page == "資金管理":
                     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
+with st.expander("投資鬧鈴・投資筆記（點開展開）", expanded=False):
+    st.caption("鬧鈴僅在開啟本頁時檢查，不會主動推播；筆記只存在本次瀏覽。")
+    _alarm_cols = st.columns([1, 2, 1])
+    _alarm_dir = _alarm_cols[0].selectbox(
+        "條件", ["漲到", "跌到"], key=f"alarm_dir_{shown_code}",
+        index=0 if not _alarm or _alarm["direction"] == "漲到" else 1)
+    _alarm_price = _alarm_cols[1].number_input(
+        "提醒價格", min_value=0.0, key=f"alarm_price_{shown_code}",
+        value=float(_alarm["price"]) if _alarm else latest_price, step=0.5)
+    if _alarm_cols[2].button("設定鬧鈴"):
+        _alarms[shown_code] = {"direction": _alarm_dir, "price": _alarm_price}
+        st.rerun()
+    if _alarm and st.button("取消鬧鈴"):
+        _alarms.pop(shown_code, None)
+        st.rerun()
+    st.text_area(f"{display_name}（{shown_code}）投資筆記",
+                 key=f"note_{shown_code}", height=90)
+
 st.divider()
 with st.expander("說明與政策（資料來源・隱私・條款・Cookie）", expanded=False):
     st.caption(
