@@ -2409,6 +2409,31 @@ if page == "資金管理":
         step=0.1
     )
 
+    st.subheader("關卡價參考（停損／止盈）")
+    _sup_lv, _res_lv = _support_resistance_levels(df, latest_price)
+    _neck = float(df["High"].tail(20).max())
+    _seg = df.tail(120)
+    _hi, _lo = float(_seg["High"].max()), float(_seg["Low"].min())
+    _levels = []
+    for _v in _sup_lv:
+        _levels.append((f"支撐 {_v:,.2f}", _v, "stop"))
+    _levels.append((f"頸線（20日高）{_neck:,.2f}", _neck, "target"))
+    for _v in _res_lv:
+        _levels.append((f"壓力 {_v:,.2f}", _v, "target"))
+    for _r in (0.382, 0.618):
+        _v = _hi - (_hi - _lo) * _r
+        _levels.append((f"Fib {_r:.3f} {_v:,.2f}", _v,
+                        "stop" if _v < latest_price else "target"))
+    _cols = st.columns(3)
+    for _i, (_label, _v, _kind) in enumerate(_levels):
+        _dist = (_v / latest_price - 1) * 100 if latest_price else 0
+        if _cols[_i % 3].button(f"{_label}（{_dist:+.1f}%）",
+                                key=f"lvl_{symbol}_{_i}", width="stretch"):
+            st.session_state[f"{_kind}_{symbol}"] = round(float(_v), 2)
+            st.rerun()
+    st.caption("點關卡價自動帶入下方停損或目標欄位。關卡為量價估算，僅供參考，"
+               "不構成投資建議。")
+
     entry = st.number_input(
         "預計買進價格",
         min_value=0.01,
