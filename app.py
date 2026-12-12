@@ -869,7 +869,7 @@ def _tdcc_holders(code):
     try:
         import io as _io
         _resp = requests.get(
-            "https://smart.tdcc.com.tw/opendata/getOD.ashx?id=1-5",
+            "https://opendata.tdcc.com.tw/getOD.ashx?id=1-5",
             timeout=60, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
         _resp.raise_for_status()
         try:
