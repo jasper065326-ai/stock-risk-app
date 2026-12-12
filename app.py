@@ -1263,6 +1263,10 @@ if page in ["個股概況", "技術分析"]:
     st.header("個股概況" if page == "個股概況" else "技術分析")
 
     _draw_mode = st.toggle("✏️ 畫線模式（在圖上畫線／畫框）", value=False)
+    _ov1, _ov2, _ov3 = st.columns(3)
+    _show_trend = _ov1.toggle("自動趨勢線", value=False)
+    _show_neck = _ov2.toggle("頸線（20日高）", value=False)
+    _show_fib = _ov3.toggle("費波那契線", value=False)
     if _draw_mode:
         st.caption("工具列在圖右上：直線、方框、自由曲線、橡皮擦。用手指或滑鼠在圖上拖曳作畫；"
                    "切換股票或重新整理後畫的線會消失。")
@@ -1532,6 +1536,26 @@ if page in ["個股概況", "技術分析"]:
         col=1
     )
 
+    if _show_trend and len(chart_data) >= 20:
+        _x = list(range(len(chart_data)))
+        _coef = pd.Series(chart_data["Close"].values).rolling(1).mean()
+        import numpy as _np
+        _slope, _intercept = _np.polyfit(_x, chart_data["Close"].values, 1)
+        fig.add_trace(go.Scatter(
+            x=chart_data.index, y=_intercept + _slope * pd.Series(_x).values,
+            mode="lines", name="趨勢線",
+            line=dict(color="#1565c0", width=2, dash="dash")), row=1, col=1)
+    if _show_neck:
+        fig.add_hline(y=float(df["High"].tail(20).max()), line_dash="solid",
+                      line_color="#7b1fa2", annotation_text="頸線",
+                      row=1, col=1)
+    if _show_fib:
+        _seg = df.tail(120)
+        _hi, _lo = float(_seg["High"].max()), float(_seg["Low"].min())
+        for _r in (0.236, 0.382, 0.5, 0.618):
+            fig.add_hline(y=_hi - (_hi - _lo) * _r, line_dash="dot",
+                          line_color="#f4b400",
+                          annotation_text=f"Fib {_r:.3f}", row=1, col=1)
     fig.update_xaxes(fixedrange=True, nticks=5)
     fig.update_yaxes(fixedrange=True)
     if _draw_mode:
