@@ -2476,9 +2476,13 @@ if page == "資金管理":
         "賣出證交稅率（%）",
         min_value=0.0,
         max_value=5.0,
-        value=0.3,
-        format="%.4f"
+        value=0.1 if str(shown_code).startswith("00") else 0.3,
+        format="%.4f",
+        key=f"tax_{shown_code}"
     )
+    st.caption("手續費預設 0.1425% 為證券交易所規定上限，實際依你的券商折扣調整；"
+               "證交稅一般股票 0.3%、ETF 0.1%（已依代號自動帶入），"
+               "以財政部／證交所公告為準。")
 
     min_fee = st.number_input(
         "每筆最低手續費（依券商設定）",
