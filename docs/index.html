@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>J台股看盤｜台股K線、技術分析與交易風險試算工具</title>
-<meta name="description" content="J台股看盤是免費的台股看盤工具：輸入股票代號即可查看上市、上櫃股票日K線、成交量、均線與MACD，並提供本益比河流圖與資金管理、交易成本風險試算。資料僅供參考，不構成投資建議。">
+<title>J台股看盤｜台股美股K線、法人資券、技術分析免費看盤</title>
+<meta name="description" content="J台股看盤是免費、無廣告的看盤工具：台股上市上櫃興櫃、ETF 與美股 K線、技術分析、三大法人、融資融券、基本財報、選股器與大盤指數。資料僅供參考，不構成投資建議。">
 <link rel="canonical" href="https://jasper065326-ai.github.io/stock-risk-app/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="J台股看盤">
@@ -58,19 +58,26 @@
     <img src="j-logo.svg" alt="J台股看盤金色 J 標誌" width="64" height="64">
     <div>
       <h1>J台股看盤</h1>
-      <p class="tagline">股票行情｜技術分析｜資金管理｜交易風險</p>
+      <p class="tagline">台股・美股｜法人資券｜技術分析｜選股器｜免費無廣告</p>
     </div>
   </div>
 
-  <p>J台股看盤是一個免費的台股看盤工具。輸入股票代號（例如 2330 台積電、4174 浩鼎），
-     就能查看上市與上櫃股票的K線走勢、成交量與技術指標，並試算交易計畫的風險與成本，
-     手機和電腦都能使用，不需要註冊或付費。</p>
+  <p>J台股看盤是一個免費、無廣告的看盤工具。輸入代號（例如 2330 台積電、0050 元大台灣50、
+     AAPL 蘋果），就能查看台股上市、上櫃、興櫃、ETF 與美股的K線走勢、技術指標、
+     三大法人與融資融券，手機和電腦都能使用，不需要註冊或付費。</p>
 
   <a class="cta" href="https://jasper-stock-risk.streamlit.app/">開始看盤</a>
 
   <h2>功能</h2>
   <ul>
-    <li><strong>股票行情查詢</strong>：輸入代號查看收盤價、漲跌、開高低與成交量。</li>
+    <li><strong>大盤總覽</strong>：加權指數、櫃買指數、道瓊、那斯達克、標普500，
+        上市漲跌幅排行與三大法人合計。</li>
+    <li><strong>股票行情查詢</strong>：台股與美股輸入代號查看價格、漲跌、開高低與成交量，
+        我的最愛一鍵加入。</li>
+    <li><strong>法人動態與資券變化</strong>：三大法人買賣超、融資融券餘額，
+        來自證交所與櫃買中心官方公開資料。</li>
+    <li><strong>基本財報</strong>：本益比、殖利率、EPS、ROE、三率走勢、月營收與近年財報。</li>
+    <li><strong>選股器</strong>：依本益比、殖利率、月營收年增與法人買超篩選上市股票。</li>
     <li><strong>K線與技術分析</strong>：5分、15分、30分、60分、日K、週K、月K，
         含 MA5～MA240 均線、成交量與 MACD（含黃金交叉、死亡交叉標記），
         以及支撐與壓力參考價。</li>
@@ -81,8 +88,9 @@
   </ul>
 
   <h2>資料來源</h2>
-  <p>日K資料：上市股票來自臺灣證券交易所，上櫃股票來自證券櫃檯買賣中心；
-     週K、月K與分K來自 Yahoo Finance。資料可能有延遲或缺漏，請以交易所公告為準。</p>
+  <p>三大法人、融資融券、月營收與選股器資料來自臺灣證券交易所與證券櫃檯買賣中心
+     官方公開資料；價格與K線優先使用 Yahoo Finance，無法取得時使用官方資料。
+     資料可能有延遲或缺漏，請以交易所公告為準。</p>
 
   <div class="note">
     <strong>重要說明：</strong>本工具為財務金融與程式學習用途，所有行情、指標與試算結果
