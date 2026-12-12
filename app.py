@@ -1265,7 +1265,7 @@ if page in ["個股概況", "技術分析"]:
     st.header("個股概況" if page == "個股概況" else "技術分析")
 
     _draw_tool = st.selectbox(
-        "畫筆", ["✖", "✏️", "🟥", "🖊", "🧽"],
+        "畫筆", ["✖", "╱", "▭", "○", "🖊", "🧽"],
         index=0, key="draw_tool", label_visibility="collapsed")
     _draw_mode = _draw_tool not in (None, "✖")
     _ov1, _ov2, _ov3 = st.columns(3)
@@ -1565,7 +1565,7 @@ if page in ["個股概況", "技術分析"]:
     fig.update_yaxes(fixedrange=True)
     if _draw_mode:
         fig.update_layout(
-            dragmode={"✏️": "drawline", "🟥": "drawrect",
+            dragmode={"╱": "drawline", "▭": "drawrect", "○": "drawcircle",
                       "🖊": "drawopenpath",
                       "🧽": "eraseshape"}.get(_draw_tool, "drawline"),
             newshape=dict(line_color="#d32f2f", line_width=2,
@@ -1574,7 +1574,7 @@ if page in ["個股概況", "技術分析"]:
             "displayModeBar": True,
             "scrollZoom": False,
             "doubleClick": False,
-            "modeBarButtonsToAdd": ["drawline", "drawrect",
+            "modeBarButtonsToAdd": ["drawline", "drawrect", "drawcircle",
                                     "drawopenpath", "eraseshape"],
             "modeBarButtonsToRemove": ["zoom", "pan", "select", "lasso2d",
                                        "zoomIn", "zoomOut", "autoScale",
