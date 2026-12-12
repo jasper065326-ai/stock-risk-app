@@ -1623,6 +1623,17 @@ def _render_insti_summary():
                     f'<div class="val">{_v:,.2f}{_arrow}</div></div>')
         if _ma_cells:
             st.html('<div class="field-grid">' + "".join(_ma_cells) + "</div>")
+        _ema_cells = []
+        for _n in (5, 10, 20, 30, 60):
+            _ser = df["Close"].ewm(span=_n, adjust=False).mean()
+            if len(_ser) >= 2:
+                _v, _pv = float(_ser.iloc[-1]), float(_ser.iloc[-2])
+                _arrow = "↑" if _v > _pv else "↓" if _v < _pv else "→"
+                _ema_cells.append(
+                    f'<div><div class="lab">EMA{_n}</div>'
+                    f'<div class="val">{_v:,.2f}{_arrow}</div></div>')
+        if _ema_cells:
+            st.html('<div class="field-grid">' + "".join(_ema_cells) + "</div>")
 
         st.subheader("盤中走勢")
         _intra = _intraday(symbol)
@@ -2216,6 +2227,49 @@ if page == "技術分析":
 
         elif h2 < 0 and h2 > h1:
             st.write("綠柱縮短：負向動能減弱")
+
+    st.subheader("費波那契回撤（近120日高低點）")
+    _seg = df.tail(120)
+    _swing_hi = float(_seg["High"].max())
+    _swing_lo = float(_seg["Low"].min())
+    _hi_date = _seg["High"].idxmax()
+    _lo_date = _seg["Low"].idxmin()
+    _fib_rows = []
+    for _r in (0.0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0):
+        _lvl = _swing_hi - (_swing_hi - _swing_lo) * _r
+        _fib_rows.append({"回撤比例": f"{_r:.3f}", "價位": round(_lvl, 2),
+                          "距現價%": round((_lvl / latest_price - 1) * 100, 2)
+                          if latest_price else None})
+    st.dataframe(pd.DataFrame(_fib_rows), hide_index=True, width="stretch")
+    st.caption(
+        f"波段高點 {_swing_hi:,.2f}（{_hi_date:%Y-%m-%d}）、"
+        f"低點 {_swing_lo:,.2f}（{_lo_date:%Y-%m-%d}）。"
+        "回撤價位為常見觀察關卡，僅供參考，不構成投資建議。")
+
+    st.subheader("型態健檢（量價・型態・關卡）")
+    _checks = []
+    _recent_lo = float(df["Low"].tail(20).min())
+    _prior_lo = float(df["Low"].tail(60).head(40).min()) if len(df) >= 60 else _recent_lo
+    _checks.append(("低點墊高（近20日低點高於前40日）", _recent_lo > _prior_lo))
+    _checks.append(("站上月線 MA20",
+                    pd.notna(last["MA20"]) and latest_price > float(last["MA20"])))
+    _checks.append(("站上季線 MA60",
+                    pd.notna(last["MA60"]) and latest_price > float(last["MA60"])))
+    _checks.append(("均線多頭排列（MA5>MA20>MA60）",
+                    pd.notna(last["MA60"]) and float(last["MA5"]) > float(last["MA20"]) > float(last["MA60"])))
+    _vol5 = float(df["Volume"].tail(5).mean())
+    _vol20 = float(df["Volume"].tail(20).mean())
+    _checks.append(("量能放大（5日均量>20日均量）", _vol5 > _vol20))
+    _checks.append(("MACD DIF 在零軸上方", float(last["DIF"]) > 0))
+    _checks.append(("MACD 紅柱（DIF>Signal）", float(last["DIF"]) > float(last["Signal"])))
+    _hi20 = float(df["High"].tail(20).max())
+    _checks.append(("接近20日高點（距高點5%內，留意突破關卡）",
+                    latest_price >= _hi20 * 0.95))
+    for _label, _ok in _checks:
+        st.write(("✅ " if _ok else "⬜ ") + _label)
+    _passed = sum(1 for _, _ok in _checks if _ok)
+    st.caption(f"符合 {_passed}/{len(_checks)} 項。型態判讀為規則整理，"
+               "底部完成與否仍需搭配量價與關卡確認，僅供參考，不構成投資建議。")
 
     st.subheader("技術分析判讀")
     _k_ser, _d_ser = _kd_series(df)
