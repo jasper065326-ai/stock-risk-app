@@ -1630,12 +1630,7 @@ if page in ["個股概況", "技術分析"]:
             if day.day_of_week < 5
         ]
 
-    fig.update_xaxes(
-        rangebreaks=[
-            dict(bounds=["sat", "mon"]),
-            dict(values=holiday_days)
-        ]
-    )
+    fig.update_xaxes(type="category", nticks=6)
     fig.update_xaxes(
         showspikes=True,
         spikemode="across",
