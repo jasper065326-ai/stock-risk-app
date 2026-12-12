@@ -77,6 +77,9 @@ st.html(
     .sr-card .row:last-child {{ border-bottom:none; }}
     .sr-card .cur {{ font-weight:800; font-size:1.1rem; }}
     @media (max-width:640px) {{
+      [data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; gap: 0.35rem !important; }}
+      [data-testid="stColumn"] {{ min-width: 0 !important; flex: 1 1 0 !important; }}
+      [data-testid="stRadio"] div[role="radiogroup"] {{ flex-wrap: wrap; gap: 0.2rem 0.6rem; }}
       .field-grid {{ grid-template-columns:repeat(3,1fr); }}
       .quote-head .big-price {{ font-size:1.9rem; }}
       .quote-head .stock-name {{ font-size:1.3rem; }}
@@ -331,7 +334,11 @@ def get_insti_history(market, code, days):
     rows = [r for r in rows if r]
     if not rows:
         return pd.DataFrame()
-    return pd.DataFrame(rows).sort_values("日期").reset_index(drop=True)
+    out = pd.DataFrame(rows).sort_values("日期").reset_index(drop=True)
+    for _c in out.columns:
+        if _c != "日期":
+            out[_c] = out[_c].round(0)
+    return out
 
 
 def _margin_one_day(market, code, day):
@@ -1038,9 +1045,9 @@ if page in ["個股概況", "技術分析"]:
             st.dataframe(pd.DataFrame({
                 "法人": ["外資", "投信", "自營商", "合計"],
                 "買進（張）": [_row["外資買進"], _row["投信買進"],
-                              _row["自營商買進"], float("nan")],
+                              _row["自營商買進"], _row["外資買進"] + _row["投信買進"] + _row["自營商買進"]],
                 "賣出（張）": [_row["外資賣出"], _row["投信賣出"],
-                              _row["自營商賣出"], float("nan")],
+                              _row["自營商賣出"], _row["外資賣出"] + _row["投信賣出"] + _row["自營商賣出"]],
                 "買賣超（張）": [_row["外資買賣超"], _row["投信買賣超"],
                                 _row["自營商買賣超"], _row["合計買賣超"]],
             }), hide_index=True, width="stretch")
@@ -1066,9 +1073,9 @@ if page == "法人動態":
         st.dataframe(pd.DataFrame({
             "法人": ["外資", "投信", "自營商", "合計"],
             "買進（張）": [_row["外資買進"], _row["投信買進"],
-                          _row["自營商買進"], float("nan")],
+                          _row["自營商買進"], _row["外資買進"] + _row["投信買進"] + _row["自營商買進"]],
             "賣出（張）": [_row["外資賣出"], _row["投信賣出"],
-                          _row["自營商賣出"], float("nan")],
+                          _row["自營商賣出"], _row["外資賣出"] + _row["投信賣出"] + _row["自營商賣出"]],
             "買賣超（張）": [_row["外資買賣超"], _row["投信買賣超"],
                             _row["自營商買賣超"], _row["合計買賣超"]],
         }), hide_index=True, width="stretch")
@@ -1083,9 +1090,12 @@ if page == "法人動態":
             _fig.update_layout(barmode="group", height=380,
                                legend=dict(orientation="h", y=1.08),
                                margin=dict(l=4, r=4, t=40, b=4),
-                               yaxis_title="買賣超（張）")
+                               yaxis_title="買賣超（張）",
+                               yaxis=dict(rangemode="tozero", fixedrange=True),
+                               xaxis=dict(fixedrange=True))
             st.plotly_chart(_fig, width="stretch",
-                            config={"displayModeBar": False})
+                            config={"displayModeBar": False,
+                                    "scrollZoom": False, "doubleClick": False})
         _net5 = float(_insti["合計買賣超"].tail(5).sum())
         _direction = "買超" if _net5 > 0 else "賣超" if _net5 < 0 else "持平"
         st.subheader("籌碼健檢")
@@ -1123,10 +1133,16 @@ if page == "資券變化":
             _fig.update_layout(
                 height=380, legend=dict(orientation="h", y=1.08),
                 margin=dict(l=4, r=4, t=40, b=4),
-                yaxis=dict(title="融資餘額（張）"),
-                yaxis2=dict(title="融券餘額（張）", overlaying="y", side="right"))
+                yaxis=dict(title="融資餘額（張）", fixedrange=True,
+                           range=[float(_margin["融資餘額"].min()) * 0.98,
+                                  float(_margin["融資餘額"].max()) * 1.02]),
+                yaxis2=dict(title="融券餘額（張）", overlaying="y", side="right",
+                            fixedrange=True, rangemode="nonnegative",
+                            range=[0, max(float(_margin["融券餘額"].max()) * 1.2, 1)]),
+                xaxis=dict(fixedrange=True))
             st.plotly_chart(_fig, width="stretch",
-                            config={"displayModeBar": False})
+                            config={"displayModeBar": False,
+                                    "scrollZoom": False, "doubleClick": False})
             _fin_change = float(_margin["融資餘額"].iloc[-1]
                                 - _margin["融資餘額"].iloc[0])
             st.write(f"近 {len(_margin)} 日融資餘額"
