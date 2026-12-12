@@ -1264,9 +1264,9 @@ if page == "大盤總覽":
 if page in ["個股概況", "技術分析"]:
     st.header("個股概況" if page == "個股概況" else "技術分析")
 
-    _draw_tool = st.pills(
-        "畫圖工具", ["✖", "✏️", "🟥", "🖊", "🧽"],
-        default="✖", key="draw_tool")
+    _draw_tool = st.selectbox(
+        "畫筆", ["✖", "✏️", "🟥", "🖊", "🧽"],
+        index=0, key="draw_tool", label_visibility="collapsed")
     _draw_mode = _draw_tool not in (None, "✖")
     _ov1, _ov2, _ov3 = st.columns(3)
     _show_trend = _ov1.toggle("自動趨勢線", value=False)
