@@ -376,9 +376,9 @@ def get_daily_history(code, months=14):  # 14個月≈285交易日，足夠MA240
     舊版上櫃股先白打證交所 24 次，再循序抓櫃買 24 個月（每個月數秒）。"""
     # 速度優先：Yahoo 一次請求拿 18 個月日K（官方要逐月抓 14 次且常逾時）；
     # Yahoo 抓不到才退回證交所/櫃買中心官方逐月資料。法人/資券仍用官方。
-    if code.isalpha():  # 美股代號如 AAPL、NVDA
+    if code.isalpha() or code.upper() in ("BTC", "ETH", "SOL", "XRP", "DOGE"):  # 美股/加密貨幣
         try:
-            _df = yf.Ticker(code).history(period="18mo", interval="1d",
+            _df = yf.Ticker(code + "-USD" if code.upper() in ("BTC", "ETH", "SOL", "XRP", "DOGE") else code).history(period="18mo", interval="1d",
                                             auto_adjust=False)
             _df = _df.dropna(subset=["Close"])
             if len(_df) >= 20:
