@@ -6,6 +6,7 @@ import math
 import time
 from plotly.subplots import make_subplots
 import json
+import requests
 from urllib.request import Request, urlopen
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -1612,9 +1613,7 @@ if page in ["個股概況", "技術分析"]:
         fig.add_annotation(text=label, xref="x domain", yref=f"{axis} domain",
                            x=0.005, y=0.97, showarrow=False,
                            font=dict(size=12), opacity=0.75)
-    chart_days = pd.to_datetime(
-        chart_data.index.tz_convert("Asia/Taipei").tz_localize(None)
-    ).normalize()
+    chart_days = pd.to_datetime(chart_data.index).normalize()
 
     all_days = pd.date_range(
         chart_days.min(),
