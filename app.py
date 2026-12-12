@@ -72,6 +72,7 @@ st.html(
     [data-testid="stPills"] button {{ white-space: nowrap !important;
       flex: 0 0 auto !important; padding: 0.05rem 0.45rem !important;
       font-size: 0.75rem !important; min-height: 1.4rem !important; }}
+    [data-testid="stPills"] label {{ display: none !important; }}
     .quote-head {{ display:flex; align-items:baseline; gap:0.8rem; flex-wrap:wrap;
       border:1px solid rgba(128,128,128,.35); border-bottom:none;
       border-radius:0.6rem 0.6rem 0 0; padding:0.6rem 0.8rem 0.2rem; }}
@@ -1054,7 +1055,7 @@ with st.expander("我的最愛管理（點開展開）", expanded=False):
         st.rerun()
 
 timeframe = st.pills(
-    "K線週期（左右滑動）",
+    "K線週期",
     ["5分", "15分", "30分", "60分", "日K", "週K", "月K"],
     default="日K", key="timeframe_pills") or "日K"
 
@@ -1315,7 +1316,7 @@ if page in ["個股概況", "技術分析"]:
 
     _draw_tool = st.session_state.get("draw_tool", "✖ 關閉")
     _draw_mode = _draw_tool not in (None, "✖ 關閉")
-    _ov = st.pills("圖表工具（左右滑動，可多選）",
+    _ov = st.pills("圖表工具",
                    ["趨勢線", "頸線", "費波那契", "SMC"],
                    selection_mode="multi", key="overlay_pills") or []
     _show_trend = "趨勢線" in _ov
