@@ -1990,11 +1990,15 @@ if page == "法人動態":
         _net5 = float(_insti["合計買賣超"].tail(5).sum())
         _direction = "買超" if _net5 > 0 else "賣超" if _net5 < 0 else "持平"
         with st.expander("法人買賣超排行（個股／ETF）", expanded=False):
-            _sd3 = _screener_data(str(pd.Timestamp.now().date()))
+            _sd3 = pd.DataFrame()
+            for _back in range(7):
+                _sd3 = _screener_data(str((pd.Timestamp.now() - pd.Timedelta(days=_back)).date()))
+                if not _sd3.empty and _sd3["法人買賣超（張）"].notna().any(): break
             if _sd3.empty:
                 st.info("排行資料暫時無法取得。")
             else:
                 _cat = st.selectbox("分類", ["個股", "ETF"], key="insti_cat")
+                _sd3 = _sd3.dropna(subset=["法人買賣超（張）"])
                 _f = _sd3[_sd3["代號"].str.startswith("00")] if _cat == "ETF" else _sd3[~_sd3["代號"].str.startswith("00")]
                 st.markdown("**買超前 10**")
                 st.dataframe(_f.nlargest(10, "法人買賣超（張）")[["代號", "名稱", "法人買賣超（張）"]], hide_index=True, width="stretch")
