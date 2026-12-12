@@ -51,8 +51,9 @@ st.html(
       background-position: center;
       background-size: contain;
     }}
-    .block-container {{ padding: 0.25rem 0.6rem 2rem; max-width: 1100px; }}
-    header[data-testid="stHeader"] {{ height: 2.2rem; background: transparent; }}
+    .block-container {{ padding: 0.1rem 0.6rem 2rem; max-width: 1100px; }}
+    header[data-testid="stHeader"], [data-testid="stToolbar"],
+    [data-testid="stDecoration"] {{ display: none !important; }}
     [data-testid="stVerticalBlock"] {{ gap: 0.55rem; }}
     [data-testid="stHeading"] h1 {{ font-size: 2.1rem; padding: 0.1rem 0; }}
     [data-testid="stHeading"] h2 {{ font-size: 1.55rem; padding: 0.6rem 0 0.1rem; }}
@@ -65,7 +66,7 @@ st.html(
     @media (max-width:640px) {{
       .quote-bar {{ grid-template-columns:1fr 1fr; padding:0.45rem 0.6rem; }}
       .quote-bar .val {{ font-size:1.1rem; }}
-      .block-container {{ padding:0.15rem 0.35rem 1.5rem; }}
+      .block-container {{ padding:0.05rem 0.35rem 1.5rem; }}
       [data-testid="stHeading"] h1 {{ font-size: 1.85rem; }}
       [data-testid="stHeading"] h2 {{ font-size: 1.35rem; }}
     }}
@@ -390,11 +391,12 @@ death_cross = (
 if page in ["走勢圖", "技術分析"]:
     st.header("二、股票技術分析")
 
-    show_ma = st.multiselect(
-        "顯示均線",
-        ["MA5", "MA10", "MA20", "MA60", "MA120", "MA240"],
-        default=["MA5", "MA10", "MA20", "MA60"]
-    )
+    with st.expander("均線設定（點開展開）", expanded=False):
+        show_ma = st.multiselect(
+            "顯示均線",
+            ["MA5", "MA10", "MA20", "MA60", "MA120", "MA240"],
+            default=["MA5", "MA10", "MA20", "MA60"]
+        )
 
     chart_data = df.tail(60)
     chart_data = chart_data[
@@ -551,18 +553,19 @@ if page in ["走勢圖", "技術分析"]:
         height=920,
         autosize=True,
         xaxis_rangeslider_visible=False,
-        dragmode="pan",
-        margin=dict(l=4, r=4, t=40, b=4),
+        dragmode=False,
+        margin=dict(l=4, r=4, t=58, b=4),
         font=dict(size=13),
         legend=dict(orientation="h", yanchor="bottom", y=1.01,
-                    xanchor="left", x=0, font=dict(size=12)),
+                    xanchor="left", x=0, font=dict(size=11),
+                    tracegroupgap=2, itemwidth=30),
         hovermode="x unified",
     )
     # Price axis framed on the candles themselves (padded), so a far-away
     # MA120/MA240 can no longer squash the K-line out of sight.
     price_low = float(chart_data["Low"].min())
     price_high = float(chart_data["High"].max())
-    pad = max((price_high - price_low) * 0.06, price_high * 0.005)
+    pad = max((price_high - price_low) * 0.03, price_high * 0.003)
     fig.update_yaxes(range=[price_low - pad, price_high + pad],
                      nticks=7, tickformat=",.2f", row=1, col=1)
     # Volume axis never goes below zero (item 1), compact tick labels.
@@ -573,7 +576,7 @@ if page in ["走勢圖", "技術分析"]:
                      tickformat=".2s", row=2, col=1)
     fig.update_yaxes(nticks=5, row=3, col=1)
     # Panel labels inside the plot instead of subplot titles.
-    for row, label in ((1, "K線與均線"), (2, "成交量"), (3, "MACD")):
+    for row, label in ((2, "成交量"), (3, "MACD")):
         axis = "y" if row == 1 else f"y{row}"
         fig.add_annotation(text=label, xref="x domain", yref=f"{axis} domain",
                            x=0.005, y=0.97, showarrow=False,
@@ -637,27 +640,25 @@ if page in ["走勢圖", "技術分析"]:
         col=1
     )
 
+    fig.update_xaxes(fixedrange=True, nticks=5)
+    fig.update_yaxes(fixedrange=True)
     st.plotly_chart(
         fig,
         width="stretch",
         config={
-            "displayModeBar": True,
-            "modeBarButtonsToAdd": [
-                "drawline",
-                "drawrect",
-                "eraseshape"
-            ]
+            "displayModeBar": False,
+            "scrollZoom": False,
+            "doubleClick": False,
         }
     )
 
-    st.caption("工具列說明：房子＝恢復原樣｜放大鏡＝框選放大｜十字箭頭＝平移｜斜線＝畫直線｜方框＝畫框｜橡皮擦＝清除畫的線")
-    st.write(f"支撐（最近 20 根 K 線最低點）：{support:.2f}")
-    st.write(f"壓力（最近 20 根 K 線最高點）：{resistance:.2f}")
-
-    st.caption(
-        "均線依選擇週期計算：日K為日均線、"
-        "週K為週均線、月K為月均線。"
-    )
+    st.caption(f"支撐 {support:.2f}｜壓力 {resistance:.2f}（最近 20 根 K 線）")
+    with st.expander("說明（點開展開）", expanded=False):
+        st.caption(
+            "均線依選擇週期計算：日K為日均線、週K為週均線、月K為月均線。"
+            "支撐為最近 20 根 K 線最低點，壓力為最高點。"
+            "圖表已固定範圍，手機上滑動不會把 K 線推歪。"
+        )
 if page == "河流圖":
                 st.header("五、本益比河流圖")
 
