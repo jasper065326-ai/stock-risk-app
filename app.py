@@ -1320,8 +1320,9 @@ if page == "大盤總覽":
         _hm = _hm[~_hm["代號"].str.startswith("00")].nlargest(60, "成交量（張）")
         _imap = _industry_map()
         _hm["產業"] = _hm["代號"].map(_imap).fillna("其他")
-        _sec = st.pills("產業分類", ["全部"] + sorted(_hm["產業"].unique()),
-                        default="全部", key="hm_sector") or "全部"
+        _sec = st.selectbox("產業分類（點選）",
+                            ["全部"] + sorted(_hm["產業"].unique()),
+                            key="hm_sector")
         if _sec != "全部":
             _hm = _hm[_hm["產業"] == _sec]
         _sectors = sorted(_hm["產業"].unique())
