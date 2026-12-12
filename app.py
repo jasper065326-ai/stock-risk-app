@@ -1072,6 +1072,76 @@ if _alarm:
         st.warning(
             f"🔔 投資鬧鈴：{display_name}（{shown_code}）現價 {latest_price:,.2f}，"
             f"已{_alarm['direction']}你設定的 {_alarm['price']:,.2f}")
+if timeframe == "日K":
+    stock_code = code.split(".")[0]
+    name = stock_code
+    with st.spinner("查詢中…"):
+        symbol, df = get_daily_history(stock_code)
+    if df.empty:
+        symbol, name, df = get_stock(code, period, interval)
+else:
+    symbol, name, df = get_stock(
+        code, period, interval
+    )       
+if df.empty:
+    st.error("無法取得股票資料，請確認代號或稍後再試。")
+    st.stop()
+
+shown_code = code.strip().upper().split(".")[0]
+display_name = stock_names.get(
+    shown_code,
+    shown_code
+)
+
+latest_price = float(df["Close"].iloc[-1])
+prev_price = float(df["Close"].iloc[-2]) if len(df) >= 2 else latest_price
+change = latest_price - prev_price
+change_pct = change / prev_price * 100 if prev_price else 0.0
+volume = float(df["Volume"].iloc[-1])
+open_price = float(df["Open"].iloc[-1])
+high_price = float(df["High"].iloc[-1])
+low_price = float(df["Low"].iloc[-1])
+direction_color = "#d32f2f" if change > 0 else "#2e7d32" if change < 0 else "inherit"
+
+_ma60_now = float(df["Close"].rolling(60).mean().iloc[-1])
+_amplitude = (high_price - low_price) / prev_price * 100 if prev_price else 0.0
+_vs_ma60 = ((latest_price - _ma60_now) / _ma60_now * 100
+            if pd.notna(_ma60_now) and _ma60_now else float("nan"))
+_vs_ma60_text = f"{_vs_ma60:+.2f}%" if pd.notna(_vs_ma60) else "—"
+_is_us = bool(symbol) and not str(symbol).endswith((".TW", ".TWO"))
+_market_label = ("美股（USD）" if _is_us else
+                 "上市" if str(symbol).endswith(".TW") else "上櫃")
+st.html(
+    f"""
+    <div class="quote-head" aria-label="最新報價">
+      <span class="stock-name">{display_name if display_name != shown_code else ""} {shown_code}</span>
+      <span class="big-price" style="color:{direction_color}">{latest_price:,.2f}</span>
+      <span class="chg" style="color:{direction_color}">{change:+.2f}　{change_pct:+.2f}%</span>
+    </div>
+    <div class="field-grid">
+      <div><div class="lab">開盤</div><div class="val">{open_price:,.2f}</div></div>
+      <div><div class="lab">昨收</div><div class="val">{prev_price:,.2f}</div></div>
+      <div><div class="lab">最高</div><div class="val">{high_price:,.2f}</div></div>
+      <div><div class="lab">最低</div><div class="val">{low_price:,.2f}</div></div>
+      <div><div class="lab">成交量（張）</div><div class="val">{volume / 1000:,.0f}</div></div>
+      <div><div class="lab">振幅</div><div class="val">{_amplitude:.2f}%</div></div>
+      <div><div class="lab">離季線</div><div class="val">{_vs_ma60_text}</div></div>
+      <div><div class="lab">{_market_label}・資料日期</div>
+        <div class="val">{df.index[-1].strftime('%Y-%m-%d')}</div></div>
+    </div>
+    """
+)
+
+# 投資鬧鈴（中信亮點式到價提醒；僅開啟本頁時檢查，不推播）
+_alarms = st.session_state.setdefault("price_alarms", {})
+_alarm = _alarms.get(shown_code)
+if _alarm:
+    _hit = ((latest_price >= _alarm["price"]) if _alarm["direction"] == "漲到"
+            else (latest_price <= _alarm["price"]))
+    if _hit:
+        st.warning(
+            f"🔔 投資鬧鈴：{display_name}（{shown_code}）現價 {latest_price:,.2f}，"
+            f"已{_alarm['direction']}你設定的 {_alarm['price']:,.2f}")
 with st.expander("投資鬧鈴・投資筆記（點開展開）", expanded=False):
     st.caption("鬧鈴僅在開啟本頁時檢查，不會主動推播；筆記只存在本次瀏覽。")
     _alarm_cols = st.columns([1, 2, 1])
@@ -2808,6 +2878,7 @@ if page == "資金管理":
                     data=_buf.getvalue(),
                     file_name=f"J台股看盤_資金管理_{shown_code}.xlsx",
                     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
 
 st.divider()
 with st.expander("說明與政策（資料來源・隱私・條款・Cookie）", expanded=False):
