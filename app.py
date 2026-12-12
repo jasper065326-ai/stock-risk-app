@@ -2765,6 +2765,35 @@ if page == "資金管理":
                 else:
                     st.warning("淨報酬／風險低於2倍")
 
+                import io as _io
+                _export = pd.DataFrame([
+                    ["股票代號", shown_code], ["投資本金（元）", capital],
+                    ["單筆最大容許虧損（%）", risk_pct],
+                    ["最大容許虧損（元）", round(max_loss, 2)],
+                    ["預計買進價格", entry], ["預計停損價格", stop],
+                    ["預計目標價格", target],
+                    ["建議股數（試算）", shares],
+                    ["買進總支出（元）", round(buy_amount + buy_fee, 2)],
+                    ["預估交易成本（元）", round(total_cost, 2)],
+                    ["理論風險報酬比", round(gross_rr, 2)],
+                    ["扣除成本後報酬／風險", round(net_rr, 2)],
+                    ["預估淨獲利（元）", round(net_profit, 2)],
+                    ["淨報酬率（%）", round(net_return, 2)],
+                    ["預估停損虧損（元）", round(actual_loss, 2)],
+                    ["理論損益兩平價", round(breakeven, 2)],
+                    ["手續費率（%）", fee_pct], ["證交稅率（%）", tax_pct],
+                    ["說明", "試算僅供參考，不構成投資建議"],
+                ], columns=["項目", "數值"])
+                _buf = _io.BytesIO()
+                with pd.ExcelWriter(_buf, engine="openpyxl") as _writer:
+                    _export.to_excel(_writer, index=False,
+                                     sheet_name="資金管理試算")
+                st.download_button(
+                    "下載 Excel 試算表",
+                    data=_buf.getvalue(),
+                    file_name=f"J台股看盤_資金管理_{shown_code}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
 st.divider()
 with st.expander("說明與政策（資料來源・隱私・條款・Cookie）", expanded=False):
     st.caption(
