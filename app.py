@@ -1166,7 +1166,9 @@ if page == "大盤總覽":
                 xaxis=dict(fixedrange=True, rangeslider=dict(visible=False),
                            type="category", nticks=6),
                 xaxis2=dict(fixedrange=True, type="category", nticks=6),
-                yaxis=dict(fixedrange=True, title="指數"),
+                yaxis=dict(fixedrange=True, title="指數",
+                           range=[float(_tail["Low"].min()) * 0.99,
+                                  float(_tail["High"].max()) * 1.01]),
                 yaxis2=dict(fixedrange=True, title="量（億）"),
                 legend=dict(orientation="h", y=1.08, x=0),
                 showlegend=True)
