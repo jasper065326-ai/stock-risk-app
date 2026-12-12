@@ -1824,122 +1824,122 @@ if page == "個股概況":
         st.caption("指標依目前選擇的K線週期計算，僅供參考，不構成投資建議。")
 
     with st.expander("均線數值（點選展開）", expanded=False):
-        _ma_cells = []
-        for _n in (5, 10, 20, 60, 120, 240):
-            _ser = df["Close"].rolling(_n).mean()
-            if len(_ser.dropna()) >= 2:
-                _v, _pv = float(_ser.iloc[-1]), float(_ser.iloc[-2])
-                _arrow = "↑" if _v > _pv else "↓" if _v < _pv else "→"
-                _ma_cells.append(
-                    f'<div><div class="lab">MA{_n}</div>'
-                    f'<div class="val">{_v:,.2f}{_arrow}</div></div>')
-        if _ma_cells:
-            st.html('<div class="field-grid">' + "".join(_ma_cells) + "</div>")
-        _ema_cells = []
-        for _n in (5, 10, 20, 30, 60):
-            _ser = df["Close"].ewm(span=_n, adjust=False).mean()
-            if len(_ser) >= 2:
-                _v, _pv = float(_ser.iloc[-1]), float(_ser.iloc[-2])
-                _arrow = "↑" if _v > _pv else "↓" if _v < _pv else "→"
-                _ema_cells.append(
-                    f'<div><div class="lab">EMA{_n}</div>'
-                    f'<div class="val">{_v:,.2f}{_arrow}</div></div>')
-        if _ema_cells:
-            st.html('<div class="field-grid">' + "".join(_ema_cells) + "</div>")
+                _ma_cells = []
+                for _n in (5, 10, 20, 60, 120, 240):
+                    _ser = df["Close"].rolling(_n).mean()
+                    if len(_ser.dropna()) >= 2:
+                        _v, _pv = float(_ser.iloc[-1]), float(_ser.iloc[-2])
+                        _arrow = "↑" if _v > _pv else "↓" if _v < _pv else "→"
+                        _ma_cells.append(
+                            f'<div><div class="lab">MA{_n}</div>'
+                            f'<div class="val">{_v:,.2f}{_arrow}</div></div>')
+                if _ma_cells:
+                    st.html('<div class="field-grid">' + "".join(_ma_cells) + "</div>")
+                _ema_cells = []
+                for _n in (5, 10, 20, 30, 60):
+                    _ser = df["Close"].ewm(span=_n, adjust=False).mean()
+                    if len(_ser) >= 2:
+                        _v, _pv = float(_ser.iloc[-1]), float(_ser.iloc[-2])
+                        _arrow = "↑" if _v > _pv else "↓" if _v < _pv else "→"
+                        _ema_cells.append(
+                            f'<div><div class="lab">EMA{_n}</div>'
+                            f'<div class="val">{_v:,.2f}{_arrow}</div></div>')
+                if _ema_cells:
+                    st.html('<div class="field-grid">' + "".join(_ema_cells) + "</div>")
 
     with st.expander("五檔報價（點選展開）", expanded=False):
-        if _is_us:
-            st.info("五檔報價為台股專屬資料，美股不適用。")
-        else:
-            _five = _five_levels(shown_code, "TWSE" if str(symbol).endswith(".TW") else "TPEX")
-            if not _five:
-                st.info("五檔資料暫時無法取得（非交易時段或官方資料延遲時會如此）。")
-            else:
-                _rows = []
-                for _i in range(5):
-                    _b = _five["bid"][_i] if _i < len(_five["bid"]) else ("—", "—")
-                    _a = _five["ask"][_i] if _i < len(_five["ask"]) else ("—", "—")
-                    _rows.append({"委買量（張）": _b[1], "買價": _b[0],
-                                  "賣價": _a[0], "委賣量（張）": _a[1]})
-                st.dataframe(pd.DataFrame(_rows), hide_index=True,
-                             width="stretch")
-                st.caption(f"來源：證券交易所公開資料，時間 {_five['time']}，"
-                           "可能延遲，僅供參考。")
+                if _is_us:
+                    st.info("五檔報價為台股專屬資料，美股不適用。")
+                else:
+                    _five = _five_levels(shown_code, "TWSE" if str(symbol).endswith(".TW") else "TPEX")
+                    if not _five:
+                        st.info("五檔資料暫時無法取得（非交易時段或官方資料延遲時會如此）。")
+                    else:
+                        _rows = []
+                        for _i in range(5):
+                            _b = _five["bid"][_i] if _i < len(_five["bid"]) else ("—", "—")
+                            _a = _five["ask"][_i] if _i < len(_five["ask"]) else ("—", "—")
+                            _rows.append({"委買量（張）": _b[1], "買價": _b[0],
+                                          "賣價": _a[0], "委賣量（張）": _a[1]})
+                        st.dataframe(pd.DataFrame(_rows), hide_index=True,
+                                     width="stretch")
+                        st.caption(f"來源：證券交易所公開資料，時間 {_five['time']}，"
+                                   "可能延遲，僅供參考。")
 
     with st.expander("盤中走勢（點選展開）", expanded=False):
-        _intra = _intraday(symbol)
-        if _intra.empty or len(_intra) < 5:
-            st.info("盤中走勢暫時無法取得（非交易時段或資料延遲時會如此）。")
-        else:
-            _fig_i = make_subplots(rows=2, cols=1, shared_xaxes=True,
-                                   row_heights=[0.72, 0.28],
-                                   vertical_spacing=0.04)
-            _icol = "#d32f2f" if float(_intra["Close"].iloc[-1]) >= prev_price else "#2e7d32"
-            _fig_i.add_trace(go.Scatter(
-                x=_intra.index, y=_intra["Close"], mode="lines",
-                name="價格", line=dict(color=_icol, width=1.6),
-                fill="tozeroy"), row=1, col=1)
-            _fig_i.add_hline(y=prev_price, line_dash="dash",
-                             line_color="#888", row=1, col=1)
-            if "Volume" in _intra.columns:
-                _fig_i.add_trace(go.Bar(
-                    x=_intra.index, y=_intra["Volume"] / 1000,
-                    name="量（張）", marker_color="#f4b400"), row=2, col=1)
-            _fig_i.update_layout(
-                height=380, margin=dict(l=4, r=4, t=10, b=4),
-                xaxis=dict(fixedrange=True), xaxis2=dict(fixedrange=True),
-                yaxis=dict(fixedrange=True, title="價格",
-                           range=[float(_intra["Close"].min()) * 0.998,
-                                  float(_intra["Close"].max()) * 1.002]),
-                yaxis2=dict(fixedrange=True, title="量（張）"),
-                showlegend=False)
-            st.plotly_chart(_fig_i, width="stretch",
-                            config={"displayModeBar": False,
-                                    "scrollZoom": False, "doubleClick": False})
-            st.caption("來源：Yahoo Finance，可能延遲，僅供參考。")
+                _intra = _intraday(symbol)
+                if _intra.empty or len(_intra) < 5:
+                    st.info("盤中走勢暫時無法取得（非交易時段或資料延遲時會如此）。")
+                else:
+                    _fig_i = make_subplots(rows=2, cols=1, shared_xaxes=True,
+                                           row_heights=[0.72, 0.28],
+                                           vertical_spacing=0.04)
+                    _icol = "#d32f2f" if float(_intra["Close"].iloc[-1]) >= prev_price else "#2e7d32"
+                    _fig_i.add_trace(go.Scatter(
+                        x=_intra.index, y=_intra["Close"], mode="lines",
+                        name="價格", line=dict(color=_icol, width=1.6),
+                        fill="tozeroy"), row=1, col=1)
+                    _fig_i.add_hline(y=prev_price, line_dash="dash",
+                                     line_color="#888", row=1, col=1)
+                    if "Volume" in _intra.columns:
+                        _fig_i.add_trace(go.Bar(
+                            x=_intra.index, y=_intra["Volume"] / 1000,
+                            name="量（張）", marker_color="#f4b400"), row=2, col=1)
+                    _fig_i.update_layout(
+                        height=380, margin=dict(l=4, r=4, t=10, b=4),
+                        xaxis=dict(fixedrange=True), xaxis2=dict(fixedrange=True),
+                        yaxis=dict(fixedrange=True, title="價格",
+                                   range=[float(_intra["Close"].min()) * 0.998,
+                                          float(_intra["Close"].max()) * 1.002]),
+                        yaxis2=dict(fixedrange=True, title="量（張）"),
+                        showlegend=False)
+                    st.plotly_chart(_fig_i, width="stretch",
+                                    config={"displayModeBar": False,
+                                            "scrollZoom": False, "doubleClick": False})
+                    st.caption("來源：Yahoo Finance，可能延遲，僅供參考。")
 
     with st.expander("累計漲跌（點選展開）", expanded=False):
-        _long = _long_history(symbol)
-        if _long.empty:
-            st.info("累計漲跌資料暫時無法取得。")
-        else:
-            _now = float(_long["Close"].iloc[-1])
-            _periods = [("週", 5), ("月", 21), ("季", 63), ("半年", 126),
-                        ("1年", 252), ("3年", 756), ("5年", 1260)]
-            _rows = []
-            for _label, _days in _periods:
-                _seg = _long.tail(_days)
-                if len(_seg) < 2:
-                    continue
-                _base = float(_seg["Close"].iloc[0])
-                _rows.append({
-                    "區間": _label,
-                    "最高價": round(float(_seg["High"].max()), 2),
-                    "最低價": round(float(_seg["Low"].min()), 2),
-                    "漲跌幅%": round((_now / _base - 1) * 100, 2) if _base else None,
-                })
-            _ytd = _long[_long.index.year == _long.index[-1].year]
-            if len(_ytd) >= 2:
-                _base = float(_ytd["Close"].iloc[0])
-                _rows.insert(4, {
-                    "區間": "今年",
-                    "最高價": round(float(_ytd["High"].max()), 2),
-                    "最低價": round(float(_ytd["Low"].min()), 2),
-                    "漲跌幅%": round((_now / _base - 1) * 100, 2) if _base else None,
-                })
-            st.dataframe(pd.DataFrame(_rows), hide_index=True, width="stretch")
-            st.caption("以收盤價計算，來源：Yahoo Finance，僅供參考，不構成投資建議。")
+                _long = _long_history(symbol)
+                if _long.empty:
+                    st.info("累計漲跌資料暫時無法取得。")
+                else:
+                    _now = float(_long["Close"].iloc[-1])
+                    _periods = [("週", 5), ("月", 21), ("季", 63), ("半年", 126),
+                                ("1年", 252), ("3年", 756), ("5年", 1260)]
+                    _rows = []
+                    for _label, _days in _periods:
+                        _seg = _long.tail(_days)
+                        if len(_seg) < 2:
+                            continue
+                        _base = float(_seg["Close"].iloc[0])
+                        _rows.append({
+                            "區間": _label,
+                            "最高價": round(float(_seg["High"].max()), 2),
+                            "最低價": round(float(_seg["Low"].min()), 2),
+                            "漲跌幅%": round((_now / _base - 1) * 100, 2) if _base else None,
+                        })
+                    _ytd = _long[_long.index.year == _long.index[-1].year]
+                    if len(_ytd) >= 2:
+                        _base = float(_ytd["Close"].iloc[0])
+                        _rows.insert(4, {
+                            "區間": "今年",
+                            "最高價": round(float(_ytd["High"].max()), 2),
+                            "最低價": round(float(_ytd["Low"].min()), 2),
+                            "漲跌幅%": round((_now / _base - 1) * 100, 2) if _base else None,
+                        })
+                    st.dataframe(pd.DataFrame(_rows), hide_index=True, width="stretch")
+                    st.caption("以收盤價計算，來源：Yahoo Finance，僅供參考，不構成投資建議。")
 
     with st.expander("個股新聞（點選展開）", expanded=False):
-        with st.spinner("查詢新聞…"):
-            _news = _stock_news(shown_code, display_name)
-        if not _news:
-            st.info("新聞暫時無法取得，請稍後再試。")
-        else:
-            for _n in _news:
-                _meta = "・".join(x for x in (_n["source"], _n["date"][:25]) if x)
-                st.markdown(f"- [{_n['title']}]({_n['link']})" + (f"  \n  {_meta}" if _meta else ""))
-            st.caption("新聞標題來自各媒體，點標題看原文；本站不轉載內文，內容以原媒體為準。")
+                with st.spinner("查詢新聞…"):
+                    _news = _stock_news(shown_code, display_name)
+                if not _news:
+                    st.info("新聞暫時無法取得，請稍後再試。")
+                else:
+                    for _n in _news:
+                        _meta = "・".join(x for x in (_n["source"], _n["date"][:25]) if x)
+                        st.markdown(f"- [{_n['title']}]({_n['link']})" + (f"  \n  {_meta}" if _meta else ""))
+                    st.caption("新聞標題來自各媒體，點標題看原文；本站不轉載內文，內容以原媒體為準。")
 
 
 def _recent_days(count=10):
@@ -2239,231 +2239,231 @@ if page == "基本財報":
                     st.html(f'<div class="field-grid">{_rev_cells}</div>')
                     st.caption("來源：公開資訊觀測站月營收公告，僅供參考。")
 
-                st.subheader("資產負債表（近年）")
-                _bs = _fund.get("balance")
-                if _bs is None or _bs.empty:
-                    st.info("資產負債表資料暫時無法取得（ETF 或資料未公開時會如此）。")
-                else:
-                    _bs_rows = {}
-                    for _aliases, _zh in (
-                            (("Total Assets",), "總資產"),
-                            (("Total Liabilities Net Minority Interest", "Total Liabilities"), "總負債"),
-                            (("Stockholders Equity", "Total Equity Gross Minority Interest"), "股東權益"),
-                            (("Cash And Cash Equivalents", "Cash Cash Equivalents And Short Term Investments"), "現金及約當現金"),
-                            (("Total Debt",), "總借款"),
-                            (("Current Assets",), "流動資產"),
-                            (("Current Liabilities",), "流動負債"),
-                            (("Inventory",), "存貨"),
-                            (("Receivables", "Accounts Receivable"), "應收帳款")):
-                        for _a in _aliases:
-                            if _a in _bs.index:
-                                _bs_rows[_a] = _zh
-                                break
-                    _bs_cols = list(_bs.columns[:4])
-                    _bs_table = {}
-                    for _en, _zh in _bs_rows.items():
-                        _bs_table[_zh] = [
-                            f"{_bs.loc[_en, c] / 1e8:,.1f} 億"
-                            if pd.notna(_bs.loc[_en, c]) else "—"
-                            for c in _bs_cols]
-                    if _bs_table:
-                        st.dataframe(pd.DataFrame(
-                            _bs_table,
-                            index=[pd.Timestamp(c).strftime("%Y") + "年"
-                                   for c in _bs_cols]).T,
-                            width="stretch")
-                        st.caption("來源：Yahoo Finance 公開財報資料，僅供參考，"
-                                   "正式數字以公司公告財報為準。")
+                with st.expander("資產負債表（近年）（點選展開）", expanded=False):
+                    _bs = _fund.get("balance")
+                    if _bs is None or _bs.empty:
+                        st.info("資產負債表資料暫時無法取得（ETF 或資料未公開時會如此）。")
                     else:
-                        st.info("資產負債表資料暫時無法取得。")
+                        _bs_rows = {}
+                        for _aliases, _zh in (
+                                (("Total Assets",), "總資產"),
+                                (("Total Liabilities Net Minority Interest", "Total Liabilities"), "總負債"),
+                                (("Stockholders Equity", "Total Equity Gross Minority Interest"), "股東權益"),
+                                (("Cash And Cash Equivalents", "Cash Cash Equivalents And Short Term Investments"), "現金及約當現金"),
+                                (("Total Debt",), "總借款"),
+                                (("Current Assets",), "流動資產"),
+                                (("Current Liabilities",), "流動負債"),
+                                (("Inventory",), "存貨"),
+                                (("Receivables", "Accounts Receivable"), "應收帳款")):
+                            for _a in _aliases:
+                                if _a in _bs.index:
+                                    _bs_rows[_a] = _zh
+                                    break
+                        _bs_cols = list(_bs.columns[:4])
+                        _bs_table = {}
+                        for _en, _zh in _bs_rows.items():
+                            _bs_table[_zh] = [
+                                f"{_bs.loc[_en, c] / 1e8:,.1f} 億"
+                                if pd.notna(_bs.loc[_en, c]) else "—"
+                                for c in _bs_cols]
+                        if _bs_table:
+                            st.dataframe(pd.DataFrame(
+                                _bs_table,
+                                index=[pd.Timestamp(c).strftime("%Y") + "年"
+                                       for c in _bs_cols]).T,
+                                width="stretch")
+                            st.caption("來源：Yahoo Finance 公開財報資料，僅供參考，"
+                                       "正式數字以公司公告財報為準。")
+                        else:
+                            st.info("資產負債表資料暫時無法取得。")
 
-                st.subheader("現金流量表（近年）")
-                _cf = _fund.get("cashflow")
-                if _cf is None or _cf.empty:
-                    st.info("現金流資料暫時無法取得（ETF 或資料未公開時會如此）。")
-                else:
-                    _cf_rows = {}
-                    for _aliases, _zh in (
-                            (("Operating Cash Flow", "Cash Flow From Continuing Operating Activities"), "營業現金流"),
-                            (("Investing Cash Flow", "Cash Flow From Continuing Investing Activities"), "投資現金流"),
-                            (("Financing Cash Flow", "Cash Flow From Continuing Financing Activities"), "融資現金流"),
-                            (("Free Cash Flow",), "自由現金流"),
-                            (("Capital Expenditure",), "資本支出"),
-                            (("Cash Dividends Paid", "Common Stock Dividend Paid"), "現金股利支出")):
-                        for _a in _aliases:
-                            if _a in _cf.index:
-                                _cf_rows[_a] = _zh
-                                break
-                    _cf_cols = list(_cf.columns[:4])
-                    _cf_table = {}
-                    for _en, _zh in _cf_rows.items():
-                        _cf_table[_zh] = [
-                            f"{_cf.loc[_en, c] / 1e8:,.1f} 億"
-                            if pd.notna(_cf.loc[_en, c]) else "—"
-                            for c in _cf_cols]
-                    if _cf_table:
-                        st.dataframe(pd.DataFrame(
-                            _cf_table,
-                            index=[pd.Timestamp(c).strftime("%Y") + "年"
-                                   for c in _cf_cols]).T,
-                            width="stretch")
-                        st.caption("來源：Yahoo Finance 公開財報資料，僅供參考，"
-                                   "正式數字以公司公告財報為準。")
+                with st.expander("現金流量表（近年）（點選展開）", expanded=False):
+                    _cf = _fund.get("cashflow")
+                    if _cf is None or _cf.empty:
+                        st.info("現金流資料暫時無法取得（ETF 或資料未公開時會如此）。")
                     else:
-                        st.info("現金流資料暫時無法取得。")
+                        _cf_rows = {}
+                        for _aliases, _zh in (
+                                (("Operating Cash Flow", "Cash Flow From Continuing Operating Activities"), "營業現金流"),
+                                (("Investing Cash Flow", "Cash Flow From Continuing Investing Activities"), "投資現金流"),
+                                (("Financing Cash Flow", "Cash Flow From Continuing Financing Activities"), "融資現金流"),
+                                (("Free Cash Flow",), "自由現金流"),
+                                (("Capital Expenditure",), "資本支出"),
+                                (("Cash Dividends Paid", "Common Stock Dividend Paid"), "現金股利支出")):
+                            for _a in _aliases:
+                                if _a in _cf.index:
+                                    _cf_rows[_a] = _zh
+                                    break
+                        _cf_cols = list(_cf.columns[:4])
+                        _cf_table = {}
+                        for _en, _zh in _cf_rows.items():
+                            _cf_table[_zh] = [
+                                f"{_cf.loc[_en, c] / 1e8:,.1f} 億"
+                                if pd.notna(_cf.loc[_en, c]) else "—"
+                                for c in _cf_cols]
+                        if _cf_table:
+                            st.dataframe(pd.DataFrame(
+                                _cf_table,
+                                index=[pd.Timestamp(c).strftime("%Y") + "年"
+                                       for c in _cf_cols]).T,
+                                width="stretch")
+                            st.caption("來源：Yahoo Finance 公開財報資料，僅供參考，"
+                                       "正式數字以公司公告財報為準。")
+                        else:
+                            st.info("現金流資料暫時無法取得。")
 
-                st.subheader("三率走勢（近季）")
-                try:
-                    _q = yf.Ticker(symbol).quarterly_income_stmt
-                except Exception:
-                    _q = None
-                _q_rev = None
-                if _q is not None and not _q.empty:
-                    _q_rev = next((k for k in ("Total Revenue", "Operating Revenue")
-                                   if k in _q.index), None)
-                if _q is None or _q.empty or not _q_rev:
-                    st.info("三率資料暫時無法取得，請稍後再試。")
-                else:
-                    _qcols = list(reversed(list(_q.columns[:8])))
-                    _fig_m = go.Figure()
-                    for _en, _zh, _color in (
-                            ("Gross Profit", "毛利率", "#d32f2f"),
-                            ("Operating Income", "營益率", "#1976d2"),
-                            ("Net Income", "淨利率", "#2e7d32")):
-                        if _en in _q.index:
-                            _fig_m.add_trace(go.Scatter(
-                                x=[pd.Timestamp(c).strftime("%Y/%m") for c in _qcols],
-                                y=[(_q.loc[_en, c] / _q.loc[_q_rev, c] * 100
-                                    if pd.notna(_q.loc[_en, c])
-                                    and pd.notna(_q.loc[_q_rev, c])
-                                    and _q.loc[_q_rev, c] else None)
-                                   for c in _qcols],
-                                name=_zh, mode="lines+markers",
-                                line=dict(color=_color, width=2)))
-                    _fig_m.update_layout(
-                        height=340, legend=dict(orientation="h", y=1.08),
-                        margin=dict(l=4, r=4, t=40, b=4),
-                        yaxis_title="%",
-                        xaxis=dict(fixedrange=True),
-                        yaxis=dict(fixedrange=True))
-                    st.plotly_chart(_fig_m, width="stretch",
-                                    config={"displayModeBar": False,
-                                            "scrollZoom": False,
-                                            "doubleClick": False})
-                    st.caption("毛利率／營益率／淨利率依季財報計算，來源：Yahoo Finance，僅供參考。")
-
-                st.subheader("同業比較")
-                _imap2 = _industry_map()
-                _sec2 = _imap2.get(code)
-                if not _sec2:
-                    st.info("此股無產業分類資料（美股／ETF／上櫃），同業比較不適用。")
-                else:
-                    _sd = _screener_data(str(pd.Timestamp.now().date()))
-                    if _sd.empty:
-                        st.info("同業資料暫時無法取得。")
+                with st.expander("三率走勢（近季）（點選展開）", expanded=False):
+                    try:
+                        _q = yf.Ticker(symbol).quarterly_income_stmt
+                    except Exception:
+                        _q = None
+                    _q_rev = None
+                    if _q is not None and not _q.empty:
+                        _q_rev = next((k for k in ("Total Revenue", "Operating Revenue")
+                                       if k in _q.index), None)
+                    if _q is None or _q.empty or not _q_rev:
+                        st.info("三率資料暫時無法取得，請稍後再試。")
                     else:
-                        _sd["產業"] = _sd["代號"].map(_imap2)
-                        _peer = _sd[_sd["產業"] == _sec2].copy()
-                        _peer = _peer.sort_values("本益比")
-                        st.caption(f"{_sec2}產業共 {len(_peer)} 檔，依本益比排序；"
-                                   "本益比低不代表便宜，請搭配成長與風險看。")
-                        st.dataframe(_peer[["代號", "名稱", "本益比", "殖利率%",
-                                            "股價淨值比", "月營收年增%"]].head(20),
-                                     hide_index=True, width="stretch")
-                st.subheader("本益比河流圖")
+                        _qcols = list(reversed(list(_q.columns[:8])))
+                        _fig_m = go.Figure()
+                        for _en, _zh, _color in (
+                                ("Gross Profit", "毛利率", "#d32f2f"),
+                                ("Operating Income", "營益率", "#1976d2"),
+                                ("Net Income", "淨利率", "#2e7d32")):
+                            if _en in _q.index:
+                                _fig_m.add_trace(go.Scatter(
+                                    x=[pd.Timestamp(c).strftime("%Y/%m") for c in _qcols],
+                                    y=[(_q.loc[_en, c] / _q.loc[_q_rev, c] * 100
+                                        if pd.notna(_q.loc[_en, c])
+                                        and pd.notna(_q.loc[_q_rev, c])
+                                        and _q.loc[_q_rev, c] else None)
+                                       for c in _qcols],
+                                    name=_zh, mode="lines+markers",
+                                    line=dict(color=_color, width=2)))
+                        _fig_m.update_layout(
+                            height=340, legend=dict(orientation="h", y=1.08),
+                            margin=dict(l=4, r=4, t=40, b=4),
+                            yaxis_title="%",
+                            xaxis=dict(fixedrange=True),
+                            yaxis=dict(fixedrange=True))
+                        st.plotly_chart(_fig_m, width="stretch",
+                                        config={"displayModeBar": False,
+                                                "scrollZoom": False,
+                                                "doubleClick": False})
+                        st.caption("毛利率／營益率／淨利率依季財報計算，來源：Yahoo Finance，僅供參考。")
 
-                eps_table = _eps_table(symbol)
-                if eps_table.empty:
-                    st.info("EPS 資料暫時無法取得，河流圖無法繪製。")
-                else:
-                    eps_table = eps_table.sort_index()
+                with st.expander("同業比較（點選展開）", expanded=False):
+                    _imap2 = _industry_map()
+                    _sec2 = _imap2.get(code)
+                    if not _sec2:
+                        st.info("此股無產業分類資料（美股／ETF／上櫃），同業比較不適用。")
+                    else:
+                        _sd = _screener_data(str(pd.Timestamp.now().date()))
+                        if _sd.empty:
+                            st.info("同業資料暫時無法取得。")
+                        else:
+                            _sd["產業"] = _sd["代號"].map(_imap2)
+                            _peer = _sd[_sd["產業"] == _sec2].copy()
+                            _peer = _peer.sort_values("本益比")
+                            st.caption(f"{_sec2}產業共 {len(_peer)} 檔，依本益比排序；"
+                                       "本益比低不代表便宜，請搭配成長與風險看。")
+                            st.dataframe(_peer[["代號", "名稱", "本益比", "殖利率%",
+                                                "股價淨值比", "月營收年增%"]].head(20),
+                                         hide_index=True, width="stretch")
+                with st.expander("本益比河流圖（點選展開）", expanded=False):
+
+                    eps_table = _eps_table(symbol)
+                    if eps_table.empty:
+                        st.info("EPS 資料暫時無法取得，河流圖無法繪製。")
+                    else:
+                        eps_table = eps_table.sort_index()
 
                 
-                    eps_table["近四季EPS"] = eps_table["Reported EPS"].rolling(4).sum()
+                        eps_table["近四季EPS"] = eps_table["Reported EPS"].rolling(4).sum()
                 
-                    river_price = yf.Ticker(symbol).history(
-                        period="5y",
-                        interval="1d",
-                        auto_adjust=False
-                    )
+                        river_price = yf.Ticker(symbol).history(
+                            period="5y",
+                            interval="1d",
+                            auto_adjust=False
+                        )
 
                 
-                    if river_price.empty or "Close" not in river_price.columns:
-                        st.info("河流圖價格資料暫時無法取得，請稍後再試。")
-                        river_price = pd.DataFrame(columns=["Close"])
-                    river_price = river_price[["Close"]].copy()
-                    if getattr(river_price.index, "tz", None) is not None:
-                        river_price.index = pd.to_datetime(
-                            river_price.index.tz_convert("Asia/Taipei").tz_localize(None).normalize()
+                        if river_price.empty or "Close" not in river_price.columns:
+                            st.info("河流圖價格資料暫時無法取得，請稍後再試。")
+                            river_price = pd.DataFrame(columns=["Close"])
+                        river_price = river_price[["Close"]].copy()
+                        if getattr(river_price.index, "tz", None) is not None:
+                            river_price.index = pd.to_datetime(
+                                river_price.index.tz_convert("Asia/Taipei").tz_localize(None).normalize()
+                            ).astype("datetime64[ns]")
+                        else:
+                            river_price.index = pd.to_datetime(river_price.index).astype("datetime64[ns]")
+
+                        eps_daily = eps_table[["近四季EPS"]].dropna().copy()
+                        eps_daily.index = pd.to_datetime(
+                            eps_daily.index.tz_convert("Asia/Taipei").tz_localize(None).normalize()
                         ).astype("datetime64[ns]")
-                    else:
-                        river_price.index = pd.to_datetime(river_price.index).astype("datetime64[ns]")
+                        eps_daily = eps_daily[~eps_daily.index.duplicated(keep="last")]
 
-                    eps_daily = eps_table[["近四季EPS"]].dropna().copy()
-                    eps_daily.index = pd.to_datetime(
-                        eps_daily.index.tz_convert("Asia/Taipei").tz_localize(None).normalize()
-                    ).astype("datetime64[ns]")
-                    eps_daily = eps_daily[~eps_daily.index.duplicated(keep="last")]
-
-                    river = pd.merge_asof(
-                        river_price.sort_index(),
-                        eps_daily.sort_index(),
-                        left_index=True,
-                        right_index=True,
-                        direction="backward"
-                    )
-                    river["本益比"] = river["Close"] / river["近四季EPS"]
+                        river = pd.merge_asof(
+                            river_price.sort_index(),
+                            eps_daily.sort_index(),
+                            left_index=True,
+                            right_index=True,
+                            direction="backward"
+                        )
+                        river["本益比"] = river["Close"] / river["近四季EPS"]
 
                 
-                    pe_levels = river["本益比"].quantile([0.1, 0.3, 0.5, 0.7, 0.9])
+                        pe_levels = river["本益比"].quantile([0.1, 0.3, 0.5, 0.7, 0.9])
 
-                    river_fig = go.Figure()
-                    band_names = ["很低", "偏低", "中間", "偏高", "很高"]
-                    band_colors = [
-                        "rgba(144, 202, 249, 0.55)",
-                        "rgba(128, 222, 234, 0.50)",
-                        "rgba(255, 245, 157, 0.55)",
-                        "rgba(255, 204, 128, 0.55)",
-                        "rgba(239, 154, 154, 0.55)"
-                    ]
+                        river_fig = go.Figure()
+                        band_names = ["很低", "偏低", "中間", "偏高", "很高"]
+                        band_colors = [
+                            "rgba(144, 202, 249, 0.55)",
+                            "rgba(128, 222, 234, 0.50)",
+                            "rgba(255, 245, 157, 0.55)",
+                            "rgba(255, 204, 128, 0.55)",
+                            "rgba(239, 154, 154, 0.55)"
+                        ]
 
-                    for i, q in enumerate([0.1, 0.3, 0.5, 0.7, 0.9]):
+                        for i, q in enumerate([0.1, 0.3, 0.5, 0.7, 0.9]):
+                            river_fig.add_trace(
+                                go.Scatter(
+                                    x=river.index,
+                                    y=river["近四季EPS"] * pe_levels.loc[q],
+                                    name=f"{band_names[i]} {pe_levels.loc[q]:.1f}倍",
+                                    mode="lines",
+                                    line=dict(width=1),
+                                    fill="tonexty" if i > 0 else None,
+                                    fillcolor=band_colors[i]
+                                )
+                            )
+
                         river_fig.add_trace(
                             go.Scatter(
                                 x=river.index,
-                                y=river["近四季EPS"] * pe_levels.loc[q],
-                                name=f"{band_names[i]} {pe_levels.loc[q]:.1f}倍",
-                                mode="lines",
-                                line=dict(width=1),
-                                fill="tonexty" if i > 0 else None,
-                                fillcolor=band_colors[i]
+                                y=river["Close"],
+                                name="收盤價",
+                                line=dict(color="#d32f2f", width=2)
                             )
                         )
-
-                    river_fig.add_trace(
-                        go.Scatter(
-                            x=river.index,
-                            y=river["Close"],
-                            name="收盤價",
-                            line=dict(color="#d32f2f", width=2)
+                        river_fig.update_layout(
+                            hovermode="x unified"
                         )
-                    )
-                    river_fig.update_layout(
-                        hovermode="x unified"
-                    )
-                    river_fig.update_xaxes(fixedrange=True)
-                    river_fig.update_yaxes(fixedrange=True)
-                    st.plotly_chart(river_fig, width="stretch",
-                                    config={"displayModeBar": False,
-                                            "scrollZoom": False,
-                                            "doubleClick": False})
-                    with st.expander("詳細數據"):
-                        st.write("每季每股盈餘")
-                        st.dataframe(eps_table[["Reported EPS", "近四季EPS"]])
-                        st.write("近5年收盤價，最後5筆")
-                        st.dataframe(river_price[["Close"]].tail(5))
-                        st.write("股價與近四季EPS對齊後，最後5筆")
-                    st.dataframe(river.tail(5))
+                        river_fig.update_xaxes(fixedrange=True)
+                        river_fig.update_yaxes(fixedrange=True)
+                        st.plotly_chart(river_fig, width="stretch",
+                                        config={"displayModeBar": False,
+                                                "scrollZoom": False,
+                                                "doubleClick": False})
+                        with st.expander("詳細數據"):
+                            st.write("每季每股盈餘")
+                            st.dataframe(eps_table[["Reported EPS", "近四季EPS"]])
+                            st.write("近5年收盤價，最後5筆")
+                            st.dataframe(river_price[["Close"]].tail(5))
+                            st.write("股價與近四季EPS對齊後，最後5筆")
+                        st.dataframe(river.tail(5))
 
 if page == "選股器":
     st.header("選股器（上市＋上櫃）")
@@ -2580,48 +2580,48 @@ if page == "技術分析":
         elif h2 < 0 and h2 > h1:
             st.write("綠柱縮短：負向動能減弱")
 
-    st.subheader("費波那契回撤（近120日高低點）")
-    _seg = df.tail(120)
-    _swing_hi = float(_seg["High"].max())
-    _swing_lo = float(_seg["Low"].min())
-    _hi_date = _seg["High"].idxmax()
-    _lo_date = _seg["Low"].idxmin()
-    _fib_rows = []
-    for _r in (0.0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0):
-        _lvl = _swing_hi - (_swing_hi - _swing_lo) * _r
-        _fib_rows.append({"回撤比例": f"{_r:.3f}", "價位": round(_lvl, 2),
-                          "距現價%": round((_lvl / latest_price - 1) * 100, 2)
-                          if latest_price else None})
-    st.dataframe(pd.DataFrame(_fib_rows), hide_index=True, width="stretch")
-    st.caption(
-        f"波段高點 {_swing_hi:,.2f}（{_hi_date:%Y-%m-%d}）、"
-        f"低點 {_swing_lo:,.2f}（{_lo_date:%Y-%m-%d}）。"
-        "回撤價位為常見觀察關卡，僅供參考，不構成投資建議。")
+    with st.expander("費波那契回撤（近120日高低點）（點選展開）", expanded=False):
+        _seg = df.tail(120)
+        _swing_hi = float(_seg["High"].max())
+        _swing_lo = float(_seg["Low"].min())
+        _hi_date = _seg["High"].idxmax()
+        _lo_date = _seg["Low"].idxmin()
+        _fib_rows = []
+        for _r in (0.0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0):
+            _lvl = _swing_hi - (_swing_hi - _swing_lo) * _r
+            _fib_rows.append({"回撤比例": f"{_r:.3f}", "價位": round(_lvl, 2),
+                              "距現價%": round((_lvl / latest_price - 1) * 100, 2)
+                              if latest_price else None})
+        st.dataframe(pd.DataFrame(_fib_rows), hide_index=True, width="stretch")
+        st.caption(
+            f"波段高點 {_swing_hi:,.2f}（{_hi_date:%Y-%m-%d}）、"
+            f"低點 {_swing_lo:,.2f}（{_lo_date:%Y-%m-%d}）。"
+            "回撤價位為常見觀察關卡，僅供參考，不構成投資建議。")
 
-    st.subheader("型態健檢（量價・型態・關卡）")
-    _checks = []
-    _recent_lo = float(df["Low"].tail(20).min())
-    _prior_lo = float(df["Low"].tail(60).head(40).min()) if len(df) >= 60 else _recent_lo
-    _checks.append(("低點墊高（近20日低點高於前40日）", _recent_lo > _prior_lo))
-    _checks.append(("站上月線 MA20",
-                    pd.notna(last["MA20"]) and latest_price > float(last["MA20"])))
-    _checks.append(("站上季線 MA60",
-                    pd.notna(last["MA60"]) and latest_price > float(last["MA60"])))
-    _checks.append(("均線多頭排列（MA5>MA20>MA60）",
-                    pd.notna(last["MA60"]) and float(last["MA5"]) > float(last["MA20"]) > float(last["MA60"])))
-    _vol5 = float(df["Volume"].tail(5).mean())
-    _vol20 = float(df["Volume"].tail(20).mean())
-    _checks.append(("量能放大（5日均量>20日均量）", _vol5 > _vol20))
-    _checks.append(("MACD DIF 在零軸上方", float(last["DIF"]) > 0))
-    _checks.append(("MACD 紅柱（DIF>Signal）", float(last["DIF"]) > float(last["Signal"])))
-    _hi20 = float(df["High"].tail(20).max())
-    _checks.append(("接近20日高點（距高點5%內，留意突破關卡）",
-                    latest_price >= _hi20 * 0.95))
-    for _label, _ok in _checks:
-        st.write(("✅ " if _ok else "⬜ ") + _label)
-    _passed = sum(1 for _, _ok in _checks if _ok)
-    st.caption(f"符合 {_passed}/{len(_checks)} 項。型態判讀為規則整理，"
-               "底部完成與否仍需搭配量價與關卡確認，僅供參考，不構成投資建議。")
+    with st.expander("型態健檢（量價・型態・關卡）（點選展開）", expanded=False):
+        _checks = []
+        _recent_lo = float(df["Low"].tail(20).min())
+        _prior_lo = float(df["Low"].tail(60).head(40).min()) if len(df) >= 60 else _recent_lo
+        _checks.append(("低點墊高（近20日低點高於前40日）", _recent_lo > _prior_lo))
+        _checks.append(("站上月線 MA20",
+                        pd.notna(last["MA20"]) and latest_price > float(last["MA20"])))
+        _checks.append(("站上季線 MA60",
+                        pd.notna(last["MA60"]) and latest_price > float(last["MA60"])))
+        _checks.append(("均線多頭排列（MA5>MA20>MA60）",
+                        pd.notna(last["MA60"]) and float(last["MA5"]) > float(last["MA20"]) > float(last["MA60"])))
+        _vol5 = float(df["Volume"].tail(5).mean())
+        _vol20 = float(df["Volume"].tail(20).mean())
+        _checks.append(("量能放大（5日均量>20日均量）", _vol5 > _vol20))
+        _checks.append(("MACD DIF 在零軸上方", float(last["DIF"]) > 0))
+        _checks.append(("MACD 紅柱（DIF>Signal）", float(last["DIF"]) > float(last["Signal"])))
+        _hi20 = float(df["High"].tail(20).max())
+        _checks.append(("接近20日高點（距高點5%內，留意突破關卡）",
+                        latest_price >= _hi20 * 0.95))
+        for _label, _ok in _checks:
+            st.write(("✅ " if _ok else "⬜ ") + _label)
+        _passed = sum(1 for _, _ok in _checks if _ok)
+        st.caption(f"符合 {_passed}/{len(_checks)} 項。型態判讀為規則整理，"
+                   "底部完成與否仍需搭配量價與關卡確認，僅供參考，不構成投資建議。")
 
     st.subheader("技術分析判讀")
     _k_ser, _d_ser = _kd_series(df)
