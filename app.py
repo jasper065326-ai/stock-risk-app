@@ -760,6 +760,28 @@ def _daily_ranking():
     return pd.DataFrame(_rows)
 
 
+@st.cache_data(ttl=60, show_spinner=False)
+def _five_levels(code, market):
+    """五檔報價（證交所 MIS 公開資料，可能延遲）。回 dict 或 None。"""
+    _prefix = "tse" if market == "TWSE" else "otc"
+    _url = ("https://mis.twse.com.tw/stock/api/getStockInfo.jsp"
+            f"?ex_ch={_prefix}_{code}.tw&json=1&delay=0")
+    _obj = _fetch_json(_url)
+    try:
+        _row = _obj["msgArray"][0]
+    except Exception:
+        return None
+    def _pairs(prices, vols):
+        _ps = [p for p in str(prices or "").split("_") if p not in ("", "-")]
+        _vs = [v for v in str(vols or "").split("_") if v not in ("", "-")]
+        return list(zip(_ps, _vs))
+    _bid = _pairs(_row.get("b"), _row.get("g"))
+    _ask = _pairs(_row.get("a"), _row.get("f"))
+    if not _bid and not _ask:
+        return None
+    return {"bid": _bid, "ask": _ask, "time": _row.get("t", "")}
+
+
 @st.cache_data(ttl=300, show_spinner=False)
 def _intraday(symbol):
     """盤中走勢（Yahoo 1分K，可能延遲）。"""
@@ -1634,6 +1656,23 @@ def _render_insti_summary():
                     f'<div class="val">{_v:,.2f}{_arrow}</div></div>')
         if _ema_cells:
             st.html('<div class="field-grid">' + "".join(_ema_cells) + "</div>")
+
+        if not _is_us:
+            st.subheader("五檔報價")
+            _five = _five_levels(shown_code, _market_code)
+            if not _five:
+                st.info("五檔資料暫時無法取得（非交易時段或官方資料延遲時會如此）。")
+            else:
+                _rows = []
+                for _i in range(5):
+                    _b = _five["bid"][_i] if _i < len(_five["bid"]) else ("—", "—")
+                    _a = _five["ask"][_i] if _i < len(_five["ask"]) else ("—", "—")
+                    _rows.append({"委買量（張）": _b[1], "買價": _b[0],
+                                  "賣價": _a[0], "委賣量（張）": _a[1]})
+                st.dataframe(pd.DataFrame(_rows), hide_index=True,
+                             width="stretch")
+                st.caption(f"來源：證券交易所公開資料，時間 {_five['time']}，"
+                           "可能延遲，僅供參考。")
 
         st.subheader("盤中走勢")
         _intra = _intraday(symbol)
