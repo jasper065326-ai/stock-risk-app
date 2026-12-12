@@ -760,6 +760,27 @@ def _daily_ranking():
     return pd.DataFrame(_rows)
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def _intraday(symbol):
+    """盤中走勢（Yahoo 1分K，可能延遲）。"""
+    try:
+        _df = yf.Ticker(symbol).history(period="1d", interval="1m",
+                                        auto_adjust=False)
+        return _df.dropna(subset=["Close"])
+    except Exception:
+        return pd.DataFrame()
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def _long_history(symbol):
+    try:
+        _df = yf.Ticker(symbol).history(period="5y", interval="1d",
+                                        auto_adjust=False)
+        return _df.dropna(subset=["Close"])
+    except Exception:
+        return pd.DataFrame()
+
+
 @st.cache_data(ttl=3600, show_spinner=False)
 def _market_insti(day_str):
     """三大法人全市場合計（證交所 T86 加總，張）。"""
@@ -1589,6 +1610,83 @@ def _render_insti_summary():
         </div>
         """)
         st.caption("指標依目前選擇的K線週期計算，僅供參考，不構成投資建議。")
+
+        st.subheader("均線數值")
+        _ma_cells = []
+        for _n in (5, 10, 20, 60, 120, 240):
+            _ser = df["Close"].rolling(_n).mean()
+            if len(_ser.dropna()) >= 2:
+                _v, _pv = float(_ser.iloc[-1]), float(_ser.iloc[-2])
+                _arrow = "↑" if _v > _pv else "↓" if _v < _pv else "→"
+                _ma_cells.append(
+                    f'<div><div class="lab">MA{_n}</div>'
+                    f'<div class="val">{_v:,.2f}{_arrow}</div></div>')
+        if _ma_cells:
+            st.html('<div class="field-grid">' + "".join(_ma_cells) + "</div>")
+
+        st.subheader("盤中走勢")
+        _intra = _intraday(symbol)
+        if _intra.empty or len(_intra) < 5:
+            st.info("盤中走勢暫時無法取得（非交易時段或資料延遲時會如此）。")
+        else:
+            _fig_i = make_subplots(rows=2, cols=1, shared_xaxes=True,
+                                   row_heights=[0.72, 0.28],
+                                   vertical_spacing=0.04)
+            _icol = "#d32f2f" if float(_intra["Close"].iloc[-1]) >= prev_price else "#2e7d32"
+            _fig_i.add_trace(go.Scatter(
+                x=_intra.index, y=_intra["Close"], mode="lines",
+                name="價格", line=dict(color=_icol, width=1.6),
+                fill="tozeroy"), row=1, col=1)
+            _fig_i.add_hline(y=prev_price, line_dash="dash",
+                             line_color="#888", row=1, col=1)
+            if "Volume" in _intra.columns:
+                _fig_i.add_trace(go.Bar(
+                    x=_intra.index, y=_intra["Volume"] / 1000,
+                    name="量（張）", marker_color="#f4b400"), row=2, col=1)
+            _fig_i.update_layout(
+                height=380, margin=dict(l=4, r=4, t=10, b=4),
+                xaxis=dict(fixedrange=True), xaxis2=dict(fixedrange=True),
+                yaxis=dict(fixedrange=True, title="價格",
+                           range=[float(_intra["Close"].min()) * 0.998,
+                                  float(_intra["Close"].max()) * 1.002]),
+                yaxis2=dict(fixedrange=True, title="量（張）"),
+                showlegend=False)
+            st.plotly_chart(_fig_i, width="stretch",
+                            config={"displayModeBar": False,
+                                    "scrollZoom": False, "doubleClick": False})
+            st.caption("來源：Yahoo Finance，可能延遲，僅供參考。")
+
+        st.subheader("累計漲跌")
+        _long = _long_history(symbol)
+        if _long.empty:
+            st.info("累計漲跌資料暫時無法取得。")
+        else:
+            _now = float(_long["Close"].iloc[-1])
+            _periods = [("週", 5), ("月", 21), ("季", 63), ("半年", 126),
+                        ("1年", 252), ("3年", 756), ("5年", 1260)]
+            _rows = []
+            for _label, _days in _periods:
+                _seg = _long.tail(_days)
+                if len(_seg) < 2:
+                    continue
+                _base = float(_seg["Close"].iloc[0])
+                _rows.append({
+                    "區間": _label,
+                    "最高價": round(float(_seg["High"].max()), 2),
+                    "最低價": round(float(_seg["Low"].min()), 2),
+                    "漲跌幅%": round((_now / _base - 1) * 100, 2) if _base else None,
+                })
+            _ytd = _long[_long.index.year == _long.index[-1].year]
+            if len(_ytd) >= 2:
+                _base = float(_ytd["Close"].iloc[0])
+                _rows.insert(4, {
+                    "區間": "今年",
+                    "最高價": round(float(_ytd["High"].max()), 2),
+                    "最低價": round(float(_ytd["Low"].min()), 2),
+                    "漲跌幅%": round((_now / _base - 1) * 100, 2) if _base else None,
+                })
+            st.dataframe(pd.DataFrame(_rows), hide_index=True, width="stretch")
+            st.caption("以收盤價計算，來源：Yahoo Finance，僅供參考，不構成投資建議。")
 
         st.subheader("個股新聞")
         with st.spinner("查詢新聞…"):
