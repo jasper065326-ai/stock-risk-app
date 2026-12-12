@@ -1516,7 +1516,7 @@ if page in ["個股概況", "技術分析"]:
         go.Scatter(
             x=chart_data.index,
             y=chart_data["Signal"],
-            name="Signal",
+            name="訊號線",
             line=dict(color="blue")
         ),
         row=_macd_row,
