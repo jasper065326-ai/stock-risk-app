@@ -236,13 +236,13 @@ def _rows_to_history(rows):
     return history
 
 
-@st.cache_data(ttl=900, show_spinner=False)
-def get_daily_history(code, months=18):  # 18個月≈367交易日，足夠MA240+90根K線
+@st.cache_data(ttl=3600, show_spinner=False)
+def get_daily_history(code, months=14):  # 14個月≈285交易日，足夠MA240+顯示60根
     """日K：先平行探測上市/上櫃（最近 2 個月），確定市場後只平行抓該市場。
     舊版上櫃股先白打證交所 24 次，再循序抓櫃買 24 個月（每個月數秒）。"""
     month_list = _month_list(months)
     probe_months = month_list[:2]
-    with ThreadPoolExecutor(max_workers=6) as pool:
+    with ThreadPoolExecutor(max_workers=8) as pool:
         probes = list(pool.map(
             lambda a: _fetch_official_month(a[0], code, a[1], a[2]),
             [(mkt, y, mo) for mkt in ("TWSE", "TPEX") for (y, mo) in probe_months],
@@ -257,7 +257,7 @@ def get_daily_history(code, months=18):  # 18個月≈367交易日，足夠MA240
     rows = [row for _, parsed in seed for row in parsed]
     rest = month_list[2:]
     if rest:
-        with ThreadPoolExecutor(max_workers=6) as pool:
+        with ThreadPoolExecutor(max_workers=8) as pool:
             results = list(pool.map(
                 lambda ym: _fetch_official_month(market, code, ym[0], ym[1]),
                 rest,
@@ -1052,9 +1052,13 @@ if page in ["個股概況", "技術分析"]:
 
         st.subheader("三大法人摘要")
         _market = "TWSE" if str(symbol).endswith(".TW") else "TPEX"
-        _recent = tuple(d.strftime("%Y-%m-%d") for d in df.index[-5:])
+        _insti = pd.DataFrame()
         with st.spinner("查詢法人資料…"):
-            _insti = get_insti_history(_market, shown_code, _recent)
+            for _d in reversed(df.index[-5:]):  # 先查最新一天，沒有才往前找
+                _insti = get_insti_history(
+                    _market, shown_code, (_d.strftime("%Y-%m-%d"),))
+                if not _insti.empty:
+                    break
         if _insti.empty:
             st.info("法人資料暫時無法取得，請稍後再試。")
         else:
