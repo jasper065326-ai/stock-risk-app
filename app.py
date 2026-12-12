@@ -240,6 +240,17 @@ def _rows_to_history(rows):
 def get_daily_history(code, months=14):  # 14個月≈285交易日，足夠MA240+顯示60根
     """日K：先平行探測上市/上櫃（最近 2 個月），確定市場後只平行抓該市場。
     舊版上櫃股先白打證交所 24 次，再循序抓櫃買 24 個月（每個月數秒）。"""
+    # 速度優先：Yahoo 一次請求拿 18 個月日K（官方要逐月抓 14 次且常逾時）；
+    # Yahoo 抓不到才退回證交所/櫃買中心官方逐月資料。法人/資券仍用官方。
+    for _suffix in (".TW", ".TWO"):
+        try:
+            _df = yf.Ticker(code + _suffix).history(
+                period="18mo", interval="1d", auto_adjust=False)
+            _df = _df.dropna(subset=["Close"])
+            if len(_df) >= 60:
+                return code + _suffix, _df
+        except Exception:
+            continue
     month_list = _month_list(months)
     probe_months = month_list[:2]
     with ThreadPoolExecutor(max_workers=8) as pool:
@@ -688,8 +699,7 @@ with st.expander("投資鬧鈴・投資筆記（點開展開）", expanded=False
                  key=f"note_{shown_code}", height=90)
 
 if timeframe == "日K":
-    source = "證交所" if str(symbol).endswith(".TW") else "櫃買中心"
-    with st.expander(f"{source}日成交，最後5筆"):
+    with st.expander("日成交，最後5筆"):
         recent_official = df.tail(5)[["Open", "High", "Low", "Close", "Volume"]].copy()
         recent_official.columns = ["開盤價", "最高價", "最低價", "收盤價", "成交股數"]
         st.dataframe(recent_official)
