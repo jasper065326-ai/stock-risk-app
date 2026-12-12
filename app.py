@@ -1322,8 +1322,8 @@ if page in ["個股概況", "技術分析"]:
         _show_trend = _ov1.toggle("自動趨勢線", value=False)
         _show_neck = _ov2.toggle("頸線（20日高）", value=False)
         _show_fib = _ov3.toggle("費波那契線", value=False)
-        _ma_dots = {"MA5": "🟠", "MA10": "🔵", "MA20": "🟣",
-                    "MA60": "🟢", "MA120": "🔴", "MA240": "🟤"}
+        _ma_dots = {"MA5": "🟠", "MA10": "🔵", "MA20": "🔷",
+                    "MA60": "🟣", "MA120": "🟤", "MA240": "⚪"}
         show_ma = st.pills(
             "顯示均線（顏色對照圖例）",
             list(_ma_dots),
