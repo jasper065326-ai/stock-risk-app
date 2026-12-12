@@ -59,14 +59,27 @@ st.html(
     [data-testid="stHeading"] h2 {{ font-size: 1.55rem; padding: 0.7rem 0 0.35rem; line-height: 1.3; }}
     [data-testid="stHeading"] h3 {{ font-size: 1.25rem; padding: 0.5rem 0 0.3rem; line-height: 1.3; }}
     [data-testid="stButton"] button {{ padding: 0.35rem 0.1rem; font-size: 0.95rem; white-space: nowrap; }}
-    .quote-bar {{ display:grid; grid-template-columns:repeat(4,1fr); gap:0.4rem;
-      border:1px solid rgba(128,128,128,.35); border-radius:0.6rem; padding:0.55rem 0.7rem; }}
-    .quote-bar .lab {{ font-size:0.78rem; opacity:.75; }}
-    .quote-bar .val {{ font-size:1.25rem; font-weight:700; line-height:1.25; }}
-    .quote-bar .sub {{ font-size:0.92rem; }}
+    .quote-head {{ display:flex; align-items:baseline; gap:0.8rem; flex-wrap:wrap;
+      border:1px solid rgba(128,128,128,.35); border-bottom:none;
+      border-radius:0.6rem 0.6rem 0 0; padding:0.6rem 0.8rem 0.2rem; }}
+    .quote-head .stock-name {{ font-size:1.5rem; font-weight:800; }}
+    .quote-head .big-price {{ font-size:2.2rem; font-weight:800; line-height:1.1; }}
+    .quote-head .chg {{ font-size:1.05rem; font-weight:700; }}
+    .field-grid {{ display:grid; grid-template-columns:repeat(4,1fr); gap:0.35rem 0.6rem;
+      border:1px solid rgba(128,128,128,.35); border-radius:0 0 0.6rem 0.6rem;
+      padding:0.45rem 0.8rem 0.6rem; }}
+    .field-grid .lab {{ font-size:0.78rem; opacity:.75; }}
+    .field-grid .val {{ font-size:1rem; font-weight:600; }}
+    .sr-card {{ border:1px solid rgba(128,128,128,.35); border-radius:0.6rem;
+      padding:0.55rem 0.8rem; }}
+    .sr-card .row {{ display:flex; justify-content:space-between; padding:0.18rem 0;
+      border-bottom:1px dashed rgba(128,128,128,.25); }}
+    .sr-card .row:last-child {{ border-bottom:none; }}
+    .sr-card .cur {{ font-weight:800; font-size:1.1rem; }}
     @media (max-width:640px) {{
-      .quote-bar {{ grid-template-columns:1fr 1fr; padding:0.45rem 0.6rem; }}
-      .quote-bar .val {{ font-size:1.1rem; }}
+      .field-grid {{ grid-template-columns:repeat(3,1fr); }}
+      .quote-head .big-price {{ font-size:1.9rem; }}
+      .quote-head .stock-name {{ font-size:1.3rem; }}
       .block-container {{ padding:0.05rem 0.35rem 1.5rem; }}
       [data-testid="stHeading"] h1 {{ font-size: 1.85rem; }}
       [data-testid="stHeading"] h2 {{ font-size: 1.35rem; }}
@@ -75,16 +88,32 @@ st.html(
     """
 )
 st.title("J台股看盤")
-if "page_choice" not in st.session_state:
-    st.session_state["page_choice"] = "走勢圖"
-_nav_cols = st.columns(4)
-for _col, _label in zip(_nav_cols, ["走勢圖", "技術分析", "河流圖", "資金管理"]):
-    if _col.button(
-        _label,
-        width="stretch",
-        type="primary" if st.session_state["page_choice"] == _label else "secondary",
-    ):
-        st.session_state["page_choice"] = _label
+_NAV_PAGES = ["個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "資金管理"]
+_OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報"}
+if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
+    st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
+if st.session_state.get("page_choice") not in _NAV_PAGES:
+    st.session_state["page_choice"] = "個股概況"
+for _row_start in (0, 3):
+    _nav_cols = st.columns(3)
+    for _col, _label in zip(_nav_cols, _NAV_PAGES[_row_start:_row_start + 3]):
+        if _col.button(
+            _label,
+            width="stretch",
+            type="primary" if st.session_state["page_choice"] == _label else "secondary",
+        ):
+            st.session_state["page_choice"] = _label
+            st.rerun()
+
+# Cookie 同意（20 項合規基本要求）：只用維持運作的必要 Cookie，不放追蹤/廣告
+if "cookie_choice" not in st.session_state:
+    st.info("本站只使用維持網站運作的必要 Cookie，不放廣告追蹤。詳見頁尾 Cookie 政策。")
+    _c1, _c2 = st.columns(2)
+    if _c1.button("同意", width="stretch"):
+        st.session_state["cookie_choice"] = "all"
+        st.rerun()
+    if _c2.button("僅必要", width="stretch"):
+        st.session_state["cookie_choice"] = "necessary"
         st.rerun()
 
 # =========================
@@ -234,6 +263,236 @@ def get_daily_history(code, months=18):  # 18個月≈367交易日，足夠MA240
     return code + suffix, _rows_to_history(rows)
 
 
+# =========================
+# 法人 / 資券官方資料（證交所、櫃買中心公開端點，免費）
+# =========================
+
+def _fetch_json(url):
+    for attempt in range(2):
+        try:
+            req = Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urlopen(req, timeout=12) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except Exception:
+            if attempt == 0:
+                time.sleep(0.6)
+    return None
+
+
+def _insti_one_day(market, code, day):
+    """單日三大法人買賣超（張）。查無資料回傳 None，不造假。"""
+    if market == "TWSE":
+        url = ("https://www.twse.com.tw/rwd/zh/fund/T86"
+               f"?date={day:%Y%m%d}&selectType=ALLBUT0999&response=json")
+        obj = _fetch_json(url)
+        if not obj or obj.get("stat") != "OK":
+            return None
+        for item in obj.get("data") or []:
+            if item and str(item[0]).strip() == code:
+                n = [_num(v) / 1000 for v in item[2:19]]  # 股 -> 張
+                return {
+                    "日期": day,
+                    "外資買進": n[0] + n[3], "外資賣出": n[1] + n[4],
+                    "外資買賣超": n[2] + n[5],
+                    "投信買進": n[6], "投信賣出": n[7], "投信買賣超": n[8],
+                    "自營商買進": n[10] + n[13], "自營商賣出": n[11] + n[14],
+                    "自營商買賣超": n[9],
+                    "合計買賣超": n[16],
+                }
+        return None
+    url = ("https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade"
+           f"?date={day:%Y/%m/%d}&type=Daily&sect=AL&response=json")
+    obj = _fetch_json(url)
+    tables = (obj or {}).get("tables") or []
+    if not tables:
+        return None
+    for item in tables[0].get("data") or []:
+        if item and str(item[0]).strip() == code and len(item) >= 24:
+            n = [_num(v) / 1000 for v in item[2:24]]
+            # 欄位分組：外資(不含自營)/外資自營/外資合計/投信/
+            # 自營自行/自營避險/自營合計/三大法人合計
+            return {
+                "日期": day,
+                "外資買進": n[6], "外資賣出": n[7], "外資買賣超": n[8],
+                "投信買進": n[9], "投信賣出": n[10], "投信買賣超": n[11],
+                "自營商買進": n[18], "自營商賣出": n[19],
+                "自營商買賣超": n[20],
+                "合計買賣超": n[21],
+            }
+    return None
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def get_insti_history(market, code, days):
+    """days: tuple of 'YYYY-MM-DD'。回傳 DataFrame（可能為空）。"""
+    parsed = [pd.Timestamp(d) for d in days]
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        rows = list(pool.map(lambda d: _insti_one_day(market, code, d), parsed))
+    rows = [r for r in rows if r]
+    if not rows:
+        return pd.DataFrame()
+    return pd.DataFrame(rows).sort_values("日期").reset_index(drop=True)
+
+
+def _margin_one_day(market, code, day):
+    """單日融資融券（張）。查無資料回傳 None。"""
+    if market == "TWSE":
+        url = ("https://www.twse.com.tw/exchangeReport/MI_MARGN"
+               f"?response=json&date={day:%Y%m%d}&selectType=ALL")
+        obj = _fetch_json(url)
+        tables = (obj or {}).get("tables") or []
+        if len(tables) < 2:
+            return None
+        for item in tables[1].get("data") or []:
+            if item and str(item[0]).strip() == code and len(item) >= 14:
+                n = [_num(v) for v in item[2:14]]
+                return {
+                    "日期": day,
+                    "融資買進": n[0], "融資賣出": n[1], "融資餘額": n[4],
+                    "融資使用率": (n[4] / n[5] * 100) if n[5] else float("nan"),
+                    "融券賣出": n[7], "融券買進": n[6], "融券餘額": n[10],
+                    "融券使用率": (n[10] / n[11] * 100) if n[11] else float("nan"),
+                }
+        return None
+    url = ("https://www.tpex.org.tw/www/zh-tw/margin/balance"
+           f"?date={day:%Y/%m/%d}&response=json")
+    obj = _fetch_json(url)
+    tables = (obj or {}).get("tables") or []
+    if not tables:
+        return None
+    for item in tables[0].get("data") or []:
+        if item and str(item[0]).strip() == code and len(item) >= 18:
+            return {
+                "日期": day,
+                "融資買進": _num(item[3]), "融資賣出": _num(item[4]),
+                "融資餘額": _num(item[6]), "融資使用率": _num(item[8]),
+                "融券賣出": _num(item[11]), "融券買進": _num(item[12]),
+                "融券餘額": _num(item[14]), "融券使用率": _num(item[16]),
+            }
+    return None
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def get_margin_history(market, code, days):
+    parsed = [pd.Timestamp(d) for d in days]
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        rows = list(pool.map(lambda d: _margin_one_day(market, code, d), parsed))
+    rows = [r for r in rows if r]
+    if not rows:
+        return pd.DataFrame()
+    return pd.DataFrame(rows).sort_values("日期").reset_index(drop=True)
+
+
+def _kd_series(df, period=9):
+    """KD：RSV 以 1/3 平滑，K/D 起始值 50；區間為 0 時 RSV=50。"""
+    low_n = df["Low"].rolling(period).min()
+    high_n = df["High"].rolling(period).max()
+    span = high_n - low_n
+    rsv = ((df["Close"] - low_n) / span.replace(0, float("nan")) * 100)
+    rsv = rsv.fillna(50.0)
+    k_vals, d_vals = [], []
+    k = d = 50.0
+    for value in rsv:
+        k = k * 2 / 3 + float(value) / 3
+        d = d * 2 / 3 + k / 3
+        k_vals.append(k)
+        d_vals.append(d)
+    return pd.Series(k_vals, index=df.index), pd.Series(d_vals, index=df.index)
+
+
+def _rsi_series(close, period=14):
+    delta = close.diff()
+    gain = delta.clip(lower=0).ewm(alpha=1 / period, adjust=False).mean()
+    loss = (-delta.clip(upper=0)).ewm(alpha=1 / period, adjust=False).mean()
+    rs = gain / loss.replace(0, float("nan"))
+    return (100 - 100 / (1 + rs)).fillna(50.0)
+
+
+def _support_resistance_levels(df, current, bins=20):
+    """近 60 根以成交量加權的價格區間估支撐/壓力各兩檔（自有算法）。
+    把價格範圍切成 bins 格，依每格成交量排序，現價上方取量大者為壓力、
+    下方為支撐；不足時以近 60 根高低點補齊。"""
+    recent = df.tail(60)
+    lo, hi = float(recent["Low"].min()), float(recent["High"].max())
+    if not (hi > lo > 0):
+        return [], []
+    edges = [lo + (hi - lo) * i / bins for i in range(bins + 1)]
+    volume_by_bin = [0.0] * bins
+    for close, volume in zip(recent["Close"], recent["Volume"]):
+        idx = min(int((float(close) - lo) / (hi - lo) * bins), bins - 1)
+        if idx >= 0 and pd.notna(volume):
+            volume_by_bin[idx] += float(volume)
+    centers = [(edges[i] + edges[i + 1]) / 2 for i in range(bins)]
+    above = sorted(
+        [(volume_by_bin[i], centers[i]) for i in range(bins)
+         if centers[i] > current * 1.005],
+        reverse=True)[:2]
+    below = sorted(
+        [(volume_by_bin[i], centers[i]) for i in range(bins)
+         if centers[i] < current * 0.995],
+        reverse=True)[:2]
+    resistance = sorted([c for _, c in above], reverse=True)
+    support = sorted([c for _, c in below], reverse=True)
+    if len(resistance) < 2 and hi > current:
+        resistance = sorted(set(resistance + [hi]), reverse=True)[:2]
+    if len(support) < 2 and lo < current:
+        support = sorted(set(support + [lo]), reverse=True)[:2]
+    return support, resistance
+
+
+def _highlight_risk(df, current, support_levels, resistance_levels,
+                    insti_net_5d=None):
+    """財報狗式亮點/風險：只用公開資料的規則判讀，附數字，不給買賣建議。"""
+    highlights, risks = [], []
+    last = df.iloc[-1]
+    ma20 = float(df["Close"].rolling(20).mean().iloc[-1])
+    ma60 = float(df["Close"].rolling(60).mean().iloc[-1])
+    if pd.notna(ma20) and pd.notna(ma60):
+        if current > ma20 > ma60:
+            highlights.append(
+                f"股價 {current:,.2f} 在月線 {ma20:,.2f} 與季線 {ma60:,.2f} 之上，"
+                "均線多頭排列")
+        elif current < ma20 < ma60:
+            risks.append(
+                f"股價 {current:,.2f} 在月線 {ma20:,.2f} 與季線 {ma60:,.2f} 之下，"
+                "均線空頭排列")
+    k_series, _ = _kd_series(df)
+    k_now = float(k_series.iloc[-1])
+    if k_now >= 80:
+        risks.append(f"KD 的 K 值 {k_now:.0f}，處於 80 以上高檔區")
+    elif k_now <= 20:
+        highlights.append(f"KD 的 K 值 {k_now:.0f}，處於 20 以下低檔區")
+    rsi_now = float(_rsi_series(df["Close"]).iloc[-1])
+    if rsi_now >= 70:
+        risks.append(f"RSI {rsi_now:.0f}，處於 70 以上過熱區")
+    elif rsi_now <= 30:
+        highlights.append(f"RSI {rsi_now:.0f}，處於 30 以下超賣區")
+    avg_volume = float(df["Volume"].tail(21).iloc[:-1].mean())
+    today_volume = float(last["Volume"])
+    if avg_volume > 0 and today_volume > avg_volume * 1.5:
+        ratio = today_volume / avg_volume
+        if float(last["Close"]) >= float(last["Open"]):
+            highlights.append(f"成交量為近 20 日均量的 {ratio:.1f} 倍且收紅")
+        else:
+            risks.append(f"成交量為近 20 日均量的 {ratio:.1f} 倍且收黑")
+    if resistance_levels:
+        nearest = min(resistance_levels)
+        if current > 0 and (nearest - current) / current <= 0.03:
+            risks.append(f"股價距壓力區 {nearest:,.2f} 僅 "
+                         f"{(nearest - current) / current * 100:.1f}%")
+    if support_levels:
+        nearest = max(support_levels)
+        if current > 0 and (current - nearest) / current <= 0.03:
+            highlights.append(f"股價距支撐區 {nearest:,.2f} 僅 "
+                              f"{(current - nearest) / current * 100:.1f}%")
+    if insti_net_5d is not None and pd.notna(insti_net_5d):
+        if insti_net_5d > 0:
+            highlights.append(f"三大法人近 5 日合計買超 {insti_net_5d:,.0f} 張")
+        elif insti_net_5d < 0:
+            risks.append(f"三大法人近 5 日合計賣超 {abs(insti_net_5d):,.0f} 張")
+    return highlights, risks
+
+
 stock_names = {
     "2330": "台積電",
     "2317": "鴻海",
@@ -270,6 +529,32 @@ if submitted and typed.strip():
     st.rerun()  # 讓搜尋框提示的「目前：代號」跟上剛查的股票
 
 code = st.session_state["stock_code"]
+
+# 自選股（中信亮點式快速切換；只存在本次瀏覽，不登入、不存個資）
+if "watchlist" not in st.session_state:
+    st.session_state["watchlist"] = ["2330", "4174", "6812"]
+_watch = st.session_state["watchlist"]
+if _watch:
+    _chip_cols = st.columns(min(len(_watch) + 1, 6))
+    for _col, _wcode in zip(_chip_cols, _watch[:5]):
+        _wname = stock_names.get(_wcode, _wcode)
+        if _col.button(f"{_wname} {_wcode}", width="stretch",
+                       type="primary" if _wcode == code.split(".")[0] else "secondary"):
+            st.session_state["stock_code"] = _wcode
+            st.rerun()
+    if code.split(".")[0] not in _watch:
+        if _chip_cols[-1].button("＋加入自選", width="stretch"):
+            _watch.append(code.split(".")[0])
+            st.rerun()
+with st.expander("自選股管理（點開展開）", expanded=False):
+    st.caption("自選股只存在本次瀏覽，關閉頁面後重置，不需登入。")
+    _remove = st.multiselect("移除自選股", _watch, default=[])
+    if _remove and st.button("確認移除"):
+        st.session_state["watchlist"] = [c for c in _watch if c not in _remove]
+        st.rerun()
+    if code.split(".")[0] not in _watch and st.button("＋把目前股票加入自選"):
+        _watch.append(code.split(".")[0])
+        st.rerun()
 
 timeframe = st.radio(
     "選擇K線週期",
@@ -321,23 +606,61 @@ high_price = float(df["High"].iloc[-1])
 low_price = float(df["Low"].iloc[-1])
 direction_color = "#d32f2f" if change > 0 else "#2e7d32" if change < 0 else "inherit"
 
-st.subheader(f"{display_name}（{shown_code}）")
+_ma60_now = float(df["Close"].rolling(60).mean().iloc[-1])
+_amplitude = (high_price - low_price) / prev_price * 100 if prev_price else 0.0
+_vs_ma60 = ((latest_price - _ma60_now) / _ma60_now * 100
+            if pd.notna(_ma60_now) and _ma60_now else float("nan"))
+_vs_ma60_text = f"{_vs_ma60:+.2f}%" if pd.notna(_vs_ma60) else "—"
+_market_label = ("上市" if str(symbol).endswith(".TW")
+                 else "上櫃" if str(symbol).endswith(".TWO") else "")
 st.html(
     f"""
-    <div class="quote-bar" aria-label="最新報價">
-      <div><div class="lab">收盤價</div>
-        <div class="val" style="color:{direction_color}">{latest_price:,.2f}</div></div>
-      <div><div class="lab">漲跌／漲跌幅</div>
-        <div class="val" style="color:{direction_color}">{change:+.2f}</div>
-        <div class="sub" style="color:{direction_color}">{change_pct:+.2f}%</div></div>
-      <div><div class="lab">開／高／低</div>
-        <div class="sub">{open_price:,.2f}／{high_price:,.2f}／{low_price:,.2f}</div></div>
-      <div><div class="lab">成交量（股）</div>
-        <div class="sub">{volume:,.0f}</div>
-        <div class="lab">{df.index[-1].strftime('%Y-%m-%d')}</div></div>
+    <div class="quote-head" aria-label="最新報價">
+      <span class="stock-name">{display_name} {shown_code}</span>
+      <span class="big-price" style="color:{direction_color}">{latest_price:,.2f}</span>
+      <span class="chg" style="color:{direction_color}">{change:+.2f}　{change_pct:+.2f}%</span>
+    </div>
+    <div class="field-grid">
+      <div><div class="lab">開盤</div><div class="val">{open_price:,.2f}</div></div>
+      <div><div class="lab">昨收</div><div class="val">{prev_price:,.2f}</div></div>
+      <div><div class="lab">最高</div><div class="val">{high_price:,.2f}</div></div>
+      <div><div class="lab">最低</div><div class="val">{low_price:,.2f}</div></div>
+      <div><div class="lab">成交量（張）</div><div class="val">{volume / 1000:,.0f}</div></div>
+      <div><div class="lab">振幅</div><div class="val">{_amplitude:.2f}%</div></div>
+      <div><div class="lab">離季線</div><div class="val">{_vs_ma60_text}</div></div>
+      <div><div class="lab">{_market_label}・資料日期</div>
+        <div class="val">{df.index[-1].strftime('%Y-%m-%d')}</div></div>
     </div>
     """
 )
+
+# 投資鬧鈴（中信亮點式到價提醒；僅開啟本頁時檢查，不推播）
+_alarms = st.session_state.setdefault("price_alarms", {})
+_alarm = _alarms.get(shown_code)
+if _alarm:
+    _hit = ((latest_price >= _alarm["price"]) if _alarm["direction"] == "漲到"
+            else (latest_price <= _alarm["price"]))
+    if _hit:
+        st.warning(
+            f"🔔 投資鬧鈴：{display_name}（{shown_code}）現價 {latest_price:,.2f}，"
+            f"已{_alarm['direction']}你設定的 {_alarm['price']:,.2f}")
+with st.expander("投資鬧鈴・投資筆記（點開展開）", expanded=False):
+    st.caption("鬧鈴僅在開啟本頁時檢查，不會主動推播；筆記只存在本次瀏覽。")
+    _alarm_cols = st.columns([1, 2, 1])
+    _alarm_dir = _alarm_cols[0].selectbox(
+        "條件", ["漲到", "跌到"],
+        index=0 if not _alarm or _alarm["direction"] == "漲到" else 1)
+    _alarm_price = _alarm_cols[1].number_input(
+        "提醒價格", min_value=0.0,
+        value=float(_alarm["price"]) if _alarm else latest_price, step=0.5)
+    if _alarm_cols[2].button("設定鬧鈴"):
+        _alarms[shown_code] = {"direction": _alarm_dir, "price": _alarm_price}
+        st.rerun()
+    if _alarm and st.button("取消鬧鈴"):
+        _alarms.pop(shown_code, None)
+        st.rerun()
+    st.text_area(f"{display_name}（{shown_code}）投資筆記",
+                 key=f"note_{shown_code}", height=90)
 
 if timeframe == "日K":
     source = "證交所" if str(symbol).endswith(".TW") else "櫃買中心"
@@ -374,6 +697,8 @@ df["Signal"] = df["DIF"].ewm(
 ).mean()
 
 df["Histogram"] = df["DIF"] - df["Signal"]
+df["K"], df["D"] = _kd_series(df)
+df["RSI"] = _rsi_series(df["Close"])
 # 支撐與壓力：最近 20 根 K 線的最低點與最高點
 recent = df.tail(20)
 support = recent["Low"].min()
@@ -394,8 +719,9 @@ death_cross = (
 # =========================
 # 3. K線與MACD圖表
 # =========================
-if page in ["走勢圖", "技術分析"]:
-    st.header("二、股票技術分析")
+_is_tech = page == "技術分析"
+if page in ["個股概況", "技術分析"]:
+    st.header("個股概況" if page == "個股概況" else "技術分析")
 
     with st.expander("均線設定（點開展開）", expanded=False):
         show_ma = st.multiselect(
@@ -409,12 +735,14 @@ if page in ["走勢圖", "技術分析"]:
         chart_data[["Open", "High", "Low", "Close"]].notna().all(axis=1)
     ]
 
+    _macd_row = 4 if _is_tech else 3
     fig = make_subplots(
-        rows=3,
+        rows=_macd_row,
         cols=1,
         shared_xaxes=True,
         vertical_spacing=0.03,
-        row_heights=[0.58, 0.16, 0.26]
+        row_heights=([0.50, 0.14, 0.16, 0.20] if _is_tech
+                     else [0.58, 0.16, 0.26])
     )
 
     fig.add_trace(
@@ -488,7 +816,7 @@ if page in ["走勢圖", "技術分析"]:
             name="MACD柱狀圖",
             showlegend=False
         ),
-        row=3,
+        row=_macd_row,
         col=1
     )
 
@@ -499,7 +827,7 @@ if page in ["走勢圖", "技術分析"]:
             name="DIF",
             line=dict(color="orange")
         ),
-        row=3,
+        row=_macd_row,
         col=1
     )
 
@@ -510,7 +838,7 @@ if page in ["走勢圖", "技術分析"]:
             name="Signal",
             line=dict(color="blue")
         ),
-        row=3,
+        row=_macd_row,
         col=1
     )
 
@@ -531,7 +859,7 @@ if page in ["走勢圖", "技術分析"]:
             name="黃金交叉",
             showlegend=False
         ),
-        row=3,
+        row=_macd_row,
         col=1
     )
     death_data = chart_data[
@@ -551,12 +879,25 @@ if page in ["走勢圖", "技術分析"]:
             name="死亡交叉",
             showlegend=False
         ),
-        row=3,
+        row=_macd_row,
         col=1
     )
 
+    if _is_tech:
+        for _kd_col, _kd_name, _kd_color in (
+                ("K", "K", "orange"), ("D", "D", "deepskyblue")):
+            fig.add_trace(
+                go.Scatter(x=chart_data.index, y=chart_data[_kd_col],
+                           name=_kd_name, showlegend=False,
+                           line=dict(color=_kd_color, width=1.4)),
+                row=3, col=1)
+        for _level in (20, 80):
+            fig.add_hline(y=_level, line_dash="dot", line_color="gray",
+                          row=3, col=1)
+        fig.update_yaxes(range=[0, 100], nticks=3, row=3, col=1)
+
     fig.update_layout(
-        height=920,
+        height=980 if _is_tech else 920,
         autosize=True,
         xaxis_rangeslider_visible=False,
         dragmode=False,
@@ -580,9 +921,11 @@ if page in ["走勢圖", "技術分析"]:
     fig.update_yaxes(range=[0, volume_max * 1.08 if volume_max else 1],
                      rangemode="nonnegative", nticks=4,
                      tickformat=".2s", row=2, col=1)
-    fig.update_yaxes(nticks=5, row=3, col=1)
+    fig.update_yaxes(nticks=5, row=_macd_row, col=1)
     # Panel labels inside the plot instead of subplot titles.
-    for row, label in ((2, "成交量"), (3, "MACD")):
+    _panel_labels = [(2, "成交量")] + ([(3, "KD")] if _is_tech else []) + \
+        [(_macd_row, "MACD")]
+    for row, label in _panel_labels:
         axis = "y" if row == 1 else f"y{row}"
         fig.add_annotation(text=label, xref="x domain", yref=f"{axis} domain",
                            x=0.005, y=0.97, showarrow=False,
@@ -664,11 +1007,173 @@ if page in ["走勢圖", "技術分析"]:
             "均線依選擇週期計算：日K為日均線、週K為週均線、月K為月均線。"
             "支撐為最近 20 根 K 線最低點，壓力為最高點。"
         )
-if page == "河流圖":
-                st.header("五、本益比河流圖")
 
-                eps_table = yf.Ticker(symbol).earnings_dates
-                eps_table = eps_table.dropna(subset=["Reported EPS"])
+    if page == "個股概況":
+        _support_levels, _resistance_levels = _support_resistance_levels(
+            df, latest_price)
+        st.subheader("支撐壓力")
+        _sr_rows = ""
+        for _level in _resistance_levels:
+            _sr_rows += (f'<div class="row"><span>壓力</span>'
+                         f'<span style="color:#d32f2f">{_level:,.2f}</span></div>')
+        _sr_rows += (f'<div class="row cur"><span>現價</span>'
+                     f'<span style="color:{direction_color}">'
+                     f'{latest_price:,.2f}</span></div>')
+        for _level in _support_levels:
+            _sr_rows += (f'<div class="row"><span>支撐</span>'
+                         f'<span style="color:#2e7d32">{_level:,.2f}</span></div>')
+        st.html(f'<div class="sr-card">{_sr_rows}</div>')
+        st.caption("以近 60 根 K 線成交量集中的價格區間估算，僅供參考。")
+
+        st.subheader("三大法人摘要")
+        _market = "TWSE" if str(symbol).endswith(".TW") else "TPEX"
+        _last_day = df.index[-1].strftime("%Y-%m-%d")
+        with st.spinner("查詢法人資料…"):
+            _insti = get_insti_history(_market, shown_code, (_last_day,))
+        if _insti.empty:
+            st.info("法人資料暫時無法取得，請稍後再試。")
+        else:
+            _row = _insti.iloc[-1]
+            _src = "證交所" if _market == "TWSE" else "櫃買中心"
+            st.dataframe(pd.DataFrame({
+                "法人": ["外資", "投信", "自營商", "合計"],
+                "買進（張）": [_row["外資買進"], _row["投信買進"],
+                              _row["自營商買進"], float("nan")],
+                "賣出（張）": [_row["外資賣出"], _row["投信賣出"],
+                              _row["自營商賣出"], float("nan")],
+                "買賣超（張）": [_row["外資買賣超"], _row["投信買賣超"],
+                                _row["自營商買賣超"], _row["合計買賣超"]],
+            }), hide_index=True, width="stretch")
+            st.caption(f"資料日期 {_last_day}，來源：{_src}。")
+def _recent_days(count=10):
+    _days = pd.DatetimeIndex(df.index).normalize().unique().sort_values()
+    return tuple(d.strftime("%Y-%m-%d") for d in _days[-count:])
+
+
+_market_code = "TWSE" if str(symbol).endswith(".TW") else "TPEX"
+_source_name = "證交所" if _market_code == "TWSE" else "櫃買中心"
+
+if page == "法人動態":
+    st.header("法人動態（三大法人買賣超）")
+    with st.spinner("查詢法人資料…"):
+        _insti = get_insti_history(_market_code, shown_code, _recent_days(10))
+    if _insti.empty:
+        st.info("法人資料暫時無法取得（興櫃股或官方資料尚未更新時會如此），"
+                "請稍後再試。")
+    else:
+        _row = _insti.iloc[-1]
+        st.subheader(f"最新一日：{_row['日期']:%Y-%m-%d}")
+        st.dataframe(pd.DataFrame({
+            "法人": ["外資", "投信", "自營商", "合計"],
+            "買進（張）": [_row["外資買進"], _row["投信買進"],
+                          _row["自營商買進"], float("nan")],
+            "賣出（張）": [_row["外資賣出"], _row["投信賣出"],
+                          _row["自營商賣出"], float("nan")],
+            "買賣超（張）": [_row["外資買賣超"], _row["投信買賣超"],
+                            _row["自營商買賣超"], _row["合計買賣超"]],
+        }), hide_index=True, width="stretch")
+        if len(_insti) >= 2:
+            _fig = go.Figure()
+            for _col, _color in (("外資買賣超", "#d32f2f"),
+                                 ("投信買賣超", "orange"),
+                                 ("自營商買賣超", "deepskyblue")):
+                _fig.add_trace(go.Bar(x=_insti["日期"], y=_insti[_col],
+                                      name=_col.replace("買賣超", ""),
+                                      marker_color=_color))
+            _fig.update_layout(barmode="group", height=380,
+                               legend=dict(orientation="h", y=1.08),
+                               margin=dict(l=4, r=4, t=40, b=4),
+                               yaxis_title="買賣超（張）")
+            st.plotly_chart(_fig, width="stretch",
+                            config={"displayModeBar": False})
+        _net5 = float(_insti["合計買賣超"].tail(5).sum())
+        _direction = "買超" if _net5 > 0 else "賣超" if _net5 < 0 else "持平"
+        st.subheader("籌碼健檢")
+        st.write(f"三大法人近 {min(5, len(_insti))} 日合計{_direction} "
+                 f"{abs(_net5):,.0f} 張；最新一日外資買賣超 "
+                 f"{_row['外資買賣超']:+,.0f} 張、投信 "
+                 f"{_row['投信買賣超']:+,.0f} 張、自營商 "
+                 f"{_row['自營商買賣超']:+,.0f} 張。")
+        st.caption(f"來源：{_source_name}公開資料，僅供參考，不構成投資建議。")
+
+if page == "資券變化":
+    st.header("資券變化（融資融券）")
+    with st.spinner("查詢資券資料…"):
+        _margin = get_margin_history(_market_code, shown_code, _recent_days(10))
+    if _margin.empty:
+        st.info("資券資料暫時無法取得（興櫃股或官方資料尚未更新時會如此），"
+                "請稍後再試。")
+    else:
+        _row = _margin.iloc[-1]
+        st.subheader(f"最新一日：{_row['日期']:%Y-%m-%d}")
+        st.dataframe(pd.DataFrame({
+            "項目": ["融資", "融券"],
+            "買進（張）": [_row["融資買進"], _row["融券買進"]],
+            "賣出（張）": [_row["融資賣出"], _row["融券賣出"]],
+            "餘額（張）": [_row["融資餘額"], _row["融券餘額"]],
+            "使用率（%）": [_row["融資使用率"], _row["融券使用率"]],
+        }), hide_index=True, width="stretch")
+        if len(_margin) >= 2:
+            _fig = go.Figure()
+            _fig.add_trace(go.Scatter(x=_margin["日期"], y=_margin["融資餘額"],
+                                      name="融資餘額", line=dict(color="#d32f2f")))
+            _fig.add_trace(go.Scatter(x=_margin["日期"], y=_margin["融券餘額"],
+                                      name="融券餘額",
+                                      line=dict(color="#2e7d32"), yaxis="y2"))
+            _fig.update_layout(
+                height=380, legend=dict(orientation="h", y=1.08),
+                margin=dict(l=4, r=4, t=40, b=4),
+                yaxis=dict(title="融資餘額（張）"),
+                yaxis2=dict(title="融券餘額（張）", overlaying="y", side="right"))
+            st.plotly_chart(_fig, width="stretch",
+                            config={"displayModeBar": False})
+            _fin_change = float(_margin["融資餘額"].iloc[-1]
+                                - _margin["融資餘額"].iloc[0])
+            st.write(f"近 {len(_margin)} 日融資餘額"
+                     f"{'增加' if _fin_change > 0 else '減少' if _fin_change < 0 else '持平'} "
+                     f"{abs(_fin_change):,.0f} 張。")
+        st.caption(f"來源：{_source_name}公開資料，僅供參考，不構成投資建議。")
+
+if page == "基本財報":
+                st.header("基本財報")
+                _sup_lv, _res_lv = _support_resistance_levels(df, latest_price)
+                _insti_net5 = None
+                try:
+                    _insti_h = get_insti_history(
+                        _market_code, shown_code, _recent_days(5))
+                    if not _insti_h.empty:
+                        _insti_net5 = float(_insti_h["合計買賣超"].sum())
+                except Exception:
+                    _insti_net5 = None
+                _highlights, _risks = _highlight_risk(
+                    df, latest_price, _sup_lv, _res_lv, _insti_net5)
+                st.subheader("投資亮點／風險")
+                st.caption("系統依公開資料自動整理，僅供參考，不構成投資建議。")
+                _hl_col, _risk_col = st.columns(2)
+                with _hl_col:
+                    st.markdown("**🔴 亮點**")
+                    if _highlights:
+                        for _item in _highlights:
+                            st.write(f"・{_item}")
+                    else:
+                        st.write("・目前無明顯亮點訊號")
+                with _risk_col:
+                    st.markdown("**🟢 風險**")
+                    if _risks:
+                        for _item in _risks:
+                            st.write(f"・{_item}")
+                    else:
+                        st.write("・目前無明顯風險訊號")
+                st.subheader("本益比河流圖")
+
+                try:
+                    eps_table = yf.Ticker(symbol).earnings_dates
+                    eps_table = eps_table.dropna(subset=["Reported EPS"])
+                except Exception:
+                    eps_table = pd.DataFrame()
+                if eps_table.empty:
+                    st.info("EPS 資料暫時無法取得，河流圖無法繪製。")
+                    st.stop()
                 eps_table = eps_table.sort_index()
 
                 
@@ -1167,7 +1672,39 @@ st.caption(
     "成交結果可能與試算不同。"
 )
 st.caption(
-    "資料來源：日K上市股票為臺灣證券交易所，"
-    "日K上櫃股票為證券櫃檯買賣中心。"
+    "資料來源：日K、三大法人與融資融券為臺灣證券交易所／"
+    "證券櫃檯買賣中心公開資料。"
     "週K、月K與分K仍為 Yahoo Finance。"
 )
+
+# =========================
+# 合規頁尾（20 項基本要求）
+# =========================
+with st.expander("隱私權政策", expanded=False):
+    st.write(
+        "本站目前不需註冊、不收集姓名、電話、Email 等個人資料。"
+        "自選股、投資鬧鈴與投資筆記只存在你本次瀏覽的暫存中，"
+        "關閉頁面即清除，不會上傳保存。行情資料來自臺灣證券交易所、"
+        "證券櫃檯買賣中心公開資料與 Yahoo Finance。"
+        "未滿 18 歲使用者請在家長或監護人同意下使用。"
+        "如需申請刪除資料，因本站未保存個人資料，關閉頁面即完成清除；"
+        "其他疑問請透過網站公告的聯絡方式提出（聯絡方式待填寫）。"
+    )
+with st.expander("服務條款與退款政策", expanded=False):
+    st.write(
+        "本站為免費資訊工具，所有行情與分析僅供參考，不構成投資建議，"
+        "不保證獲利，投資決策與損益由使用者自行承擔。"
+        "資料可能延遲或有誤，請以證交所／櫃買中心公告為準。"
+        "本站目前完全免費、無付費方案、無隱藏費用，因此無退款事項；"
+        "未來若推出付費功能，將事先公告價格與退款方式，經你同意才收費。"
+        "本站沒有電子報或訂閱推播，因此無取消訂閱事項。"
+    )
+with st.expander("Cookie 政策", expanded=False):
+    st.write(
+        "本站只使用維持網站運作的必要 Cookie（例如記住本次瀏覽狀態），"
+        "不使用廣告追蹤 Cookie。第三方服務僅有網站託管（Streamlit）"
+        "與行情資料來源（證交所、櫃買中心、Yahoo Finance），"
+        "已檢查其用途與本站功能直接相關。你可在瀏覽器設定中封鎖 Cookie，"
+        "但部分功能可能無法正常運作。"
+    )
+st.caption("營運者資訊：待填寫（正式營運前補上名稱與聯絡方式）｜字型使用系統字型，標誌為本站自有圖檔")
