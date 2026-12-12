@@ -116,7 +116,7 @@ _tc.title("J台股看盤")
 if _rc.button("🔄 重新整理"):
     st.cache_data.clear()
     st.rerun()
-_NAV_PAGES = ["大盤總覽", "個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "選股器", "資金管理"]
+_NAV_PAGES = ["大盤總覽", "個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "選股器", "資金管理", "模擬交易"]
 _OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報"}
 if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
     st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
@@ -3097,7 +3097,7 @@ if page == "資金管理":
                     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
-if page == "資金管理":
+if page == "模擬交易":
     st.header("模擬交易")
     st.caption("虛擬資金練習，不真下單；台股／美股／加密貨幣皆可，搜尋代號切換。")
     if "paper_cash" not in st.session_state:
