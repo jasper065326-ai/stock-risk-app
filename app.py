@@ -3,6 +3,7 @@ import yfinance as yf
 import pandas as pd
 import plotly.graph_objects as go
 import math
+import time
 from plotly.subplots import make_subplots
 import json
 from urllib.request import Request, urlopen
@@ -30,7 +31,7 @@ def _brand_logo_url() -> str:
 st.set_page_config(
     page_title="J台股看盤",
     page_icon="📈",
-    layout="centered"
+    layout="wide"
 )
 
 # Style-only HTML is not laid out, so the title spacing stays the same.
@@ -49,6 +50,24 @@ st.html(
       background-repeat: no-repeat;
       background-position: center;
       background-size: contain;
+    }}
+    .block-container {{ padding: 0.25rem 0.6rem 2rem; max-width: 1100px; }}
+    header[data-testid="stHeader"] {{ height: 2.2rem; background: transparent; }}
+    [data-testid="stVerticalBlock"] {{ gap: 0.55rem; }}
+    [data-testid="stHeading"] h1 {{ font-size: 2.1rem; padding: 0.1rem 0; }}
+    [data-testid="stHeading"] h2 {{ font-size: 1.55rem; padding: 0.6rem 0 0.1rem; }}
+    [data-testid="stHeading"] h3 {{ font-size: 1.25rem; padding: 0.4rem 0 0.1rem; }}
+    .quote-bar {{ display:grid; grid-template-columns:repeat(4,1fr); gap:0.4rem;
+      border:1px solid rgba(128,128,128,.35); border-radius:0.6rem; padding:0.55rem 0.7rem; }}
+    .quote-bar .lab {{ font-size:0.78rem; opacity:.75; }}
+    .quote-bar .val {{ font-size:1.25rem; font-weight:700; line-height:1.25; }}
+    .quote-bar .sub {{ font-size:0.92rem; }}
+    @media (max-width:640px) {{
+      .quote-bar {{ grid-template-columns:1fr 1fr; padding:0.45rem 0.6rem; }}
+      .quote-bar .val {{ font-size:1.1rem; }}
+      .block-container {{ padding:0.15rem 0.35rem 1.5rem; }}
+      [data-testid="stHeading"] h1 {{ font-size: 1.85rem; }}
+      [data-testid="stHeading"] h2 {{ font-size: 1.35rem; }}
     }}
     </style>
     """
@@ -80,145 +99,129 @@ def get_stock(code, period, interval):
             )
 
             if not df.empty:
-                name = symbol
-
-                try:
-                    info = stock.info
-                    name = info.get("longName") or symbol
-                except Exception:
-                    pass
-
-                return symbol, name, df
+                # stock.info 是額外一次慢請求，且畫面顯示名稱不使用它，直接略過
+                return symbol, symbol, df
 
         except Exception:
             continue
 
     return None, None, pd.DataFrame()
-@st.cache_data(ttl=300)
-def get_twse_month(code):
-    today = pd.Timestamp.today()
-    date = f"{today.year}{today.month:02d}01"
-    url = (
-        "https://www.twse.com.tw/exchangeReport/STOCK_DAY"
-        f"?response=json&date={date}&stockNo={code}"
-    )
-    req = Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urlopen(req, timeout=20) as r:
-        obj = json.loads(r.read().decode("utf-8"))
+def _num(value):
+    """櫃買/證交所無成交日價格為 '--'，另有 ''、'-'、千分位逗號；一律轉 NaN 不崩潰。"""
+    if value is None:
+        return float("nan")
+    text = str(value).strip().replace(",", "")
+    if text in ("", "-", "--", "---"):
+        return float("nan")
+    try:
+        return float(text)
+    except ValueError:
+        return float("nan")
 
-    if obj.get("stat") != "OK":
-        return pd.DataFrame()
 
+def _parse_official_rows(data, volume_scale=1):
+    """把證交所/櫃買中心月資料轉成 OHLCV 列；無成交（價格為 --）整列略過。"""
     rows = []
-    for item in obj.get("data") or []:
-        y, m, d = item[0].split("/")
+    for item in data or []:
+        if not item or len(item) < 7:
+            continue
+        try:
+            y, m, d = str(item[0]).split("/")
+            date = pd.Timestamp(int(y) + 1911, int(m), int(d))
+        except (ValueError, TypeError):
+            continue
+        open_, high, low, close = (_num(item[i]) for i in (3, 4, 5, 6))
+        if any(math.isnan(v) for v in (open_, high, low, close)):
+            continue  # 無成交日，不畫假 K 棒
+        volume = _num(item[1])
         rows.append({
-            "日期": pd.Timestamp(int(y) + 1911, int(m), int(d)),
-            "開盤價": float(item[3].replace(",", "")),
-            "最高價": float(item[4].replace(",", "")),
-            "最低價": float(item[5].replace(",", "")),
-            "收盤價": float(item[6].replace(",", "")),
-            "成交股數": float(item[1].replace(",", "")),
+            "日期": date, "Open": open_, "High": high, "Low": low,
+            "Close": close,
+            "Volume": 0.0 if math.isnan(volume) else volume * volume_scale,
         })
-    return pd.DataFrame(rows)
-@st.cache_data(ttl=300)
-def get_twse_history(code, months=24):
+    return rows
+
+
+def _month_list(months):
     today = pd.Timestamp.today().normalize()
-    year, month = today.year, today.month
-    month_list = []
+    year, month, out = today.year, today.month, []
     for _ in range(months):
-        month_list.append((year, month))
+        out.append((year, month))
         month -= 1
         if month == 0:
-            month = 12
-            year -= 1
+            month, year = 12, year - 1
+    return out
 
-    def fetch_month(item):
-        year, month = item
-        date = f"{year}{month:02d}01"
-        url = (
-            "https://www.twse.com.tw/exchangeReport/STOCK_DAY"
-            f"?response=json&date={date}&stockNo={code}"
-        )
+
+def _fetch_official_month(market, code, year, month):
+    """回傳 (原始列數, 解析後列)。原始列數用來判斷股票屬於哪個市場，
+    即使整月都無成交（價格 --）也算該市場有這檔股票。"""
+    if market == "TWSE":
+        url = ("https://www.twse.com.tw/exchangeReport/STOCK_DAY"
+               f"?response=json&date={year}{month:02d}01&stockNo={code}")
+    else:
+        url = ("https://www.tpex.org.tw/www/zh-tw/afterTrading/tradingStock"
+               f"?code={code}&date={year}/{month:02d}/01&response=json")
+    obj = None
+    for attempt in range(2):  # 櫃買中心偶爾斷線，重試一次
         try:
             req = Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            with urlopen(req, timeout=20) as r:
-                return json.loads(r.read().decode("utf-8"))
-        except Exception:
-            return {}
-
-    rows = []
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        results = list(pool.map(fetch_month, month_list))
-
-    for obj in results:
-        if obj.get("stat") == "OK":
-            for item in obj.get("data") or []:
-                y, m, d = item[0].split("/")
-                rows.append({
-                    "日期": pd.Timestamp(int(y) + 1911, int(m), int(d)),
-                    "Open": float(str(item[3]).replace(",", "")),
-                    "High": float(str(item[4]).replace(",", "")),
-                    "Low": float(str(item[5]).replace(",", "")),
-                    "Close": float(str(item[6]).replace(",", "")),
-                    "Volume": float(str(item[1]).replace(",", "")),
-                })
-
-    if not rows:
-        return pd.DataFrame()
-
-    history = pd.DataFrame(rows).drop_duplicates("日期").sort_values("日期")
-    history = history.set_index("日期")
-    history.index = history.index.tz_localize("Asia/Taipei")
-    return history
-
-@st.cache_data(ttl=300)
-def get_tpex_history(code, months=24):
-    today = pd.Timestamp.today().normalize()
-    year, month = today.year, today.month
-    rows = []
-
-    for _ in range(months):
-        date = f"{year}/{month:02d}/01"
-        url = (
-            "https://www.tpex.org.tw/www/zh-tw/afterTrading/tradingStock"
-            f"?code={code}&date={date}&response=json"
-        )
-        try:
-            req = Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            with urlopen(req, timeout=20) as r:
+            with urlopen(req, timeout=10) as r:
                 obj = json.loads(r.read().decode("utf-8"))
+            break
         except Exception:
-            obj = {}
+            if attempt == 0:
+                time.sleep(0.6)
+    if obj is None:
+        return 0, []
+    if market == "TWSE":
+        data = obj.get("data") or [] if obj.get("stat") == "OK" else []
+        return len(data), _parse_official_rows(data)
+    tables = obj.get("tables") or []
+    data = (tables[0].get("data") or []) if tables else []
+    return len(data), _parse_official_rows(data, volume_scale=1000)
 
-        tables = obj.get("tables") or []
-        data = []
-        if tables:
-            data = tables[0].get("data") or []
 
-        for item in data:
-            y, m, d = item[0].split("/")
-            rows.append({
-                "日期": pd.Timestamp(int(y) + 1911, int(m), int(d)),
-                "Open": float(str(item[3]).replace(",", "")),
-                "High": float(str(item[4]).replace(",", "")),
-                "Low": float(str(item[5]).replace(",", "")),
-                "Close": float(str(item[6]).replace(",", "")),
-                "Volume": float(str(item[1]).replace(",", "")) * 1000,
-            })
-
-        month -= 1
-        if month == 0:
-            month = 12
-            year -= 1
-
+def _rows_to_history(rows):
     if not rows:
         return pd.DataFrame()
-
     history = pd.DataFrame(rows).drop_duplicates("日期").sort_values("日期")
     history = history.set_index("日期")
     history.index = history.index.tz_localize("Asia/Taipei")
     return history
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def get_daily_history(code, months=18):  # 18個月≈367交易日，足夠MA240+90根K線
+    """日K：先平行探測上市/上櫃（最近 2 個月），確定市場後只平行抓該市場。
+    舊版上櫃股先白打證交所 24 次，再循序抓櫃買 24 個月（每個月數秒）。"""
+    month_list = _month_list(months)
+    probe_months = month_list[:2]
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        probes = list(pool.map(
+            lambda a: _fetch_official_month(a[0], code, a[1], a[2]),
+            [(mkt, y, mo) for mkt in ("TWSE", "TPEX") for (y, mo) in probe_months],
+        ))
+    twse_probe, tpex_probe = probes[:2], probes[2:]
+    if any(n for n, _ in twse_probe):
+        market, seed = "TWSE", twse_probe
+    elif any(n for n, _ in tpex_probe):
+        market, seed = "TPEX", tpex_probe
+    else:
+        return None, pd.DataFrame()
+    rows = [row for _, parsed in seed for row in parsed]
+    rest = month_list[2:]
+    if rest:
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            results = list(pool.map(
+                lambda ym: _fetch_official_month(market, code, ym[0], ym[1]),
+                rest,
+            ))
+        rows += [row for _, parsed in results for row in parsed]
+    suffix = ".TW" if market == "TWSE" else ".TWO"
+    return code + suffix, _rows_to_history(rows)
+
+
 stock_names = {
     "2330": "台積電",
     "2317": "鴻海",
@@ -234,13 +237,24 @@ stock_names = {
 
 st.header("一、股票行情查詢")
 
-code = st.text_input(
-    "輸入股票代號",
-    value="2330",
-    placeholder="搜尋個股或題材",
-    label_visibility="collapsed",
-    icon=":material/search:"
-)
+if "stock_code" not in st.session_state:
+    st.session_state["stock_code"] = "2330"
+
+with st.form("stock_search", clear_on_submit=True, border=False):
+    search_col, button_col = st.columns([4, 1])
+    typed = search_col.text_input(
+        "輸入股票代號",
+        value="",
+        placeholder=f"輸入代號查詢（目前：{st.session_state['stock_code']}）",
+        label_visibility="collapsed",
+        icon=":material/search:",
+    )
+    submitted = button_col.form_submit_button("查詢", width="stretch")
+
+if submitted and typed.strip():
+    st.session_state["stock_code"] = typed.strip().upper()
+
+code = st.session_state["stock_code"]
 
 timeframe = st.radio(
     "選擇K線週期",
@@ -264,17 +278,10 @@ period, interval = settings[timeframe]
 if timeframe == "日K":
     stock_code = code.split(".")[0]
     name = stock_code
-    df = get_twse_history(stock_code)
-    if not df.empty:
-        symbol = stock_code + ".TW"
-    else:
-        df = get_tpex_history(stock_code)
-        if not df.empty:
-            symbol = stock_code + ".TWO"
-        else:
-            symbol, name, df = get_stock(
-                code, period, interval
-            )
+    with st.spinner("查詢中…"):
+        symbol, df = get_daily_history(stock_code)
+    if df.empty:
+        symbol, name, df = get_stock(code, period, interval)
 else:
     symbol, name, df = get_stock(
         code, period, interval
@@ -290,40 +297,40 @@ display_name = stock_names.get(
 )
 
 latest_price = float(df["Close"].iloc[-1])
-
-st.subheader(f"{display_name}（{shown_code}）")
-prev_price = float(df["Close"].iloc[-2])
+prev_price = float(df["Close"].iloc[-2]) if len(df) >= 2 else latest_price
 change = latest_price - prev_price
-change_pct = change / prev_price * 100
+change_pct = change / prev_price * 100 if prev_price else 0.0
 volume = float(df["Volume"].iloc[-1])
-
-q1, q2, q3, q4 = st.columns(4)
-q1.metric("收盤價", f"{latest_price:,.2f}")
-q2.metric("漲跌", f"{change:+.2f}", f"{change_pct:+.2f}%")
-q3.metric("漲跌幅", f"{change_pct:+.2f}%")
-q4.metric("成交量", f"{volume:,.0f}")
 open_price = float(df["Open"].iloc[-1])
 high_price = float(df["High"].iloc[-1])
 low_price = float(df["Low"].iloc[-1])
+direction_color = "#d32f2f" if change > 0 else "#2e7d32" if change < 0 else "inherit"
 
-st.write(
-    f"開 {open_price:.2f}　"
-    f"高 {high_price:.2f}　"
-    f"低 {low_price:.2f}　"
-    f"收 {latest_price:.2f}　"
-    f"量 {volume:,.0f}　"
-    f"漲跌 {change:+.2f}"
+st.subheader(f"{display_name}（{shown_code}）")
+st.html(
+    f"""
+    <div class="quote-bar" aria-label="最新報價">
+      <div><div class="lab">收盤價</div>
+        <div class="val" style="color:{direction_color}">{latest_price:,.2f}</div></div>
+      <div><div class="lab">漲跌／漲跌幅</div>
+        <div class="val" style="color:{direction_color}">{change:+.2f}</div>
+        <div class="sub" style="color:{direction_color}">{change_pct:+.2f}%</div></div>
+      <div><div class="lab">開／高／低</div>
+        <div class="sub">{open_price:,.2f}／{high_price:,.2f}／{low_price:,.2f}</div></div>
+      <div><div class="lab">成交量（股）</div>
+        <div class="sub">{volume:,.0f}</div>
+        <div class="lab">{df.index[-1].strftime('%Y-%m-%d')}</div></div>
+    </div>
+    """
 )
-
-st.caption(
-    f"資料日期：{df.index[-1].strftime('%Y-%m-%d')}"
-)
-
 
 if timeframe == "日K":
-    official = get_twse_month(code.split(".")[0])
-    with st.expander("證交所本月日成交，最後5筆"):
-        st.dataframe(official.tail(5))
+    source = "證交所" if str(symbol).endswith(".TW") else "櫃買中心"
+    with st.expander(f"{source}日成交，最後5筆"):
+        recent_official = df.tail(5)[["Open", "High", "Low", "Close", "Volume"]].copy()
+        recent_official.columns = ["開盤價", "最高價", "最低價", "收盤價", "成交股數"]
+        st.dataframe(recent_official)
+
 page = st.radio(
     "選擇頁面",
     ["走勢圖", "技術分析", "河流圖", "資金管理"],
@@ -383,21 +390,20 @@ if page in ["走勢圖", "技術分析"]:
     show_ma = st.multiselect(
         "顯示均線",
         ["MA5", "MA10", "MA20", "MA60", "MA120", "MA240"],
-        default=["MA5", "MA10", "MA20", "MA60", "MA120", "MA240"]
+        default=["MA5", "MA10", "MA20", "MA60"]
     )
 
-    chart_data = df.tail(120)
-
-    if timeframe == "日K":
-        chart_data = chart_data[chart_data["Volume"] > 0]
+    chart_data = df.tail(60)
+    chart_data = chart_data[
+        chart_data[["Open", "High", "Low", "Close"]].notna().all(axis=1)
+    ]
 
     fig = make_subplots(
         rows=3,
         cols=1,
         shared_xaxes=True,
-        vertical_spacing=0.04,
-        row_heights=[0.55, 0.15, 0.30],
-        subplot_titles=("K線與均線", "成交量", "MACD")
+        vertical_spacing=0.03,
+        row_heights=[0.58, 0.16, 0.26]
     )
 
     fig.add_trace(
@@ -407,8 +413,10 @@ if page in ["走勢圖", "技術分析"]:
             high=chart_data["High"],
             low=chart_data["Low"],
             close=chart_data["Close"],
-            increasing_line_color="red",
-            decreasing_line_color="green",
+            increasing=dict(line=dict(color="#d32f2f", width=1.4),
+                            fillcolor="#d32f2f"),
+            decreasing=dict(line=dict(color="#2e7d32", width=1.4),
+                            fillcolor="#2e7d32"),
             name="K線"
         ),
         row=1,
@@ -430,7 +438,7 @@ if page in ["走勢圖", "技術分析"]:
                 x=chart_data.index,
                 y=chart_data[ma],
                 name=ma,
-                line=dict(color=ma_colors[ma])
+                line=dict(color=ma_colors[ma], width=1.4)
             ),
             row=1,
             col=1
@@ -449,7 +457,8 @@ if page in ["走勢圖", "技術分析"]:
             x=chart_data.index,
             y=chart_data["Volume"],
             marker_color=volume_colors,
-            name="成交量"
+            name="成交量",
+            showlegend=False
         ),
         row=2,
         col=1
@@ -465,7 +474,8 @@ if page in ["走勢圖", "技術分析"]:
             x=chart_data.index,
             y=chart_data["Histogram"],
             marker_color=macd_colors,
-            name="MACD柱狀圖"
+            name="MACD柱狀圖",
+            showlegend=False
         ),
         row=3,
         col=1
@@ -493,8 +503,9 @@ if page in ["走勢圖", "技術分析"]:
         col=1
     )
 
-    chart_golden = golden_cross.tail(120)
-    golden_data = chart_data[chart_golden]
+    golden_data = chart_data[
+        golden_cross.reindex(chart_data.index).fillna(False)
+    ]
 
     fig.add_trace(
         go.Scatter(
@@ -506,13 +517,15 @@ if page in ["走勢圖", "技術分析"]:
                 size=11,
                 symbol="triangle-up"
             ),
-            name="黃金交叉"
+            name="黃金交叉",
+            showlegend=False
         ),
         row=3,
         col=1
     )
-    chart_death = death_cross.tail(120)
-    death_data = chart_data[chart_death]
+    death_data = chart_data[
+        death_cross.reindex(chart_data.index).fillna(False)
+    ]
 
     fig.add_trace(
         go.Scatter(
@@ -524,18 +537,44 @@ if page in ["走勢圖", "技術分析"]:
                 size=11,
                 symbol="triangle-down"
             ),
-            name="死亡交叉"
+            name="死亡交叉",
+            showlegend=False
         ),
         row=3,
         col=1
     )
 
     fig.update_layout(
-        height=750,
+        height=920,
+        autosize=True,
         xaxis_rangeslider_visible=False,
         dragmode="pan",
-        margin=dict(l=10, r=10, t=50, b=10)
+        margin=dict(l=4, r=4, t=40, b=4),
+        font=dict(size=13),
+        legend=dict(orientation="h", yanchor="bottom", y=1.01,
+                    xanchor="left", x=0, font=dict(size=12)),
+        hovermode="x unified",
     )
+    # Price axis framed on the candles themselves (padded), so a far-away
+    # MA120/MA240 can no longer squash the K-line out of sight.
+    price_low = float(chart_data["Low"].min())
+    price_high = float(chart_data["High"].max())
+    pad = max((price_high - price_low) * 0.06, price_high * 0.005)
+    fig.update_yaxes(range=[price_low - pad, price_high + pad],
+                     nticks=7, tickformat=",.2f", row=1, col=1)
+    # Volume axis never goes below zero (item 1), compact tick labels.
+    volume_max = chart_data["Volume"].max()
+    volume_max = float(volume_max) if pd.notna(volume_max) else 0.0
+    fig.update_yaxes(range=[0, volume_max * 1.08 if volume_max else 1],
+                     rangemode="nonnegative", nticks=4,
+                     tickformat=".2s", row=2, col=1)
+    fig.update_yaxes(nticks=5, row=3, col=1)
+    # Panel labels inside the plot instead of subplot titles.
+    for row, label in ((1, "K線與均線"), (2, "成交量"), (3, "MACD")):
+        axis = "y" if row == 1 else f"y{row}"
+        fig.add_annotation(text=label, xref="x domain", yref=f"{axis} domain",
+                           x=0.005, y=0.97, showarrow=False,
+                           font=dict(size=12), opacity=0.75)
     chart_days = pd.to_datetime(
         chart_data.index.tz_convert("Asia/Taipei").tz_localize(None)
     ).normalize()

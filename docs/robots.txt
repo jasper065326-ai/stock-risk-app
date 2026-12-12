@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://jasper065326-ai.github.io/stock-risk-app/sitemap.xml

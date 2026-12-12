@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>J台股看盤｜台股K線、技術分析與交易風險試算工具</title>
+<meta name="description" content="J台股看盤是免費的台股看盤工具：輸入股票代號即可查看上市、上櫃股票日K線、成交量、均線與MACD，並提供本益比河流圖與資金管理、交易成本風險試算。資料僅供參考，不構成投資建議。">
+<link rel="canonical" href="https://jasper065326-ai.github.io/stock-risk-app/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="J台股看盤">
+<meta property="og:title" content="J台股看盤｜台股K線、技術分析與交易風險試算">
+<meta property="og:description" content="免費台股看盤工具：日K線、成交量、均線、MACD、本益比河流圖與交易風險試算。資料僅供參考，不構成投資建議。">
+<meta property="og:url" content="https://jasper065326-ai.github.io/stock-risk-app/">
+<meta property="og:image" content="https://raw.githubusercontent.com/jasper065326-ai/stock-risk-app/main/assets/j-logo.png">
+<meta name="twitter:card" content="summary">
+<link rel="icon" type="image/svg+xml" href="j-logo.svg">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "J台股看盤",
+  "alternateName": "Jasper 台股看盤",
+  "url": "https://jasper-stock-risk.streamlit.app/",
+  "applicationCategory": "FinanceApplication",
+  "operatingSystem": "Web",
+  "inLanguage": "zh-Hant-TW",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "TWD" },
+  "description": "免費台股看盤工具：上市、上櫃股票日K線、成交量、均線與MACD技術分析，本益比河流圖，以及資金管理與交易成本風險試算。資料僅供參考，不構成投資建議。"
+}
+</script>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+         background: #101418; color: #f2f4f6; line-height: 1.7; }
+  main { max-width: 760px; margin: 0 auto; padding: 2.5rem 1.25rem 3rem; }
+  .brand { display: flex; align-items: center; gap: 0.9rem; }
+  .brand img { width: 64px; height: 64px; }
+  h1 { font-size: 2rem; margin: 0; }
+  .tagline { color: #c9d2da; margin: 0.2rem 0 0; }
+  h2 { font-size: 1.3rem; margin-top: 2.2rem; color: #e8c15a; }
+  ul { padding-left: 1.3rem; }
+  li { margin: 0.35rem 0; }
+  .cta { display: inline-block; margin-top: 1.6rem; padding: 0.85rem 1.8rem;
+         background: #e8c15a; color: #141414; font-weight: 700; font-size: 1.1rem;
+         border-radius: 0.6rem; text-decoration: none; }
+  .cta:hover, .cta:focus-visible { background: #f4d27c; outline: 3px solid #ffffff; outline-offset: 2px; }
+  a { color: #9fd0ff; }
+  a:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }
+  .note { margin-top: 2.4rem; padding: 1rem 1.1rem; border: 1px solid #3a454f;
+          border-radius: 0.6rem; color: #c9d2da; font-size: 0.95rem; }
+  footer { margin-top: 2rem; color: #9aa7b1; font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">
+    <img src="j-logo.svg" alt="J台股看盤金色 J 標誌" width="64" height="64">
+    <div>
+      <h1>J台股看盤</h1>
+      <p class="tagline">股票行情｜技術分析｜資金管理｜交易風險</p>
+    </div>
+  </div>
+
+  <p>J台股看盤是一個免費的台股看盤工具。輸入股票代號（例如 2330 台積電、4174 浩鼎），
+     就能查看上市與上櫃股票的K線走勢、成交量與技術指標，並試算交易計畫的風險與成本，
+     手機和電腦都能使用，不需要註冊或付費。</p>
+
+  <a class="cta" href="https://jasper-stock-risk.streamlit.app/">開始看盤</a>
+
+  <h2>功能</h2>
+  <ul>
+    <li><strong>股票行情查詢</strong>：輸入代號查看收盤價、漲跌、開高低與成交量。</li>
+    <li><strong>K線與技術分析</strong>：5分、15分、30分、60分、日K、週K、月K，
+        含 MA5～MA240 均線、成交量與 MACD（含黃金交叉、死亡交叉標記），
+        以及支撐與壓力參考價。</li>
+    <li><strong>本益比河流圖</strong>：以近四季 EPS 對照股價，呈現本益比區間。</li>
+    <li><strong>資金管理試算</strong>：依本金與單筆最大容許虧損，試算建議股數、
+        風險報酬比與損益兩平價。</li>
+    <li><strong>交易成本與跳空模擬</strong>：納入手續費、證交稅、滑價與跳空情境估算。</li>
+  </ul>
+
+  <h2>資料來源</h2>
+  <p>日K資料：上市股票來自臺灣證券交易所，上櫃股票來自證券櫃檯買賣中心；
+     週K、月K與分K來自 Yahoo Finance。資料可能有延遲或缺漏，請以交易所公告為準。</p>
+
+  <div class="note">
+    <strong>重要說明：</strong>本工具為財務金融與程式學習用途，所有行情、指標與試算結果
+    僅供參考，不構成投資建議，也不保證獲利。投資有風險，請自行評估並承擔交易結果。
+  </div>
+
+  <footer>J台股看盤（Jasper 台股看盤）・免費使用・無需註冊</footer>
+</main>
+</body>
+</html>
