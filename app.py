@@ -66,8 +66,9 @@ st.html(
     .st-key-nav_scroll [data-testid="stColumn"] {{ flex: 0 0 auto !important; width: auto !important; }}
     .st-key-nav_scroll [data-testid="stButton"] button {{
       padding: 0.45rem 1.1rem; border-radius: 999px; font-size: 1rem; }}
-    [data-testid="stPills"] > div {{ flex-wrap: nowrap !important;
-      overflow-x: auto !important; scrollbar-width: none; }}
+    [data-testid="stPills"] > div, [data-testid="stPills"] [role="group"] {{
+      flex-wrap: nowrap !important; overflow-x: auto !important;
+      scrollbar-width: none; display: flex !important; }}
     [data-testid="stPills"] button {{ white-space: nowrap !important;
       flex: 0 0 auto !important; padding: 0.15rem 0.6rem !important;
       font-size: 0.85rem !important; min-height: 1.8rem !important; }}
