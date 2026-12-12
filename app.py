@@ -1392,12 +1392,12 @@ if page in ["個股概況", "技術分析"]:
     _show_neck = "頸線" in _ov
     _show_fib = "費波那契" in _ov
     _show_smc = "SMC" in _ov
-        _ma_colors = {"MA5": "orange", "MA10": "blue", "MA20": "violet", "MA60": "purple", "MA120": "gray", "MA240": "gray"}
+    _ma_colors = {"MA5": "orange", "MA10": "blue", "MA20": "violet", "MA60": "purple", "MA120": "gray", "MA240": "gray"}
     show_ma = st.pills(
-        "均線", list(_ma_dots),
+        "均線", list(_ma_colors),
         default=["MA5", "MA10", "MA20", "MA60"],
         selection_mode="multi",
-        format_func=lambda m: f"{_ma_dots[m]}{m}") or []
+        format_func=lambda m: f":{_ma_colors[m]}[{m}]") or []
     st.selectbox("畫筆選單", ["✖ 關閉", "╱ 直線", "▭ 方框", "○ 圓形",
                           "🖊 自由畫", "🧽 橡皮擦"], key="draw_tool")
     if _draw_mode:
