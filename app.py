@@ -1406,7 +1406,7 @@ if page in ["個股概況", "技術分析"]:
         st.caption("在圖上拖曳作畫；橡皮擦點一下要刪的圖形。"
                    "切換股票或重新整理後畫的線會消失。")
 
-    chart_data = df.tail(150)
+    chart_data = df.tail(120)
     chart_data = chart_data.copy(); chart_data.index = [str(_d)[:10] for _d in chart_data.index]
     chart_data = chart_data[
         chart_data[["Open", "High", "Low", "Close"]].notna().all(axis=1)
@@ -1718,9 +1718,9 @@ if page in ["個股概況", "技術分析"]:
                                showarrow=False,
                                font=dict(color="#1565c0", size=12),
                                row=1, col=1)
-    fig.update_xaxes(fixedrange=False, nticks=5, showline=True,
+    fig.update_xaxes(fixedrange=True, nticks=5, showline=True,
                      linecolor="rgba(128,128,128,0.5)", mirror=True)
-    fig.update_yaxes(fixedrange=False, showline=True,
+    fig.update_yaxes(fixedrange=True, showline=True,
                      linecolor="rgba(128,128,128,0.5)", mirror=True,
                      gridcolor="rgba(128,128,128,0.18)")
     if _draw_mode:
@@ -1741,7 +1741,7 @@ if page in ["個股概況", "技術分析"]:
                                        "resetScale", "toImage"],
         }
     else:
-        fig.update_layout(dragmode="pan")
+        fig.update_layout(dragmode=False)
         _chart_config = {"displayModeBar": True, "scrollZoom": True,
                          "doubleClick": "reset"}
     st.plotly_chart(fig, width="stretch", config=_chart_config)
