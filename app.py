@@ -1322,6 +1322,7 @@ if page in ["個股概況", "技術分析"]:
         _show_trend = _ov1.toggle("自動趨勢線", value=False)
         _show_neck = _ov2.toggle("頸線（20日高）", value=False)
         _show_fib = _ov3.toggle("費波那契線", value=False)
+        _show_smc = st.toggle("SMC（訂單塊・流動性・結構突破）", value=False)
         _ma_dots = {"MA5": "🟠", "MA10": "🔵", "MA20": "🔷",
                     "MA60": "🟣", "MA120": "🟤", "MA240": "⚪"}
         show_ma = st.pills(
@@ -1616,6 +1617,39 @@ if page in ["個股概況", "技術分析"]:
             fig.add_hline(y=_hi - (_hi - _lo) * _r, line_dash="dot",
                           line_color="#f4b400",
                           annotation_text=f"Fib {_r:.3f}", row=1, col=1)
+    if _show_smc and len(df) >= 30:
+        _seg = df.tail(60)
+        _ph = float(_seg["High"].iloc[:-5].max())
+        _pl = float(_seg["Low"].iloc[:-5].min())
+        fig.add_hline(y=_ph, line_dash="dash", line_color="#d32f2f",
+                      annotation_text="流動性（前高）", row=1, col=1)
+        fig.add_hline(y=_pl, line_dash="dash", line_color="#2e7d32",
+                      annotation_text="流動性（前低）", row=1, col=1)
+        _last = float(df["Close"].iloc[-1])
+        if _last > _ph:
+            fig.add_annotation(x=chart_data.index[-1], y=_last,
+                               text="結構突破↑", showarrow=True,
+                               font=dict(color="#d32f2f", size=13),
+                               row=1, col=1)
+        elif _last < _pl:
+            fig.add_annotation(x=chart_data.index[-1], y=_last,
+                               text="結構跌破↓", showarrow=True,
+                               font=dict(color="#2e7d32", size=13),
+                               row=1, col=1)
+        _down = _seg[_seg["Close"] < _seg["Open"]]
+        if not _down.empty:
+            _ob = _down.iloc[-1]
+            fig.add_shape(type="rect", xref="x", yref="y",
+                          x0=_down.index[-1], x1=chart_data.index[-1],
+                          y0=float(_ob["Low"]), y1=float(_ob["High"]),
+                          fillcolor="rgba(21,101,192,0.18)",
+                          line=dict(color="#1565c0", width=1),
+                          row=1, col=1)
+            fig.add_annotation(x=chart_data.index[-1],
+                               y=float(_ob["High"]), text="訂單塊",
+                               showarrow=False,
+                               font=dict(color="#1565c0", size=12),
+                               row=1, col=1)
     fig.update_xaxes(fixedrange=True, nticks=5)
     fig.update_yaxes(fixedrange=True)
     if _draw_mode:
