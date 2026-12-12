@@ -1411,6 +1411,12 @@ if page in ["個股概況", "技術分析"]:
         row=2,
         col=1
     )
+    for _mv, _mvc in ((5, "deepskyblue"), (20, "orange")):
+        fig.add_trace(go.Scatter(
+            x=chart_data.index,
+            y=df["Volume"].rolling(_mv).mean().reindex(chart_data.index),
+            name=f"MV{_mv}", showlegend=False,
+            line=dict(color=_mvc, width=1.2)), row=2, col=1)
 
     macd_colors = [
         "red" if value >= 0 else "green"
@@ -1651,8 +1657,11 @@ if page in ["個股概況", "技術分析"]:
                                showarrow=False,
                                font=dict(color="#1565c0", size=12),
                                row=1, col=1)
-    fig.update_xaxes(fixedrange=True, nticks=5)
-    fig.update_yaxes(fixedrange=True)
+    fig.update_xaxes(fixedrange=True, nticks=5, showline=True,
+                     linecolor="rgba(128,128,128,0.5)", mirror=True)
+    fig.update_yaxes(fixedrange=True, showline=True,
+                     linecolor="rgba(128,128,128,0.5)", mirror=True,
+                     gridcolor="rgba(128,128,128,0.18)")
     if _draw_mode:
         fig.update_layout(
             dragmode={"╱ 直線": "drawline", "▭ 方框": "drawrect",
