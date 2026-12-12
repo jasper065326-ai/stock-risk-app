@@ -1284,6 +1284,27 @@ if page == "大盤總覽":
         st.plotly_chart(_fig_idx, width="stretch",
                         config={"displayModeBar": False, "scrollZoom": False,
                                 "doubleClick": False})
+    st.subheader("台股熱力圖（成交量前 60）")
+    _hm = _daily_ranking()
+    if _hm.empty:
+        st.info("熱力圖資料暫時無法取得，請稍後再試。")
+    else:
+        _hm = _hm.nlargest(60, "成交量（張）")
+        _fig_hm = go.Figure(go.Treemap(
+            labels=[f"{r['名稱']}<br>{r['代號']}<br>{r['漲跌幅%']:+.2f}%"
+                    for _, r in _hm.iterrows()],
+            parents=[""] * len(_hm),
+            values=_hm["成交量（張）"].clip(lower=1),
+            marker=dict(colors=_hm["漲跌幅%"],
+                        colorscale=[[0, "#2e7d32"], [0.5, "#616161"],
+                                    [1, "#d32f2f"]],
+                        cmid=0, cmin=-5, cmax=5),
+            textfont=dict(size=13, color="white")))
+        _fig_hm.update_layout(height=520, margin=dict(l=2, r=2, t=2, b=2))
+        st.plotly_chart(_fig_hm, width="stretch",
+                        config={"displayModeBar": False})
+        st.caption("方塊大小＝成交量，紅漲綠跌（台股習慣），顏色越深漲跌越大。"
+                   "來源：證交所公開資料，僅供參考。")
     st.subheader("上市漲跌幅排行")
     _rank = _daily_ranking()
     if _rank.empty:
