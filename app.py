@@ -681,7 +681,7 @@ def _stock_news(code, name):
 @st.cache_data(ttl=86400, show_spinner=False)
 def _fundamentals(symbol):
     """基本資料+近年財報（Yahoo 公開資料，快取 1 天）。抓不到回空 dict。"""
-    out = {"info": {}, "annual": pd.DataFrame()}
+    out = {"info": {}, "annual": pd.DataFrame(), "cashflow": pd.DataFrame()}
     try:
         _t = yf.Ticker(symbol)
         try:
@@ -692,6 +692,12 @@ def _fundamentals(symbol):
             _inc = _t.income_stmt
             if _inc is not None and not _inc.empty:
                 out["annual"] = _inc
+        except Exception:
+            pass
+        try:
+            _cf = _t.cashflow
+            if _cf is not None and not _cf.empty:
+                out["cashflow"] = _cf
         except Exception:
             pass
     except Exception:
@@ -2138,6 +2144,41 @@ if page == "基本財報":
                         ])
                     st.html(f'<div class="field-grid">{_rev_cells}</div>')
                     st.caption("來源：公開資訊觀測站月營收公告，僅供參考。")
+
+                st.subheader("現金流量表（近年）")
+                _cf = _fund.get("cashflow")
+                if _cf is None or _cf.empty:
+                    st.info("現金流資料暫時無法取得（ETF 或資料未公開時會如此）。")
+                else:
+                    _cf_rows = {}
+                    for _aliases, _zh in (
+                            (("Operating Cash Flow", "Cash Flow From Continuing Operating Activities"), "營業現金流"),
+                            (("Investing Cash Flow", "Cash Flow From Continuing Investing Activities"), "投資現金流"),
+                            (("Financing Cash Flow", "Cash Flow From Continuing Financing Activities"), "融資現金流"),
+                            (("Free Cash Flow",), "自由現金流"),
+                            (("Capital Expenditure",), "資本支出"),
+                            (("Cash Dividends Paid", "Common Stock Dividend Paid"), "現金股利支出")):
+                        for _a in _aliases:
+                            if _a in _cf.index:
+                                _cf_rows[_a] = _zh
+                                break
+                    _cf_cols = list(_cf.columns[:4])
+                    _cf_table = {}
+                    for _en, _zh in _cf_rows.items():
+                        _cf_table[_zh] = [
+                            f"{_cf.loc[_en, c] / 1e8:,.1f} 億"
+                            if pd.notna(_cf.loc[_en, c]) else "—"
+                            for c in _cf_cols]
+                    if _cf_table:
+                        st.dataframe(pd.DataFrame(
+                            _cf_table,
+                            index=[pd.Timestamp(c).strftime("%Y") + "年"
+                                   for c in _cf_cols]).T,
+                            width="stretch")
+                        st.caption("來源：Yahoo Finance 公開財報資料，僅供參考，"
+                                   "正式數字以公司公告財報為準。")
+                    else:
+                        st.info("現金流資料暫時無法取得。")
 
                 st.subheader("三率走勢（近季）")
                 try:
