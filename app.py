@@ -856,6 +856,39 @@ def _monthly_revenue(code, market):
     return None
 
 
+@st.cache_data(ttl=86400, show_spinner=False)
+def _tdcc_holders(code):
+    """集保戶股權分散（集保結算所官方開放資料，每週更新）。"""
+    try:
+        import io as _io
+        _resp = requests.get(
+            "https://smart.tdcc.com.tw/opendata/getOD.ashx?id=1-5",
+            timeout=30, headers={"User-Agent": "Mozilla/5.0"})
+        _resp.raise_for_status()
+        _df = pd.read_csv(_io.StringIO(_resp.content.decode("utf-8-sig")),
+                          dtype=str)
+        _df.columns = [c.strip() for c in _df.columns]
+        _sub = _df[_df.iloc[:, 1].astype(str).str.strip() == code]
+        if _sub.empty:
+            return None
+        _levels = {}
+        _date = str(_sub.iloc[0, 0]).strip()
+        for _, _r in _sub.iterrows():
+            try:
+                _levels[int(float(_r.iloc[2]))] = (
+                    float(str(_r.iloc[3]).replace(",", "")),
+                    float(str(_r.iloc[5]).replace(",", "")))
+            except (ValueError, IndexError):
+                continue
+        _big = sum(v[1] for k, v in _levels.items() if 12 <= k <= 15)
+        _retail = sum(v[1] for k, v in _levels.items() if 1 <= k <= 9)
+        _total = _levels.get(17, (0, 0))[0]
+        return {"date": _date, "big_pct": _big, "retail_pct": _retail,
+                "holders": _total}
+    except Exception:
+        return None
+
+
 @st.cache_data(ttl=3600, show_spinner=False)
 def _screener_data(day_str):
     """選股器資料（上市）：本益比/殖利率/淨值比 + 月營收年增 + 法人買賣超。
@@ -896,6 +929,21 @@ def _screener_data(day_str):
             if _code in _rows and len(_item) >= 19:
                 _rows[_code]["法人買賣超（張）"] = round(
                     _num(_item[18]) / 1000)
+    _otc = _fetch_json(
+        "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_peratio_analysis")
+    if isinstance(_otc, list):
+        for _r in _otc:
+            _code = str(_r.get("SecuritiesCompanyCode", "")).strip()
+            if _code and _code not in _rows:
+                _rows[_code] = {
+                    "代號": _code,
+                    "名稱": str(_r.get("CompanyName", "")).strip(),
+                    "本益比": _num(_r.get("PriceEarningRatio")),
+                    "殖利率%": _num(_r.get("DividendYield")),
+                    "股價淨值比": _num(_r.get("PriceBookRatio")),
+                    "月營收年增%": float("nan"),
+                    "法人買賣超（張）": float("nan"),
+                }
     return pd.DataFrame(list(_rows.values()))
 
 
@@ -1841,6 +1889,18 @@ if page == "法人動態":
                  f"{_row['投信買賣超']:+,.0f} 張、自營商 "
                  f"{_row['自營商買賣超']:+,.0f} 張。")
         st.caption(f"來源：{_source_name}公開資料，僅供參考，不構成投資建議。")
+        st.subheader("集保大戶持股")
+        with st.spinner("查詢集保資料…"):
+            _tdcc = _tdcc_holders(shown_code)
+        if _tdcc:
+            st.write(f"400 張以上大戶持股 {_tdcc['big_pct']:.2f}%；"
+                     f"50 張以下散戶持股 {_tdcc['retail_pct']:.2f}%；"
+                     f"股東人數 {_tdcc['holders']:,.0f} 人"
+                     f"（資料日期 {_tdcc['date']}）。")
+            st.caption("來源：臺灣集中保管結算所開放資料（每週更新），"
+                       "僅供參考，不構成投資建議。")
+        else:
+            st.info("集保資料暫時無法取得，請稍後再試。")
 
 if page == "資券變化":
     st.header("資券變化（融資融券）")
@@ -1942,14 +2002,14 @@ if page == "基本財報":
                 _fields = [
                     ("本益比", _fmt(_info.get("trailingPE"))),
                     ("股價淨值比", _fmt(_info.get("priceToBook"))),
-                    ("殖利率", _fmt(_info.get("dividendYield"), "pct")),
+                    ("殖利率", _fmt((_info.get("trailingAnnualDividendYield") or 0) * 100) + "%" if _info.get("trailingAnnualDividendYield") else "—"),
                     ("每股盈餘 EPS", _fmt(_info.get("trailingEps"))),
-                    ("ROE", _fmt(_info.get("returnOnEquity"), "pct")),
+                    ("ROE", _fmt((_info.get("returnOnEquity") or 0) * 100) + "%" if _info.get("returnOnEquity") is not None else "—"),
                     ("毛利率", _fmt(_info.get("grossMargins"), "pct")),
                     ("營益率", _fmt(_info.get("operatingMargins"), "pct")),
                     ("淨利率", _fmt(_info.get("profitMargins"), "pct")),
                     ("負債權益比", _fmt(_info.get("debtToEquity"))),
-                    ("市值（元）", _fmt(_info.get("marketCap"), "big")),
+                    ("市值（美元）" if _is_us else "市值（元）", _fmt(_info.get("marketCap"), "big")),
                     ("流通股數", _fmt(_info.get("sharesOutstanding"), "big")),
                     ("52週高／低", f"{_fmt(_info.get('fiftyTwoWeekHigh'))}／{_fmt(_info.get('fiftyTwoWeekLow'))}"),
                 ]
@@ -2279,8 +2339,8 @@ if page == "基本財報":
                     st.dataframe(river.tail(5))
 
 if page == "選股器":
-    st.header("選股器（上市）")
-    st.caption("依證交所公開資料篩選：本益比、殖利率、月營收年增、三大法人買賣超。"
+    st.header("選股器（上市＋上櫃）")
+    st.caption("依證交所／櫃買中心公開資料篩選：本益比、殖利率、月營收年增、三大法人買賣超。"
                "僅供參考，不構成投資建議。")
     _pe_max = st.slider("本益比上限", 5, 60, 20)
     _yield_min = st.slider("殖利率下限（%）", 0.0, 10.0, 3.0, step=0.5)
