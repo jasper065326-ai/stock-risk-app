@@ -804,7 +804,8 @@ def _daily_ranking():
                       "名稱": str(_r.get("Name", "")).strip(),
                       "收盤": _close, "漲跌": _chg,
                       "漲跌幅%": round(_chg / (_close - _chg) * 100, 2),
-                      "成交量（張）": int((_num(_r.get("TradeVolume")) or 0) / 1000)})
+                      "成交量（張）": int((_num(_r.get("TradeVolume")) or 0) / 1000),
+                      "成交值（億）": round((_num(_r.get("TradeValue")) or 0) / 1e8, 2)})
     return pd.DataFrame(_rows)
 
 
@@ -1312,12 +1313,12 @@ if page == "大盤總覽":
         st.plotly_chart(_fig_idx, width="stretch",
                         config={"displayModeBar": False, "scrollZoom": False,
                                 "doubleClick": False})
-    st.subheader("台股熱力圖（成交量前 60）")
+    st.subheader("台股熱力圖（成交值前 60）")
     _hm = _daily_ranking()
     if _hm.empty:
         st.info("熱力圖資料暫時無法取得，請稍後再試。")
     else:
-        _hm = _hm[~_hm["代號"].str.startswith("00")].nlargest(60, "成交量（張）")
+        _hm = _hm[~_hm["代號"].str.startswith("00")].nlargest(60, "成交值（億）")
         _imap = _industry_map()
         _hm["產業"] = _hm["代號"].map(_imap).fillna("其他")
         _sec = st.selectbox("產業分類（點選）",
@@ -1330,7 +1331,7 @@ if page == "大盤總覽":
             labels=_sectors + [f"{r['名稱']}<br>{r['代號']}<br>{r['漲跌幅%']:+.2f}%"
                     for _, r in _hm.iterrows()],
             parents=[""] * len(_sectors) + list(_hm["產業"]),
-            values=[0] * len(_sectors) + list(_hm["成交量（張）"].clip(lower=1)),
+            values=[0] * len(_sectors) + list(_hm["成交值（億）"].clip(lower=0.1)),
             marker=dict(colors=[0] * len(_sectors) + list(_hm["漲跌幅%"]),
                         colorscale=[[0, "#2e7d32"], [0.5, "#616161"],
                                     [1, "#d32f2f"]],
@@ -1339,7 +1340,7 @@ if page == "大盤總覽":
         _fig_hm.update_layout(height=520, margin=dict(l=2, r=2, t=2, b=2))
         st.plotly_chart(_fig_hm, width="stretch",
                         config={"displayModeBar": False})
-        st.caption("方塊大小＝成交量，紅漲綠跌（台股習慣），顏色越深漲跌越大。"
+        st.caption("方塊大小＝成交值，紅漲綠跌（台股習慣），顏色越深漲跌越大。"
                    "來源：證交所公開資料，僅供參考。")
     st.subheader("上市漲跌幅排行")
     _rank = _daily_ranking()
