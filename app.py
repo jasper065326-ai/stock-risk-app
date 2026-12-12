@@ -1123,10 +1123,14 @@ if df.empty:
     st.stop()
 
 shown_code = code.strip().upper().split(".")[0]
-display_name = stock_names.get(
-    shown_code,
-    shown_code
-)
+display_name = stock_names.get(shown_code)
+if not display_name:
+    try:
+        _rk = _daily_ranking()
+        _m = _rk[_rk["代號"] == shown_code]
+        display_name = str(_m["名稱"].iloc[0]) if not _m.empty else shown_code
+    except Exception:
+        display_name = shown_code
 
 latest_price = float(df["Close"].iloc[-1])
 prev_price = float(df["Close"].iloc[-2]) if len(df) >= 2 else latest_price
