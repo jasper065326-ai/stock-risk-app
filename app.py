@@ -864,7 +864,7 @@ def _monthly_revenue(code, market):
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
-def _tdcc_holders(code):
+def _tdcc_holders(code, _v=2):
     """集保戶股權分散（集保結算所官方開放資料，每週更新）。"""
     try:
         import io as _io
