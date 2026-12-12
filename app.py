@@ -3102,7 +3102,7 @@ if page == "資金管理":
     st.caption("虛擬資金練習，不真下單；台股／美股／加密貨幣皆可，搜尋代號切換。")
     if "paper_cash" not in st.session_state:
         st.session_state["paper_cash"] = 1000000.0
-        st.session_state["paper_hold"] = {}
+        st.session_state["paper_hold"] = {}; st.session_state.setdefault("paper_log", [])
     st.metric("虛擬現金", f"{st.session_state['paper_cash']:,.0f}")
     _pc = st.columns(3)
     _qty = _pc[0].number_input("張數", min_value=1, value=1, key="paper_qty")
@@ -3113,14 +3113,14 @@ if page == "資金管理":
             _h = st.session_state["paper_hold"].get(shown_code, [0, 0.0])
             _h[1] = (_h[1] * _h[0] + latest_price * _qty) / (_h[0] + _qty)
             _h[0] += _qty
-            st.session_state["paper_hold"][shown_code] = _h
+            st.session_state["paper_hold"][shown_code] = _h; st.session_state["paper_log"].append({"時間": str(pd.Timestamp.now())[:16], "代號": shown_code, "動作": "買進", "價格": latest_price, "張數": _qty, "獲利": 0})
             st.rerun()
         else:
             st.error("虛擬現金不足")
     if _pc[2].button("模擬賣出"):
         _h = st.session_state["paper_hold"].get(shown_code)
         if _h and _h[0] >= _qty:
-            st.session_state["paper_cash"] += latest_price * _qty * 1000
+            _profit = (latest_price - _h[1]) * _qty * 1000; st.session_state["paper_cash"] += latest_price * _qty * 1000; st.session_state["paper_log"].append({"時間": str(pd.Timestamp.now())[:16], "代號": shown_code, "動作": "賣出", "價格": latest_price, "張數": _qty, "獲利": round(_profit)})
             _h[0] -= _qty
             if _h[0] == 0:
                 st.session_state["paper_hold"].pop(shown_code)
@@ -3129,6 +3129,7 @@ if page == "資金管理":
             st.error("持股不足")
     if st.session_state["paper_hold"]:
         st.dataframe(pd.DataFrame([{"代號": k, "張數": v[0], "成本": round(v[1], 2)} for k, v in st.session_state["paper_hold"].items()]), hide_index=True, width="stretch")
+    if st.session_state.get("paper_log"): st.dataframe(pd.DataFrame(st.session_state["paper_log"]), hide_index=True, width="stretch")
     if st.button("重置模擬帳戶"):
         st.session_state["paper_cash"] = 1000000.0
         st.session_state["paper_hold"] = {}
