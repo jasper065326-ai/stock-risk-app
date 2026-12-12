@@ -78,7 +78,8 @@ st.html(
     .sr-card .cur {{ font-weight:800; font-size:1.1rem; }}
     @media (max-width:640px) {{
       [data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; gap: 0.35rem !important; }}
-      [data-testid="stColumn"] {{ min-width: 0 !important; flex: 1 1 0 !important; }}
+      [data-testid="stColumn"] {{ min-width: 0 !important; }}
+      [data-testid="stHorizontalBlock"] {{ flex-direction: row !important; }}
       [data-testid="stRadio"] div[role="radiogroup"] {{ flex-wrap: wrap; gap: 0.2rem 0.6rem; }}
       .field-grid {{ grid-template-columns:repeat(3,1fr); }}
       .quote-head .big-price {{ font-size:1.9rem; }}
@@ -412,7 +413,9 @@ def _rsi_series(close, period=14):
     gain = delta.clip(lower=0).ewm(alpha=1 / period, adjust=False).mean()
     loss = (-delta.clip(upper=0)).ewm(alpha=1 / period, adjust=False).mean()
     rs = gain / loss.replace(0, float("nan"))
-    return (100 - 100 / (1 + rs)).fillna(50.0)
+    rsi = (100 - 100 / (1 + rs)).fillna(50.0)
+    rsi = rsi.mask((loss == 0) & (gain > 0), 100.0)
+    return rsi
 
 
 def _support_resistance_levels(df, current, bins=20):
@@ -500,6 +503,15 @@ def _highlight_risk(df, current, support_levels, resistance_levels,
     return highlights, risks
 
 
+@st.cache_data(ttl=86400, show_spinner=False)
+def _eps_table(symbol):
+    try:
+        _t = yf.Ticker(symbol).earnings_dates
+        return _t.dropna(subset=["Reported EPS"])
+    except Exception:
+        return pd.DataFrame()
+
+
 stock_names = {
     "2330": "台積電",
     "2317": "鴻海",
@@ -525,7 +537,7 @@ with st.form("stock_search", clear_on_submit=True, border=False):
     typed = search_col.text_input(
         "輸入股票代號",
         value="",
-        placeholder=f"輸入代號查詢（目前：{st.session_state['stock_code']}）",
+        placeholder=f"代號（目前 {st.session_state['stock_code']}）",
         label_visibility="collapsed",
         icon=":material/search:",
     )
@@ -537,30 +549,34 @@ if submitted and typed.strip():
 
 code = st.session_state["stock_code"]
 
-# 自選股（中信亮點式快速切換；只存在本次瀏覽，不登入、不存個資）
+# 我的最愛（點一下加入/移除，點晶片切換；只存在本次瀏覽，不登入、不存個資）
 if "watchlist" not in st.session_state:
     st.session_state["watchlist"] = ["2330", "4174", "6812"]
 _watch = st.session_state["watchlist"]
-if _watch:
-    _chip_cols = st.columns(min(len(_watch) + 1, 6))
-    for _col, _wcode in zip(_chip_cols, _watch[:5]):
+_current = code.split(".")[0]
+_fav_cols = st.columns([2, 3])
+_fav_cols[0].markdown("**⭐ 我的最愛**")
+if _current in _watch:
+    if _fav_cols[1].button(f"★ 已加入 {_current}（點此移除）", width="stretch"):
+        st.session_state["watchlist"] = [c for c in _watch if c != _current]
+        st.rerun()
+else:
+    if _fav_cols[1].button(f"☆ 加入最愛 {_current}", width="stretch", type="primary"):
+        _watch.append(_current)
+        st.rerun()
+for _row_start in range(0, len(_watch), 3):
+    _chip_cols = st.columns(3)
+    for _col, _wcode in zip(_chip_cols, _watch[_row_start:_row_start + 3]):
         _wname = stock_names.get(_wcode, _wcode)
-        if _col.button(f"{_wname} {_wcode}", width="stretch",
-                       type="primary" if _wcode == code.split(".")[0] else "secondary"):
+        if _col.button(f"★ {_wname} {_wcode}", width="stretch",
+                       type="primary" if _wcode == _current else "secondary"):
             st.session_state["stock_code"] = _wcode
             st.rerun()
-    if code.split(".")[0] not in _watch:
-        if _chip_cols[-1].button("＋加入自選", width="stretch"):
-            _watch.append(code.split(".")[0])
-            st.rerun()
-with st.expander("自選股管理（點開展開）", expanded=False):
-    st.caption("自選股只存在本次瀏覽，關閉頁面後重置，不需登入。")
-    _remove = st.multiselect("移除自選股", _watch, default=[])
+with st.expander("我的最愛管理（點開展開）", expanded=False):
+    st.caption("我的最愛只存在本次瀏覽，關閉頁面後重置，不需登入。之後做登入功能可跨裝置保存。")
+    _remove = st.multiselect("移除最愛", _watch, default=[])
     if _remove and st.button("確認移除"):
         st.session_state["watchlist"] = [c for c in _watch if c not in _remove]
-        st.rerun()
-    if code.split(".")[0] not in _watch and st.button("＋把目前股票加入自選"):
-        _watch.append(code.split(".")[0])
         st.rerun()
 
 timeframe = st.radio(
@@ -655,10 +671,10 @@ with st.expander("投資鬧鈴・投資筆記（點開展開）", expanded=False
     st.caption("鬧鈴僅在開啟本頁時檢查，不會主動推播；筆記只存在本次瀏覽。")
     _alarm_cols = st.columns([1, 2, 1])
     _alarm_dir = _alarm_cols[0].selectbox(
-        "條件", ["漲到", "跌到"],
+        "條件", ["漲到", "跌到"], key=f"alarm_dir_{shown_code}",
         index=0 if not _alarm or _alarm["direction"] == "漲到" else 1)
     _alarm_price = _alarm_cols[1].number_input(
-        "提醒價格", min_value=0.0,
+        "提醒價格", min_value=0.0, key=f"alarm_price_{shown_code}",
         value=float(_alarm["price"]) if _alarm else latest_price, step=0.5)
     if _alarm_cols[2].button("設定鬧鈴"):
         _alarms[shown_code] = {"direction": _alarm_dir, "price": _alarm_price}
@@ -1034,9 +1050,9 @@ if page in ["個股概況", "技術分析"]:
 
         st.subheader("三大法人摘要")
         _market = "TWSE" if str(symbol).endswith(".TW") else "TPEX"
-        _last_day = df.index[-1].strftime("%Y-%m-%d")
+        _recent = tuple(d.strftime("%Y-%m-%d") for d in df.index[-5:])
         with st.spinner("查詢法人資料…"):
-            _insti = get_insti_history(_market, shown_code, (_last_day,))
+            _insti = get_insti_history(_market, shown_code, _recent)
         if _insti.empty:
             st.info("法人資料暫時無法取得，請稍後再試。")
         else:
@@ -1051,7 +1067,7 @@ if page in ["個股概況", "技術分析"]:
                 "買賣超（張）": [_row["外資買賣超"], _row["投信買賣超"],
                                 _row["自營商買賣超"], _row["合計買賣超"]],
             }), hide_index=True, width="stretch")
-            st.caption(f"資料日期 {_last_day}，來源：{_src}。")
+            st.caption(f"資料日期 {_row['日期']:%Y-%m-%d}，來源：{_src}。")
 def _recent_days(count=10):
     _days = pd.DatetimeIndex(df.index).normalize().unique().sort_values()
     return tuple(d.strftime("%Y-%m-%d") for d in _days[-count:])
@@ -1121,7 +1137,9 @@ if page == "資券變化":
             "買進（張）": [_row["融資買進"], _row["融券買進"]],
             "賣出（張）": [_row["融資賣出"], _row["融券賣出"]],
             "餘額（張）": [_row["融資餘額"], _row["融券餘額"]],
-            "使用率（%）": [_row["融資使用率"], _row["融券使用率"]],
+            "使用率（%）": [
+                f"{_row['融資使用率']:.2f}" if _row["融資使用率"] else "—",
+                f"{_row['融券使用率']:.2f}" if _row["融券使用率"] else "—"],
         }), hide_index=True, width="stretch")
         if len(_margin) >= 2:
             _fig = go.Figure()
@@ -1182,90 +1200,86 @@ if page == "基本財報":
                         st.write("・目前無明顯風險訊號")
                 st.subheader("本益比河流圖")
 
-                try:
-                    eps_table = yf.Ticker(symbol).earnings_dates
-                    eps_table = eps_table.dropna(subset=["Reported EPS"])
-                except Exception:
-                    eps_table = pd.DataFrame()
+                eps_table = _eps_table(symbol)
                 if eps_table.empty:
                     st.info("EPS 資料暫時無法取得，河流圖無法繪製。")
-                    st.stop()
-                eps_table = eps_table.sort_index()
+                else:
+                    eps_table = eps_table.sort_index()
 
                 
-                eps_table["近四季EPS"] = eps_table["Reported EPS"].rolling(4).sum()
+                    eps_table["近四季EPS"] = eps_table["Reported EPS"].rolling(4).sum()
                 
-                river_price = yf.Ticker(symbol).history(
-                    period="5y",
-                    interval="1d",
-                    auto_adjust=False
-                )
-
-                
-                river_price = river_price[["Close"]].copy()
-                river_price.index = pd.to_datetime(
-                    river_price.index.tz_convert("Asia/Taipei").tz_localize(None).normalize()
-                ).astype("datetime64[ns]")
-
-                eps_daily = eps_table[["近四季EPS"]].dropna().copy()
-                eps_daily.index = pd.to_datetime(
-                    eps_daily.index.tz_convert("Asia/Taipei").tz_localize(None).normalize()
-                ).astype("datetime64[ns]")
-                eps_daily = eps_daily[~eps_daily.index.duplicated(keep="last")]
-
-                river = pd.merge_asof(
-                    river_price.sort_index(),
-                    eps_daily.sort_index(),
-                    left_index=True,
-                    right_index=True,
-                    direction="backward"
-                )
-                river["本益比"] = river["Close"] / river["近四季EPS"]
+                    river_price = yf.Ticker(symbol).history(
+                        period="5y",
+                        interval="1d",
+                        auto_adjust=False
+                    )
 
                 
-                pe_levels = river["本益比"].quantile([0.1, 0.3, 0.5, 0.7, 0.9])
+                    river_price = river_price[["Close"]].copy()
+                    river_price.index = pd.to_datetime(
+                        river_price.index.tz_convert("Asia/Taipei").tz_localize(None).normalize()
+                    ).astype("datetime64[ns]")
 
-                river_fig = go.Figure()
-                band_names = ["很低", "偏低", "中間", "偏高", "很高"]
-                band_colors = [
-                    "rgba(144, 202, 249, 0.55)",
-                    "rgba(128, 222, 234, 0.50)",
-                    "rgba(255, 245, 157, 0.55)",
-                    "rgba(255, 204, 128, 0.55)",
-                    "rgba(239, 154, 154, 0.55)"
-                ]
+                    eps_daily = eps_table[["近四季EPS"]].dropna().copy()
+                    eps_daily.index = pd.to_datetime(
+                        eps_daily.index.tz_convert("Asia/Taipei").tz_localize(None).normalize()
+                    ).astype("datetime64[ns]")
+                    eps_daily = eps_daily[~eps_daily.index.duplicated(keep="last")]
 
-                for i, q in enumerate([0.1, 0.3, 0.5, 0.7, 0.9]):
+                    river = pd.merge_asof(
+                        river_price.sort_index(),
+                        eps_daily.sort_index(),
+                        left_index=True,
+                        right_index=True,
+                        direction="backward"
+                    )
+                    river["本益比"] = river["Close"] / river["近四季EPS"]
+
+                
+                    pe_levels = river["本益比"].quantile([0.1, 0.3, 0.5, 0.7, 0.9])
+
+                    river_fig = go.Figure()
+                    band_names = ["很低", "偏低", "中間", "偏高", "很高"]
+                    band_colors = [
+                        "rgba(144, 202, 249, 0.55)",
+                        "rgba(128, 222, 234, 0.50)",
+                        "rgba(255, 245, 157, 0.55)",
+                        "rgba(255, 204, 128, 0.55)",
+                        "rgba(239, 154, 154, 0.55)"
+                    ]
+
+                    for i, q in enumerate([0.1, 0.3, 0.5, 0.7, 0.9]):
+                        river_fig.add_trace(
+                            go.Scatter(
+                                x=river.index,
+                                y=river["近四季EPS"] * pe_levels.loc[q],
+                                name=f"{band_names[i]} {pe_levels.loc[q]:.1f}倍",
+                                mode="lines",
+                                line=dict(width=1),
+                                fill="tonexty" if i > 0 else None,
+                                fillcolor=band_colors[i]
+                            )
+                        )
+
                     river_fig.add_trace(
                         go.Scatter(
                             x=river.index,
-                            y=river["近四季EPS"] * pe_levels.loc[q],
-                            name=f"{band_names[i]} {pe_levels.loc[q]:.1f}倍",
-                            mode="lines",
-                            line=dict(width=1),
-                            fill="tonexty" if i > 0 else None,
-                            fillcolor=band_colors[i]
+                            y=river["Close"],
+                            name="收盤價",
+                            line=dict(color="#d32f2f", width=2)
                         )
                     )
-
-                river_fig.add_trace(
-                    go.Scatter(
-                        x=river.index,
-                        y=river["Close"],
-                        name="收盤價",
-                        line=dict(color="#d32f2f", width=2)
+                    river_fig.update_layout(
+                        hovermode="x unified"
                     )
-                )
-                river_fig.update_layout(
-                    hovermode="x unified"
-                )
-                st.plotly_chart(river_fig, width="stretch")
-                with st.expander("詳細數據"):
-                    st.write("每季每股盈餘")
-                    st.dataframe(eps_table[["Reported EPS", "近四季EPS"]])
-                    st.write("近5年收盤價，最後5筆")
-                    st.dataframe(river_price[["Close"]].tail(5))
-                    st.write("股價與近四季EPS對齊後，最後5筆")
+                    st.plotly_chart(river_fig, width="stretch")
+                    with st.expander("詳細數據"):
+                        st.write("每季每股盈餘")
+                        st.dataframe(eps_table[["Reported EPS", "近四季EPS"]])
+                        st.write("近5年收盤價，最後5筆")
+                        st.dataframe(river_price[["Close"]].tail(5))
+                        st.write("股價與近四季EPS對齊後，最後5筆")
                     st.dataframe(river.tail(5))
 # =========================
 # 4. 技術分析判讀
