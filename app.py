@@ -514,6 +514,35 @@ def _highlight_risk(df, current, support_levels, resistance_levels,
     return highlights, risks
 
 
+@st.cache_data(ttl=1800, show_spinner=False)
+def _stock_news(code, name):
+    """個股新聞：Google News RSS 標題+連結（不轉載內文），快取 30 分鐘。"""
+    import xml.etree.ElementTree as _ET
+    from urllib.parse import quote as _quote
+    _q = _quote(f"{code} {name} 股票")
+    _url = (f"https://news.google.com/rss/search?q={_q}"
+            "&hl=zh-TW&gl=TW&ceid=TW:zh-Hant")
+    try:
+        _req = Request(_url, headers={"User-Agent": "Mozilla/5.0"})
+        with urlopen(_req, timeout=10) as _r:
+            _root = _ET.fromstring(_r.read())
+    except Exception:
+        return []
+    _items = []
+    for _item in _root.iter("item"):
+        _title = (_item.findtext("title") or "").strip()
+        _link = (_item.findtext("link") or "").strip()
+        _date = (_item.findtext("pubDate") or "").strip()
+        _src_el = _item.find("source")
+        _src = (_src_el.text or "").strip() if _src_el is not None else ""
+        if _title and _link:
+            _items.append({"title": _title, "link": _link,
+                           "date": _date, "source": _src})
+        if len(_items) >= 8:
+            break
+    return _items
+
+
 @st.cache_data(ttl=86400, show_spinner=False)
 def _eps_table(symbol):
     try:
@@ -1084,6 +1113,42 @@ if page in ["個股概況", "技術分析"]:
                                 _row["自營商買賣超"], _row["合計買賣超"]],
             }), hide_index=True, width="stretch")
             st.caption(f"資料日期 {_row['日期']:%Y-%m-%d}，來源：{_src}。")
+
+        st.subheader("指標與成交量")
+        _k_ser, _d_ser = _kd_series(df)
+        _rsi_now = float(_rsi_series(df["Close"]).iloc[-1])
+        _vol5 = float(df["Volume"].tail(5).mean())
+        _vol20 = float(df["Volume"].tail(20).mean())
+        _vol_ratio = (volume / _vol5) if _vol5 else float("nan")
+        _ma20_now = float(df["Close"].rolling(20).mean().iloc[-1])
+        _bias20 = ((latest_price - _ma20_now) / _ma20_now * 100
+                   if pd.notna(_ma20_now) and _ma20_now else float("nan"))
+        _dif_now = float(df["DIF"].iloc[-1]) if "DIF" in df else float("nan")
+        st.html(f"""
+        <div class="field-grid">
+          <div><div class="lab">RSI(14)</div><div class="val">{_rsi_now:.1f}</div></div>
+          <div><div class="lab">KD</div><div class="val">K {float(_k_ser.iloc[-1]):.1f}／D {float(_d_ser.iloc[-1]):.1f}</div></div>
+          <div><div class="lab">MACD DIF</div><div class="val">{_dif_now:+.2f}</div></div>
+          <div><div class="lab">月線乖離</div><div class="val">{_bias20:+.2f}%</div></div>
+          <div><div class="lab">今日量（張）</div><div class="val">{volume / 1000:,.0f}</div></div>
+          <div><div class="lab">量比（對5日均量）</div><div class="val">{_vol_ratio:.2f} 倍</div></div>
+          <div><div class="lab">5日均量（張）</div><div class="val">{_vol5 / 1000:,.0f}</div></div>
+          <div><div class="lab">20日均量（張）</div><div class="val">{_vol20 / 1000:,.0f}</div></div>
+        </div>
+        """)
+        st.caption("指標依日K計算，僅供參考，不構成投資建議。")
+
+        st.subheader("個股新聞")
+        with st.spinner("查詢新聞…"):
+            _news = _stock_news(shown_code, display_name)
+        if not _news:
+            st.info("新聞暫時無法取得，請稍後再試。")
+        else:
+            for _n in _news:
+                _meta = "・".join(x for x in (_n["source"], _n["date"][:25]) if x)
+                st.markdown(f"- [{_n['title']}]({_n['link']})" + (f"  \n  {_meta}" if _meta else ""))
+            st.caption("新聞標題來自各媒體，點標題看原文；本站不轉載內文，內容以原媒體為準。")
+
 def _recent_days(count=10):
     _days = pd.DatetimeIndex(df.index).normalize().unique().sort_values()
     return tuple(d.strftime("%Y-%m-%d") for d in _days[-count:])
