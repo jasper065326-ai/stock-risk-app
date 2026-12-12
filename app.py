@@ -244,14 +244,14 @@ if _user_email and st.session_state.get("cloud_loaded_for") != _user_email:
     st.session_state["cloud_loaded_for"] = _user_email
 
 # Cookie 同意（20 項合規基本要求）：只用維持運作的必要 Cookie，不放追蹤/廣告
-if "cookie_choice" not in st.session_state:
+if "cookie_choice" not in st.session_state and not st.query_params.get("cookie"):
     st.info("本站只使用維持網站運作的必要 Cookie，不放廣告追蹤。詳見頁尾 Cookie 政策。")
     _c1, _c2 = st.columns(2)
     if _c1.button("同意", width="stretch"):
-        st.session_state["cookie_choice"] = "all"
+        st.session_state["cookie_choice"] = "all"; st.query_params["cookie"] = "1"
         st.rerun()
     if _c2.button("僅必要", width="stretch"):
-        st.session_state["cookie_choice"] = "necessary"
+        st.session_state["cookie_choice"] = "necessary"; st.query_params["cookie"] = "1"
         st.rerun()
 
 # =========================
