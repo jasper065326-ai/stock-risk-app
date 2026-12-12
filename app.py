@@ -1392,8 +1392,7 @@ if page in ["個股概況", "技術分析"]:
     _show_neck = "頸線" in _ov
     _show_fib = "費波那契" in _ov
     _show_smc = "SMC" in _ov
-    _ma_dots = {"MA5": "🟠", "MA10": "🔵", "MA20": "🔷",
-                "MA60": "🟣", "MA120": "🟤", "MA240": "⚪"}
+        _ma_colors = {"MA5": "orange", "MA10": "blue", "MA20": "violet", "MA60": "purple", "MA120": "gray", "MA240": "gray"}
     show_ma = st.pills(
         "均線", list(_ma_dots),
         default=["MA5", "MA10", "MA20", "MA60"],
