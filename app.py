@@ -2361,6 +2361,16 @@ if page == "基本財報":
                                                 "doubleClick": False})
                         st.caption("毛利率／營益率／淨利率依季財報計算，來源：Yahoo Finance，僅供參考。")
 
+                with st.expander("除權除息（點選展開）", expanded=False):
+                    try:
+                        _div = pd.DataFrame(requests.get("https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL", timeout=15).json())
+                        _div = _div[_div["Code"] == shown_code]
+                        if _div.empty:
+                            st.info("近期無除權除息資料。")
+                        else:
+                            st.dataframe(_div[["Date", "Name", "Exdividend", "CashDividend"]].rename(columns={"Date": "日期", "Name": "名稱", "Exdividend": "權息", "CashDividend": "現金股利"}), hide_index=True, width="stretch")
+                    except Exception:
+                        st.info("除權除息資料暫時無法取得。")
                 with st.expander("同業比較（點選展開）", expanded=False):
                     _imap2 = _industry_map()
                     _sec2 = _imap2.get(code)
