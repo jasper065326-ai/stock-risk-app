@@ -551,7 +551,7 @@ code = st.session_state["stock_code"]
 
 # 我的最愛（點一下加入/移除，點晶片切換；只存在本次瀏覽，不登入、不存個資）
 if "watchlist" not in st.session_state:
-    st.session_state["watchlist"] = ["2330", "4174", "6812"]
+    st.session_state["watchlist"] = []
 _watch = st.session_state["watchlist"]
 _current = code.split(".")[0]
 _fav_cols = st.columns([2, 3])
@@ -564,6 +564,8 @@ else:
     if _fav_cols[1].button(f"☆ 加入最愛 {_current}", width="stretch", type="primary"):
         _watch.append(_current)
         st.rerun()
+if not _watch:
+    st.caption("還沒有最愛：查到想追蹤的股票，點上方「☆ 加入最愛」就會出現在這裡，點一下就能切換。")
 for _row_start in range(0, len(_watch), 3):
     _chip_cols = st.columns(3)
     for _col, _wcode in zip(_chip_cols, _watch[_row_start:_row_start + 3]):
