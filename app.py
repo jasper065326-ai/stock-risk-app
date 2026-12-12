@@ -1048,12 +1048,10 @@ with st.expander("我的最愛管理（點開展開）", expanded=False):
         st.session_state["watchlist"] = [c for c in _watch if c not in _remove]
         st.rerun()
 
-timeframe = st.radio(
-    "選擇K線週期",
+timeframe = st.pills(
+    "K線週期（左右滑動）",
     ["5分", "15分", "30分", "60分", "日K", "週K", "月K"],
-    horizontal=True,
-    index=4
-)
+    default="日K", key="timeframe_pills") or "日K"
 
 settings = {
     "5分": ("5d", "5m"),
@@ -1628,8 +1626,9 @@ if page in ["個股概況", "技術分析"]:
     else:
         _chart_config = {"displayModeBar": False, "scrollZoom": False,
                          "doubleClick": False}
-    st.selectbox("畫筆（下拉選擇）", ["✖ 關閉", "╱ 直線", "▭ 方框", "○ 圓形",
-                          "🖊 自由畫", "🧽 橡皮擦"], key="draw_tool")
+    st.pills("畫筆（左右滑動）", ["✖ 關閉", "╱ 直線", "▭ 方框", "○ 圓形",
+                          "🖊 自由畫", "🧽 橡皮擦"],
+             default="✖ 關閉", key="draw_tool")
     st.plotly_chart(fig, width="stretch", config=_chart_config)
 
     st.caption(f"支撐 {support:.2f}｜壓力 {resistance:.2f}（最近 20 根 K 線）")
