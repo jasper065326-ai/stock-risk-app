@@ -1405,7 +1405,8 @@ if page in ["個股概況", "技術分析"]:
         st.caption("在圖上拖曳作畫；橡皮擦點一下要刪的圖形。"
                    "切換股票或重新整理後畫的線會消失。")
 
-    chart_data = df.tail(45)
+    chart_data = df.tail(120)
+    chart_data = chart_data.copy(); chart_data.index = [str(_d)[:10] for _d in chart_data.index]
     chart_data = chart_data[
         chart_data[["Open", "High", "Low", "Close"]].notna().all(axis=1)
     ]
