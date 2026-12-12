@@ -1329,7 +1329,7 @@ if page == "基本財報":
                     if v is None or (isinstance(v, float) and pd.isna(v)):
                         return "—"
                     if kind == "pct":
-                        return f"{v * 100:.2f}%"
+                        return f"{v:.2f}%" if abs(v) > 1 else f"{v * 100:.2f}%"
                     if kind == "big":
                         if abs(v) >= 1e12:
                             return f"{v / 1e12:.2f} 兆"
@@ -1366,16 +1366,24 @@ if page == "基本財報":
                 if _annual is None or _annual.empty:
                     st.info("近年財報暫時無法取得，請稍後再試。")
                 else:
-                    _rows = {"Total Revenue": "營收", "Gross Profit": "毛利",
-                             "Operating Income": "營業利益",
-                             "Net Income": "淨利", "Diluted EPS": "EPS（稀釋）"}
+                    _rows = {}
+                    for _aliases, _zh in (
+                            (("Total Revenue", "Operating Revenue"), "營收"),
+                            (("Gross Profit",), "毛利"),
+                            (("Operating Income",), "營業利益"),
+                            (("Net Income", "Net Income Common Stockholders"), "淨利"),
+                            (("Diluted EPS", "Basic EPS"), "EPS")):
+                        for _a in _aliases:
+                            if _a in _annual.index:
+                                _rows[_a] = _zh
+                                break
                     _cols = list(_annual.columns[:4])
                     _table = {}
                     for _en, _zh in _rows.items():
                         if _en in _annual.index:
                             _table[_zh] = [
                                 (f"{_annual.loc[_en, c] / 1e8:,.1f} 億"
-                                 if _en != "Diluted EPS"
+                                 if "EPS" not in _en
                                  else f"{_annual.loc[_en, c]:,.2f}")
                                 if pd.notna(_annual.loc[_en, c]) else "—"
                                 for c in _cols]
@@ -1386,18 +1394,22 @@ if page == "基本財報":
                                    for c in _cols]).T,
                             width="stretch")
                         st.caption("金額單位：新台幣億元（EPS 為元）。來源：Yahoo Finance 公開財報資料，僅供參考。")
-                    if "Total Revenue" in _annual.index and "Net Income" in _annual.index:
+                    _rev_key = next((k for k in ("Total Revenue", "Operating Revenue")
+                                     if k in _annual.index), None)
+                    _net_key = next((k for k in ("Net Income", "Net Income Common Stockholders")
+                                     if k in _annual.index), None)
+                    if _rev_key and _net_key:
                         _years = [pd.Timestamp(c).strftime("%Y")
                                   for c in reversed(_cols)]
                         _fig_fin = go.Figure()
                         _fig_fin.add_trace(go.Bar(
                             x=_years, name="營收（億）",
-                            y=[_annual.loc["Total Revenue", c] / 1e8
+                            y=[_annual.loc[_rev_key, c] / 1e8
                                for c in reversed(_cols)],
                             marker_color="#1976d2"))
                         _fig_fin.add_trace(go.Bar(
                             x=_years, name="淨利（億）",
-                            y=[_annual.loc["Net Income", c] / 1e8
+                            y=[_annual.loc[_net_key, c] / 1e8
                                for c in reversed(_cols)],
                             marker_color="#d32f2f"))
                         _fig_fin.update_layout(
@@ -1487,7 +1499,12 @@ if page == "基本財報":
                     river_fig.update_layout(
                         hovermode="x unified"
                     )
-                    st.plotly_chart(river_fig, width="stretch")
+                    river_fig.update_xaxes(fixedrange=True)
+                    river_fig.update_yaxes(fixedrange=True)
+                    st.plotly_chart(river_fig, width="stretch",
+                                    config={"displayModeBar": False,
+                                            "scrollZoom": False,
+                                            "doubleClick": False})
                     with st.expander("詳細數據"):
                         st.write("每季每股盈餘")
                         st.dataframe(eps_table[["Reported EPS", "近四季EPS"]])
@@ -1552,7 +1569,58 @@ if page == "技術分析":
         elif h2 < 0 and h2 > h1:
             st.write("綠柱縮短：負向動能減弱")
 
-    st.caption("技術指標僅供分析，不代表必然漲跌。")
+    st.subheader("技術分析判讀")
+    _k_ser, _d_ser = _kd_series(df)
+    _rsi_now = float(_rsi_series(df["Close"]).iloc[-1])
+    _k_now, _d_now = float(_k_ser.iloc[-1]), float(_d_ser.iloc[-1])
+    _vol5 = float(df["Volume"].tail(5).mean())
+    _vol_ratio = (volume / _vol5) if _vol5 else float("nan")
+    _hi20 = float(df["High"].tail(20).max())
+    _lo20 = float(df["Low"].tail(20).min())
+    _sup_lv, _res_lv = _support_resistance_levels(df, latest_price)
+    _score = 0
+    _notes = []
+    if pd.notna(last["MA20"]) and latest_price > last["MA20"]:
+        _score += 1; _notes.append(f"🔴 股價在月線（{last['MA20']:.2f}）之上，短線偏多")
+    elif pd.notna(last["MA20"]):
+        _score -= 1; _notes.append(f"🟢 股價在月線（{last['MA20']:.2f}）之下，短線偏弱")
+    if pd.notna(last["MA60"]) and latest_price > last["MA60"]:
+        _score += 1; _notes.append(f"🔴 股價在季線（{last['MA60']:.2f}）之上，中線趨勢向上")
+    elif pd.notna(last["MA60"]):
+        _score -= 1; _notes.append(f"🟢 股價在季線（{last['MA60']:.2f}）之下，中線趨勢向下")
+    if _rsi_now >= 70:
+        _score -= 1; _notes.append(f"🟡 RSI {_rsi_now:.1f} 進入過熱區，追高風險上升")
+    elif _rsi_now <= 30:
+        _score += 1; _notes.append(f"🟡 RSI {_rsi_now:.1f} 進入超賣區，短線跌深")
+    else:
+        _notes.append(f"RSI {_rsi_now:.1f}，動能中性")
+    if _k_now > _d_now:
+        _score += 1; _notes.append(f"🔴 KD 黃金交叉（K {_k_now:.1f} > D {_d_now:.1f}）")
+    else:
+        _score -= 1; _notes.append(f"🟢 KD 死亡交叉（K {_k_now:.1f} < D {_d_now:.1f}）")
+    if _k_now <= 20:
+        _notes.append("🟡 K 值在 20 以下低檔區")
+    if last["DIF"] > last["Signal"]:
+        _score += 1; _notes.append("🔴 MACD 在訊號線之上")
+    else:
+        _score -= 1; _notes.append("🟢 MACD 在訊號線之下")
+    if pd.notna(_vol_ratio):
+        if _vol_ratio >= 1.5 and change > 0:
+            _score += 1; _notes.append(f"🔴 量比 {_vol_ratio:.2f} 倍且收紅，量價配合")
+        elif _vol_ratio >= 1.5 and change < 0:
+            _score -= 1; _notes.append(f"🟢 量比 {_vol_ratio:.2f} 倍且收黑，賣壓較重")
+        else:
+            _notes.append(f"量比 {_vol_ratio:.2f} 倍，量能平穩")
+    _notes.append(f"近 20 日高點 {_hi20:,.2f}、低點 {_lo20:,.2f}")
+    if _sup_lv:
+        _notes.append(f"下方支撐 {_sup_lv[0]:,.2f}（距現價 {(latest_price / _sup_lv[0] - 1) * 100:+.1f}%）")
+    if _res_lv:
+        _notes.append(f"上方壓力 {_res_lv[0]:,.2f}（距現價 {(latest_price / _res_lv[0] - 1) * 100:+.1f}%）")
+    for _n in _notes:
+        st.write(f"・{_n}")
+    _verdict = ("偏多" if _score >= 2 else "偏空" if _score <= -2 else "中性整理")
+    st.markdown(f"**綜合判讀：{_verdict}**（訊號分數 {_score:+d}，系統依均線／RSI／KD／MACD／量價自動整理）")
+    st.caption("技術指標僅供分析，不代表必然漲跌，不構成投資建議。")
 
 # =========================
 # 5. 資金管理
