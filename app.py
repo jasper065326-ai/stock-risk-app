@@ -1741,8 +1741,9 @@ if page in ["個股概況", "技術分析"]:
                                        "resetScale", "toImage"],
         }
     else:
-        _chart_config = {"displayModeBar": False, "scrollZoom": False,
-                         "doubleClick": False}
+        fig.update_layout(dragmode="pan")
+        _chart_config = {"displayModeBar": True, "scrollZoom": True,
+                         "doubleClick": "reset"}
     st.plotly_chart(fig, width="stretch", config=_chart_config)
 
     st.caption(f"支撐 {support:.2f}｜壓力 {resistance:.2f}（最近 20 根 K 線）")
