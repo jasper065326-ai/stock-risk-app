@@ -870,10 +870,13 @@ def _tdcc_holders(code):
         import io as _io
         _resp = requests.get(
             "https://smart.tdcc.com.tw/opendata/getOD.ashx?id=1-5",
-            timeout=30, headers={"User-Agent": "Mozilla/5.0"})
+            timeout=60, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
         _resp.raise_for_status()
-        _df = pd.read_csv(_io.StringIO(_resp.content.decode("utf-8-sig")),
-                          dtype=str)
+        try:
+            _text = _resp.content.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            _text = _resp.content.decode("big5", errors="ignore")
+        _df = pd.read_csv(_io.StringIO(_text), dtype=str)
         _df.columns = [c.strip() for c in _df.columns]
         _sub = _df[_df.iloc[:, 1].astype(str).str.strip() == code]
         if _sub.empty:
@@ -2105,7 +2108,7 @@ if page == "基本財報":
                             index=[pd.Timestamp(c).strftime("%Y") + "年"
                                    for c in _cols]).T,
                             width="stretch")
-                        st.caption("金額單位：新台幣億元（EPS 為元）。來源：Yahoo Finance 公開財報資料，僅供參考。")
+                        st.caption(f"金額單位：{'美元' if _is_us else '新台幣'}億元（EPS 為{'美元' if _is_us else '元'}）。來源：Yahoo Finance 公開財報資料，僅供參考。")
                     _rev_key = next((k for k in ("Total Revenue", "Operating Revenue")
                                      if k in _annual.index), None)
                     _net_key = next((k for k in ("Net Income", "Net Income Common Stockholders")
