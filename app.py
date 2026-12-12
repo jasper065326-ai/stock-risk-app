@@ -1989,6 +1989,17 @@ if page == "法人動態":
                                     "scrollZoom": False, "doubleClick": False})
         _net5 = float(_insti["合計買賣超"].tail(5).sum())
         _direction = "買超" if _net5 > 0 else "賣超" if _net5 < 0 else "持平"
+        with st.expander("法人買賣超排行（個股／ETF）", expanded=False):
+            _sd3 = _screener_data(str(pd.Timestamp.now().date()))
+            if _sd3.empty:
+                st.info("排行資料暫時無法取得。")
+            else:
+                _cat = st.selectbox("分類", ["個股", "ETF"], key="insti_cat")
+                _f = _sd3[_sd3["代號"].str.startswith("00")] if _cat == "ETF" else _sd3[~_sd3["代號"].str.startswith("00")]
+                st.markdown("**買超前 10**")
+                st.dataframe(_f.nlargest(10, "法人買賣超（張）")[["代號", "名稱", "法人買賣超（張）"]], hide_index=True, width="stretch")
+                st.markdown("**賣超前 10**")
+                st.dataframe(_f.nsmallest(10, "法人買賣超（張）")[["代號", "名稱", "法人買賣超（張）"]], hide_index=True, width="stretch")
         st.subheader("籌碼健檢")
         st.write(f"三大法人近 {min(5, len(_insti))} 日合計{_direction} "
                  f"{abs(_net5):,.0f} 張；最新一日外資買賣超 "
