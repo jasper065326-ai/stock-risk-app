@@ -72,6 +72,7 @@ st.html(
     [data-testid="stPills"] button {{ white-space: nowrap !important;
       flex: 0 0 auto !important; padding: 0.05rem 0.45rem !important;
       font-size: 0.75rem !important; min-height: 1.4rem !important; }}
+    .block-container {{ padding-top: 3.5rem !important; }}
     [data-testid="stPills"] label {{ display: none !important; }}
     [data-testid="stButtonGroup"] {{ flex-wrap: nowrap !important;
       overflow-x: auto !important; scrollbar-width: none;
@@ -1392,7 +1393,7 @@ if page in ["個股概況", "技術分析"]:
     _show_neck = "頸線" in _ov
     _show_fib = "費波那契" in _ov
     _show_smc = "SMC" in _ov
-    _ma_colors = {"MA5": "orange", "MA10": "blue", "MA20": "violet", "MA60": "purple", "MA120": "gray", "MA240": "gray"}
+    _ma_colors = {"MA5": "orange", "MA10": "blue", "MA20": "blue", "MA60": "violet", "MA120": "gray", "MA240": "gray"}
     show_ma = st.pills(
         "均線", list(_ma_colors),
         default=["MA5", "MA10", "MA20", "MA60"],
