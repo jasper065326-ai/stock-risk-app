@@ -3117,6 +3117,7 @@ if page == "模擬交易":
     if "paper_cash" not in st.session_state:
         st.session_state["paper_cash"] = 1000000.0
         st.session_state["paper_hold"] = {}; st.session_state.setdefault("paper_log", [])
+    st.metric("資產淨值（現金＋持股成本）", f"{st.session_state['paper_cash'] + sum(v[0]*v[1]*1000 for v in st.session_state.get('paper_hold',{}).values()):,.0f}")
     st.metric("虛擬現金", f"{st.session_state['paper_cash']:,.0f}")
     _pc = st.columns(3)
     _qty = _pc[0].number_input("張數", min_value=1, value=1, key="paper_qty")
