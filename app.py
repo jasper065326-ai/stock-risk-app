@@ -2352,6 +2352,24 @@ if page == "基本財報":
                                             "doubleClick": False})
                     st.caption("毛利率／營益率／淨利率依季財報計算，來源：Yahoo Finance，僅供參考。")
 
+                st.subheader("同業比較")
+                _imap2 = _industry_map()
+                _sec2 = _imap2.get(code)
+                if not _sec2:
+                    st.info("此股無產業分類資料（美股／ETF／上櫃），同業比較不適用。")
+                else:
+                    _sd = _screener_data(str(pd.Timestamp.now().date()))
+                    if _sd.empty:
+                        st.info("同業資料暫時無法取得。")
+                    else:
+                        _sd["產業"] = _sd["代號"].map(_imap2)
+                        _peer = _sd[_sd["產業"] == _sec2].copy()
+                        _peer = _peer.sort_values("本益比")
+                        st.caption(f"{_sec2}產業共 {len(_peer)} 檔，依本益比排序；"
+                                   "本益比低不代表便宜，請搭配成長與風險看。")
+                        st.dataframe(_peer[["代號", "名稱", "本益比", "殖利率%",
+                                            "股價淨值比", "月營收年增%"]].head(20),
+                                     hide_index=True, width="stretch")
                 st.subheader("本益比河流圖")
 
                 eps_table = _eps_table(symbol)
