@@ -1718,9 +1718,9 @@ if page in ["個股概況", "技術分析"]:
                                showarrow=False,
                                font=dict(color="#1565c0", size=12),
                                row=1, col=1)
-    fig.update_xaxes(fixedrange=True, nticks=5, showline=True,
+    fig.update_xaxes(fixedrange=False, nticks=5, showline=True,
                      linecolor="rgba(128,128,128,0.5)", mirror=True)
-    fig.update_yaxes(fixedrange=True, showline=True,
+    fig.update_yaxes(fixedrange=False, showline=True,
                      linecolor="rgba(128,128,128,0.5)", mirror=True,
                      gridcolor="rgba(128,128,128,0.18)")
     if _draw_mode:
