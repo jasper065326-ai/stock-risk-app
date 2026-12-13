@@ -40,7 +40,7 @@ st.set_page_config(
 st.html(
     f"""
     <style>
-    .block-container {{ padding: 0.1rem 0.6rem 2rem; max-width: 860px; }}
+    .block-container {{ padding: 0.1rem 0.6rem 2rem; max-width: 1200px; }}
     header[data-testid="stHeader"], [data-testid="stToolbar"],
     [data-testid="stDecoration"] {{ display: none !important; }}
     [data-testid="stVerticalBlock"] {{ gap: 0.8rem; }}
