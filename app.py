@@ -961,6 +961,10 @@ def _eps_table(symbol):
         return pd.DataFrame()
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def _dividend_table():
+    return pd.DataFrame(requests.get("https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL", timeout=15).json())
+
 stock_names = {
     "2330": "台積電",
     "2317": "鴻海",
@@ -2278,7 +2282,7 @@ if page == "基本財報":
 
                 with st.expander("除權除息（點選展開）", expanded=False):
                     try:
-                        _div = pd.DataFrame(requests.get("https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL", timeout=15).json())
+                        _div = _dividend_table()
                         _div = _div[_div["Code"] == shown_code].copy()
                         _div["CashDividend"] = pd.to_numeric(_div["CashDividend"], errors="coerce").round(2)
                         _div["Date"] = _div["Date"].astype(str).map(lambda d: f"{int(d[:3])+1911}-{d[3:5]}-{d[5:7]}" if len(d)==7 and d.isdigit() else d)
