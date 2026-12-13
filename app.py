@@ -1421,7 +1421,7 @@ if page in ["個股概況", "技術分析"]:
             x=chart_data.index,
             y=chart_data["Signal"],
             name="訊號線",
-            line=dict(color="#64b5f6", width=2)
+            line=dict(color="#64b5f6", width=1)
         ),
         row=_macd_row,
         col=1
