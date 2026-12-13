@@ -3069,7 +3069,7 @@ if page == "加密貨幣":
                 _chg = (_cp / _pp - 1) * 100 if _pp else 0
         if _cp is not None:
             _cc = st.columns([3, 2])
-            _cc[0].markdown(f"**{_cname} {_coin}/USDT**  \n{_cp:,.2f}　{_chg:+.2f}%")
+            _cc[0].markdown(f"**{_cname} {_coin}/USDT**  \n{_cp:,.8f}".rstrip("0").rstrip(".") + f"　{_chg:+.2f}%")
             if _cc[1].button("看K線", key=f"crypto_k_{_coin}", width="stretch"):
                 st.session_state["stock_code"] = _coin
                 st.session_state["page_choice"] = "個股概況"; st.rerun()
