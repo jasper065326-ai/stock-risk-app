@@ -2346,6 +2346,7 @@ if page == "基本財報":
                             right_index=True,
                             direction="backward"
                         )
+                        river = river[river["近四季EPS"] > 0]
                         river["本益比"] = river["Close"] / river["近四季EPS"]
 
                 
