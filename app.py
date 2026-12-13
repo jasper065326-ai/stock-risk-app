@@ -105,7 +105,7 @@ _tc.title("J台股看盤")
 if _rc.button("🔄 重新整理"):
     st.cache_data.clear()
     st.rerun()
-_NAV_PAGES = ["大盤總覽", "個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "選股器", "ETF分類", "資金管理", "模擬交易"]
+_NAV_PAGES = ["大盤總覽", "個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "選股器", "ETF分類", "加密貨幣", "資金管理", "模擬交易"]
 _OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報"}
 if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
     st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
@@ -1110,8 +1110,9 @@ _amplitude = (high_price - low_price) / prev_price * 100 if prev_price else 0.0
 _vs_ma60 = ((latest_price - _ma60_now) / _ma60_now * 100
             if pd.notna(_ma60_now) and _ma60_now else float("nan"))
 _vs_ma60_text = f"{_vs_ma60:+.2f}%" if pd.notna(_vs_ma60) else "—"
+_is_crypto = shown_code in ("BTC", "ETH", "SOL", "XRP", "DOGE")
 _is_us = bool(symbol) and not str(symbol).endswith((".TW", ".TWO"))
-_market_label = ("美股（USD）" if _is_us else
+_market_label = ("加密貨幣（USD）" if _is_crypto else "美股（USD）" if _is_us else
                  "上市" if str(symbol).endswith(".TW") else "上櫃")
 st.html(
     f"""
@@ -1125,7 +1126,7 @@ st.html(
       <div><div class="lab">昨收</div><div class="val">{prev_price:,.2f}</div></div>
       <div><div class="lab">最高</div><div class="val">{high_price:,.2f}</div></div>
       <div><div class="lab">最低</div><div class="val">{low_price:,.2f}</div></div>
-      <div><div class="lab">成交量（張）</div><div class="val">{volume / 1000:,.0f}</div></div>
+      <div><div class="lab">成交量（{"顆" if _is_crypto else "張"}）</div><div class="val">{volume if _is_crypto else volume / 1000:,.0f}</div></div>
       <div><div class="lab">振幅</div><div class="val">{_amplitude:.2f}%</div></div>
       <div><div class="lab">離季線</div><div class="val">{_vs_ma60_text}</div></div>
       <div><div class="lab">{_market_label}・資料日期</div>
@@ -3098,6 +3099,32 @@ if page == "資金管理":
                     file_name=f"J台股看盤_資金管理_{shown_code}.xlsx",
                     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
+
+if page == "加密貨幣":
+    st.header("加密貨幣")
+    st.caption("OKX式架構：現貨看盤／合約概念／跟單概念／模擬交易。本站只顯示公開行情與模擬，不真下單、不代客操作；真交易需用戶自己的交易所帳戶與授權。")
+    _cat_cols = st.columns(4)
+    for _i, _cat in enumerate(["現貨", "合約", "跟單", "模擬交易"]):
+        if _cat_cols[_i].button(_cat, key=f"crypto_cat_{_cat}", width="stretch"):
+            if _cat == "模擬交易":
+                st.session_state["page_choice"] = "模擬交易"; st.rerun()
+            st.session_state["crypto_cat"] = _cat
+    _cat_now = st.session_state.get("crypto_cat", "現貨")
+    if _cat_now == "合約":
+        st.info("合約：永續合約可做多/做空與槓桿，風險高。本站先做概念與模擬，不開放真合約。")
+    elif _cat_now == "跟單":
+        st.info("跟單：複製交易專家下單，專家賺分潤、跟單者承擔虧損。本站先記錄概念，不開放真跟單。")
+    for _coin, _cname in [("BTC","比特幣"),("ETH","以太幣"),("SOL","Solana"),("XRP","瑞波幣"),("DOGE","狗狗幣")]:
+        _sym, _cdf = get_daily_history(_coin)
+        if _cdf is not None and len(_cdf) >= 2:
+            _cp = float(_cdf["Close"].iloc[-1]); _pp = float(_cdf["Close"].iloc[-2])
+            _chg = (_cp / _pp - 1) * 100 if _pp else 0
+            _cc = st.columns([3, 2])
+            _cc[0].markdown(f"**{_cname} {_coin}/USDT**  \n{_cp:,.2f}　{_chg:+.2f}%")
+            if _cc[1].button("看K線", key=f"crypto_k_{_coin}", width="stretch"):
+                st.session_state["stock_code"] = _coin
+                st.session_state["page_choice"] = "個股概況"; st.rerun()
+    st.caption("行情來源：Yahoo Finance 公開資料，加密貨幣無官方來源，僅供參考。")
 
 if page == "模擬交易":
     st.header("模擬交易"); st.subheader(f"{shown_code} 現價 {latest_price:,.2f}")
