@@ -1385,10 +1385,10 @@ if page in ["個股概況", "技術分析"]:
     )
 
     ma_colors = {
-        "MA5": "orange",
-        "MA10": "deepskyblue",
-        "MA20": "blue",
-        "MA60": "purple",
+        "MA5": "#e8a33d",
+        "MA10": "#5aa9c9",
+        "MA20": "#7a8fc7",
+        "MA60": "#9a7bb8",
         "MA120": "brown",
         "MA240": "gray"
     }
@@ -1399,14 +1399,14 @@ if page in ["個股概況", "技術分析"]:
                 x=chart_data.index,
                 y=chart_data[ma],
                 name=ma,
-                line=dict(color=ma_colors[ma], width=1.4)
+                line=dict(color=ma_colors[ma], width=1.1)
             ),
             row=1,
             col=1
         )
 
     volume_colors = [
-        "red" if c >= o else "green"
+        "rgba(211,47,47,0.55)" if c >= o else "rgba(46,125,50,0.55)"
         for o, c in zip(
             chart_data["Open"],
             chart_data["Close"]
@@ -1424,7 +1424,7 @@ if page in ["個股概況", "技術分析"]:
         row=2,
         col=1
     )
-    for _mv, _mvc in ((5, "deepskyblue"), (20, "orange")):
+    for _mv, _mvc in ((5, "#5aa9c9"), (20, "#e8a33d")):
         fig.add_trace(go.Scatter(
             x=chart_data.index,
             y=df["Volume"].rolling(_mv).mean().reindex(chart_data.index),
@@ -1432,7 +1432,7 @@ if page in ["個股概況", "技術分析"]:
             line=dict(color=_mvc, width=1.2)), row=2, col=1)
 
     macd_colors = [
-        "red" if value >= 0 else "green"
+        "rgba(211,47,47,0.55)" if value >= 0 else "rgba(46,125,50,0.55)"
         for value in chart_data["Histogram"]
     ]
 
@@ -1453,7 +1453,7 @@ if page in ["個股概況", "技術分析"]:
             x=chart_data.index,
             y=chart_data["DIF"],
             name="DIF",
-            line=dict(color="orange")
+            line=dict(color="#e8a33d", width=1.4)
         ),
         row=_macd_row,
         col=1
@@ -1464,7 +1464,7 @@ if page in ["個股概況", "技術分析"]:
             x=chart_data.index,
             y=chart_data["Signal"],
             name="訊號線",
-            line=dict(color="blue")
+            line=dict(color="#7a8fc7", width=1.4)
         ),
         row=_macd_row,
         col=1
@@ -1525,7 +1525,7 @@ if page in ["個股概況", "技術分析"]:
         fig.update_yaxes(range=[0, 100], nticks=3, row=3, col=1)
 
     fig.update_layout(
-        height=980 if _is_tech else 920,
+        height=840 if _is_tech else 780,
         autosize=True,
         xaxis_rangeslider_visible=False,
         dragmode=False,
@@ -1665,6 +1665,10 @@ if page in ["個股概況", "技術分析"]:
                                row=1, col=1)
     fig.update_xaxes(fixedrange=True, nticks=5, showline=True,
                      linecolor="rgba(128,128,128,0.5)", mirror=True)
+    _tick_idx = list(range(0, len(chart_data), max(1, len(chart_data) // 5)))[:6]
+    fig.update_xaxes(tickmode="array",
+                     tickvals=[chart_data.index[i] for i in _tick_idx],
+                     ticktext=[str(chart_data.index[i])[5:] for i in _tick_idx])
     fig.update_yaxes(fixedrange=True, showline=True,
                      linecolor="rgba(128,128,128,0.5)", mirror=True,
                      gridcolor="rgba(128,128,128,0.18)")
