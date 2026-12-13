@@ -48,4 +48,22 @@ server_metadata_url = "https://accounts.google.com/.well-known/openid-configurat
 存檔後 app 會自動重啟，登入區塊即生效。
 
 ## 資料範圍（與隱私政策一致）
-只存 email、最愛、筆記、鬧鈴；不存密碼；使用者可在站內刪除全部資料。
+只存 email、最愛、筆記、到價鬧鈴。均線週期和規則提醒放在鬧鈴那一欄裡面，不另外建欄位。
+不存密碼、不存金鑰、不存模擬交易。模擬交易只留在使用者當次瀏覽。
+使用者可在站內「我的資料」查看、下載 JSON（模擬持股另有 CSV）、從檔案匯回，或刪除全部資料並登出。
+
+## 資料隔離（多半不用再執行 SQL）
+上面第 1 步的 SQL 已經打開 Row Level Security，而且沒有建立公開的讀取規則。
+這樣一來，拿著公開的 anon key 也讀不到任何一列。
+
+本站只用 service_role key，而且只放在 Streamlit Secrets，由伺服器送出，不會出現在瀏覽器或紀錄。
+service_role 會跳過 Row Level Security，所以程式每次讀、寫、刪都只允許「現在登入的那個 email」，不能指定別人的帳號。
+
+若你當初就是照第 1 步建表，不必再執行任何 SQL。
+若資料表是更早建立、不確定有沒有打開隔離，才到 SQL Editor 執行這一行：
+
+```sql
+alter table public.user_data enable row level security;
+```
+
+不要新增允許所有人讀取的 policy。不要把 service_role key 貼進網頁、聊天或 GitHub。

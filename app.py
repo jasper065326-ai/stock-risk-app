@@ -6,6 +6,7 @@ import math
 import time
 from plotly.subplots import make_subplots
 import json
+import re
 import requests
 from urllib.request import Request, urlopen
 from concurrent.futures import ThreadPoolExecutor
@@ -171,7 +172,7 @@ _tc.title("J台股看盤")
 if _rc.button("🔄 重新整理"):
     st.cache_data.clear()
     st.rerun()
-_NAV_PAGES = ["大盤總覽", "加密貨幣", "個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "選股器", "ETF分類", "資金管理", "模擬交易"]
+_NAV_PAGES = ["大盤總覽", "加密貨幣", "個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "選股器", "ETF分類", "資金管理", "模擬交易", "我的資料"]
 _OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報"}
 if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
     st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
@@ -194,6 +195,235 @@ with st.container(key="nav_scroll"):
 # 只存：email、最愛、筆記、鬧鈴。設定步驟見 docs/login-setup.md
 # =========================
 
+
+_EMAIL_OK = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
+_SYMBOL_OK = re.compile(r"^[A-Za-z0-9]{1,12}$")
+_PRIVACY_NOTE = (
+    "未登入時，本站不收集姓名或 Email。"
+    "登入後只保存 Email、我的最愛、投資筆記、到價鬧鈴、均線設定和規則提醒，用來換裝置繼續使用。"
+    "模擬交易只留在這次瀏覽，不會上傳。"
+    "你可以在「我的資料」隨時下載或刪除。"
+    "本站不保存密碼，也不出售資料。"
+)
+
+
+def _clean_email(value):
+    text = str(value or "").strip().lower()
+    if 3 <= len(text) <= 200 and _EMAIL_OK.match(text) and ".." not in text:
+        return text
+    return None
+
+
+def _clean_symbol(value):
+    text = str(value or "").strip().upper()
+    return text if _SYMBOL_OK.match(text) else None
+
+
+def _finite(value, lo, hi):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if number != number or number in (float("inf"), float("-inf")):
+        return None
+    if number < lo or number > hi:
+        return None
+    return number
+
+
+def _clean_favorites(value):
+    out = []
+    for item in value or []:
+        symbol = _clean_symbol(item)
+        if symbol and symbol not in out:
+            out.append(symbol)
+        if len(out) >= 30:
+            break
+    return out
+
+
+def _clean_notes(value):
+    out = {}
+    if not isinstance(value, dict):
+        return out
+    for key, text in value.items():
+        symbol = _clean_symbol(key)
+        note = str(text or "").strip()
+        if symbol and note:
+            out[symbol] = note[:2000]
+        if len(out) >= 50:
+            break
+    return out
+
+
+def _clean_alarms(value):
+    out = {}
+    if not isinstance(value, dict):
+        return out
+    for key, row in value.items():
+        if str(key).startswith("__") or not isinstance(row, dict):
+            continue
+        symbol = _clean_symbol(key)
+        if row.get("direction") not in ("漲到", "跌到"):
+            continue
+        price = _finite(row.get("price"), 0, 1e12)
+        if symbol and price is not None:
+            out[symbol] = {"direction": row["direction"], "price": price}
+        if len(out) >= 50:
+            break
+    return out
+
+
+def _clean_ma_periods(value):
+    out = []
+    for item in value or []:
+        number = _finite(item, 1, 500)
+        if number is None:
+            continue
+        period = int(number)
+        if period not in out:
+            out.append(period)
+        if len(out) >= 8:
+            break
+    return out
+
+
+def _clean_rules(value):
+    out = []
+    if not isinstance(value, list):
+        return out
+    for row in value:
+        if not isinstance(row, dict):
+            continue
+        symbol = _clean_symbol(row.get("symbol"))
+        if not symbol:
+            continue
+        side = row.get("ma_side") if row.get("ma_side") in ("下破", "上穿") else "下破"
+        ma = _finite(row.get("ma"), 1, 500)
+        item = {
+            "symbol": symbol,
+            "stop": _finite(row.get("stop"), 0, 1e12),
+            "take": _finite(row.get("take"), 0, 1e12),
+            "ma": int(ma) if ma else None,
+            "ma_side": side,
+            "weight_pct": _finite(row.get("weight_pct"), 0, 100),
+            "capital": _finite(row.get("capital"), 0, 1e15),
+            "qty": _finite(row.get("qty"), 0, 1e12),
+        }
+        if not any(item[key] for key in ("stop", "take", "ma", "weight_pct")):
+            continue
+        out = [rule for rule in out if rule["symbol"] != symbol]
+        out.append(item)
+        if len(out) >= 50:
+            break
+    return out
+
+
+def _clean_paper(value):
+    if not isinstance(value, dict):
+        return {"cash": None, "holdings": {}, "log": []}
+    cash = _finite(value.get("cash"), 0, 1e15)
+    holdings = {}
+    raw = value.get("holdings") if isinstance(value.get("holdings"), dict) else {}
+    for key, row in raw.items():
+        symbol = _clean_symbol(key)
+        if not symbol or not isinstance(row, (list, tuple)) or len(row) < 2:
+            continue
+        qty = _finite(row[0], 0, 1e12)
+        cost = _finite(row[1], 0, 1e12)
+        default_mult = 1000.0 if symbol[:1].isdigit() else 1.0
+        mult = _finite(row[2], 0, 1e6) if len(row) > 2 else default_mult
+        if qty and cost is not None and mult:
+            holdings[symbol] = [qty, cost, mult]
+        if len(holdings) >= 50:
+            break
+    log = []
+    for row in (value.get("log") or [])[-40:]:
+        if not isinstance(row, dict):
+            continue
+        symbol = _clean_symbol(row.get("代號"))
+        if symbol and row.get("動作") in ("買進", "賣出"):
+            log.append({
+                "時間": str(row.get("時間") or "")[:16],
+                "代號": symbol,
+                "動作": row["動作"],
+                "價格": row.get("價格"),
+                "數量": row.get("數量"),
+                "獲利": row.get("獲利"),
+            })
+    return {"cash": cash, "holdings": holdings, "log": log}
+
+
+def _notes_from_state(state):
+    notes = {}
+    for key, val in state.items():
+        if isinstance(key, str) and key.startswith("note_") and val and not key.startswith("note___"):
+            notes[key[5:]] = val
+    return notes
+
+
+def _export_document(email, state):
+    paper = _clean_paper({
+        "cash": state.get("paper_cash"),
+        "holdings": state.get("paper_hold") or {},
+        "log": state.get("paper_log") or [],
+    })
+    return {
+        "app": "J台股看盤",
+        "version": 1,
+        "account_email": _clean_email(email),
+        "stored_in_account": {
+            "favorites": _clean_favorites(state.get("watchlist")),
+            "notes": _clean_notes(_notes_from_state(state)),
+            "price_alarms": _clean_alarms(state.get("price_alarms")),
+            "crypto_alarms": _clean_alarms(state.get("crypto_alarms")),
+            "ma_periods": _clean_ma_periods(state.get("ma_periods")),
+            "rules": _clean_rules(state.get("rules")),
+            "crypto_rules": _clean_rules(state.get("crypto_rules")),
+        },
+        "session_only": {
+            "paper_cash": paper["cash"],
+            "paper_holdings": paper["holdings"],
+            "paper_log": paper["log"],
+        },
+    }
+
+
+def _holdings_csv(holdings):
+    lines = ["代號,數量,成本,單位乘數"]
+    for symbol, row in (holdings or {}).items():
+        lines.append("%s,%s,%s,%s" % (symbol, row[0], row[1], row[2]))
+    return "\n".join(lines) + "\n"
+
+
+def _parse_import(payload, owner_email):
+    if not isinstance(payload, dict) or payload.get("app") != "J台股看盤" or payload.get("version") != 1:
+        return None, "檔案不是本站匯出的 JSON。"
+    stored = payload.get("stored_in_account")
+    if not isinstance(stored, dict):
+        return None, "檔案缺少資料內容。"
+    file_email = _clean_email(payload.get("account_email"))
+    owner = _clean_email(owner_email)
+    if owner and file_email and file_email != owner:
+        return None, "這份檔案屬於另一個帳號，不能匯入。"
+    session = payload.get("session_only") if isinstance(payload.get("session_only"), dict) else {}
+    periods = _clean_ma_periods(stored.get("ma_periods"))
+    return {
+        "favorites": _clean_favorites(stored.get("favorites")),
+        "notes": _clean_notes(stored.get("notes")),
+        "price_alarms": _clean_alarms(stored.get("price_alarms")),
+        "crypto_alarms": _clean_alarms(stored.get("crypto_alarms")),
+        "ma_periods": periods or [5, 10, 20, 60],
+        "rules": _clean_rules(stored.get("rules")),
+        "crypto_rules": _clean_rules(stored.get("crypto_rules")),
+        "paper": _clean_paper({
+            "cash": session.get("paper_cash"),
+            "holdings": session.get("paper_holdings") or {},
+            "log": session.get("paper_log") or [],
+        }),
+    }, None
+
+
 def _secret(name):
     try:
         return st.secrets.get(name)
@@ -201,30 +431,55 @@ def _secret(name):
         return None
 
 
-def _db_request(method, path, payload=None):
+def _db_request(method, path, payload=None, owner=None):
+    if not str(path).startswith("user_data"):
+        return None
+    owner = _clean_email(owner)
+    if owner and payload is not None and _clean_email(payload.get("email")) != owner:
+        return None
     _url = _secret("SUPABASE_URL")
     _key = _secret("SUPABASE_SERVICE_KEY")
     if not _url or not _key:
         return None
     _req = Request(
-        f"{_url.rstrip('/')}/rest/v1/{path}",
+        f"{str(_url).rstrip('/')}/rest/v1/{path}",
         data=json.dumps(payload).encode() if payload is not None else None,
         headers={"apikey": _key, "Authorization": f"Bearer {_key}",
-                 "Content-Type": "application/json",
+                 "Content-Type": "application/json", "Accept": "application/json",
                  "Prefer": "resolution=merge-duplicates,return=representation"},
         method=method)
     try:
         with urlopen(_req, timeout=10) as _r:
             _body = _r.read().decode()
-            return json.loads(_body) if _body else []
+            data = json.loads(_body) if _body else []
     except Exception:
         return None
+    if owner and isinstance(data, list):
+        data = [row for row in data
+                if not isinstance(row, dict) or _clean_email(row.get("email")) == owner]
+    return data
+
+
+def _db_user_path(email):
+    from urllib.parse import quote
+    owner = _clean_email(_current_user_email())
+    if not owner or _clean_email(email) != owner:
+        return None
+    return "user_data?email=eq." + quote(owner, safe="")
 
 
 def _db_load(email):
-    from urllib.parse import quote as _q
-    _rows = _db_request("GET", f"user_data?email=eq.{_q(email)}&select=*")
-    return _rows[0] if _rows else None
+    path = _db_user_path(email)
+    if not path:
+        return None
+    rows = _db_request(
+        "GET", path + "&select=email,favorites,notes,alarms,updated_at", owner=email)
+    if not isinstance(rows, list) or not rows:
+        return None
+    row = rows[0]
+    if _clean_email(row.get("email")) != _clean_email(email):
+        return None
+    return row
 
 
 def _partition_rules(rows):
@@ -253,22 +508,28 @@ def _partition_alarms(raw):
 
 
 def _db_save(email):
-    _notes = {k[5:]: v for k, v in st.session_state.items()
-              if k.startswith("note_") and v and not k.startswith("note___")}
-    _stock_alarms, _leftover = _partition_alarms(st.session_state.get("price_alarms"))
-    _, _coin_alarms = _partition_alarms(st.session_state.get("crypto_alarms"))
-    _alarms = {**_stock_alarms, **_leftover, **_coin_alarms}
-    _alarms["__ma_periods__"] = st.session_state.get("ma_periods") or [5, 10, 20, 60]
-    _stock_rules, _ = _partition_rules(st.session_state.get("rules"))
-    _, _coin_rules = _partition_rules(st.session_state.get("crypto_rules"))
-    _alarms["__rules__"] = _stock_rules + _coin_rules
-    _db_request("POST", "user_data", {
-        "email": email,
-        "favorites": st.session_state.get("watchlist", []),
-        "notes": _notes,
-        "alarms": _alarms,
-    })
+    owner = _clean_email(email)
+    if not owner or owner != _clean_email(_current_user_email()):
+        return None
+    alarms = _clean_alarms(st.session_state.get("price_alarms"))
+    alarms.update(_clean_alarms(st.session_state.get("crypto_alarms")))
+    alarms["__ma_periods__"] = _clean_ma_periods(st.session_state.get("ma_periods")) or [5, 10, 20, 60]
+    alarms["__rules__"] = (
+        _clean_rules(st.session_state.get("rules"))
+        + _clean_rules(st.session_state.get("crypto_rules")))
+    return _db_request("POST", "user_data?on_conflict=email", {
+        "email": owner,
+        "favorites": _clean_favorites(st.session_state.get("watchlist")),
+        "notes": _clean_notes(_notes_from_state(st.session_state)),
+        "alarms": alarms,
+    }, owner=owner)
 
+
+def _db_delete(email):
+    path = _db_user_path(email)
+    if not path:
+        return None
+    return _db_request("DELETE", path, owner=email)
 
 def _current_user_email():
     try:
@@ -291,19 +552,16 @@ if _user_email and st.session_state.get("cloud_loaded_for") != _user_email:
         _merged = list(dict.fromkeys(
             (st.session_state.get("watchlist") or []) + _url_fav
             + (_cloud.get("favorites") or [])))
-        st.session_state["watchlist"] = _merged[:30]
-        for _code, _text in (_cloud.get("notes") or {}).items():
+        st.session_state["watchlist"] = _clean_favorites(_merged)[:30]
+        for _code, _text in _clean_notes(_cloud.get("notes") or {}).items():
             st.session_state.setdefault(f"note_{_code}", _text)
         if _cloud.get("alarms"):
             _raw_alarms = dict(_cloud["alarms"])
-            if isinstance(_raw_alarms.get("__ma_periods__"), list):
-                st.session_state["ma_periods"] = [
-                    int(n) for n in _raw_alarms.pop("__ma_periods__")
-                    if str(n).isdigit() or isinstance(n, int)]
-            if isinstance(_raw_alarms.get("__rules__"), list):
-                st.session_state["rules"] = _raw_alarms.pop("__rules__")
-            st.session_state["price_alarms"] = {
-                k: v for k, v in _raw_alarms.items() if not str(k).startswith("__")}
+            st.session_state["ma_periods"] = (
+                _clean_ma_periods(_raw_alarms.pop("__ma_periods__", [])) or [5, 10, 20, 60])
+            st.session_state["rules"] = _clean_rules(_raw_alarms.pop("__rules__", []))
+            st.session_state["price_alarms"] = _clean_alarms(_raw_alarms)
+        st.session_state["cloud_updated_at"] = str(_cloud.get("updated_at") or "")
     st.session_state["cloud_loaded_for"] = _user_email
 
 # =========================
@@ -3678,24 +3936,13 @@ if page == "個股概況":
                        "目前最愛可先用網址書籤保存，不收集個人資料。")
         elif _user_email:
             st.write(f"已登入：{_user_email}")
-            st.caption("最愛、投資筆記、鬧鈴會自動同步到你的帳號，換裝置登入即可使用。"
-                       "本站只保存 email、最愛、筆記與鬧鈴，不保存密碼。")
-            _lc1, _lc2 = st.columns(2)
-            if _lc1.button("登出", width="stretch"):
+            st.caption("最愛、筆記、鬧鈴、均線和規則會同步到你的帳號。"
+                       "查看、下載或刪除請到「我的資料」。")
+            if st.button("開啟我的資料", width="stretch"):
+                st.session_state["page_choice"] = "我的資料"
+                st.rerun()
+            if st.button("登出", width="stretch"):
                 st.logout()
-            if _lc2.button("刪除我的全部資料", width="stretch"):
-                from urllib.parse import quote as _q
-                _del = _db_request("DELETE", f"user_data?email=eq.{_q(_user_email)}")
-                if _del is None:
-                    st.error("刪除失敗，請稍後再試。")
-                else:
-                    st.session_state["cloud_deleted_for"] = _user_email
-                    st.session_state["watchlist"] = []
-                    st.session_state["price_alarms"] = {}
-                    for _k in [k for k in st.session_state if k.startswith("note_")]:
-                        del st.session_state[_k]
-                    st.session_state.pop("cloud_last_sync", None)
-                    st.success("已刪除雲端保存的最愛、筆記與鬧鈴。")
         else:
             st.caption("用 Google 帳號登入後，最愛、筆記、鬧鈴跨裝置同步。"
                        "只保存 email、最愛、筆記與鬧鈴，不保存密碼、不賣資料。"
@@ -3711,12 +3958,8 @@ if page == "個股概況":
                    "三大法人、融資融券、月營收與選股器為證交所／櫃買中心官方公開資料。"
                    "週K、月K與分K為 Yahoo Finance。加密貨幣行情為 OKX 公開 API。")
         st.markdown("**隱私權政策**")
-        st.write("未登入使用時，本站不收集姓名、電話、Email 等個人資料；"
-                 "我的最愛寫在網址參數中由你自行保存，筆記與鬧鈴只存在本次瀏覽。"
-                 "若你使用 Google 登入，本站僅保存你的 Email、我的最愛、投資筆記與鬧鈴，"
-                 "用於跨裝置同步，存放在 Supabase 資料庫，不保存密碼、不出售資料；"
-                 "你可在「登入／我的帳號」隨時刪除全部保存資料。"
-                 "行情資料來自臺灣證券交易所、證券櫃檯買賣中心公開資料、Yahoo Finance 與 OKX，"
+        st.write(_PRIVACY_NOTE
+                 + " 行情資料來自臺灣證券交易所、證券櫃檯買賣中心公開資料、Yahoo Finance 與 OKX，"
                  "登入服務由 Google 提供。"
                  "未滿 18 歲使用者請在家長或監護人同意下使用。"
                  "其他疑問請透過網站公告的聯絡方式提出（聯絡方式待填寫）。")
@@ -3739,6 +3982,155 @@ if page == "個股概況":
 
 
 
+
+def _apply_privacy_bundle(bundle):
+    st.session_state["watchlist"] = bundle["favorites"]
+    st.session_state["price_alarms"] = bundle["price_alarms"]
+    st.session_state["crypto_alarms"] = bundle.get("crypto_alarms") or {}
+    st.session_state["ma_periods"] = bundle["ma_periods"]
+    st.session_state["rules"] = bundle["rules"]
+    st.session_state["crypto_rules"] = bundle.get("crypto_rules") or []
+    for key in [k for k in list(st.session_state.keys()) if str(k).startswith("note_")]:
+        del st.session_state[key]
+    for code, note in bundle["notes"].items():
+        st.session_state["note_" + code] = note
+    paper = bundle["paper"]
+    if paper["cash"] is not None:
+        st.session_state["paper_cash"] = paper["cash"]
+        st.session_state["paper_hold"] = paper["holdings"]
+        st.session_state["paper_log"] = paper["log"]
+    st.session_state.pop("cloud_deleted_for", None)
+    st.session_state.pop("cloud_last_sync", None)
+    st.session_state["confirm_wipe"] = False
+
+
+def _clear_privacy_state():
+    st.session_state["watchlist"] = []
+    st.session_state["price_alarms"] = {}
+    st.session_state["crypto_alarms"] = {}
+    st.session_state["ma_periods"] = [5, 10, 20, 60]
+    st.session_state["rules"] = []
+    st.session_state["crypto_rules"] = []
+    st.session_state["paper_cash"] = 10000000.0
+    st.session_state["paper_hold"] = {}
+    st.session_state["paper_log"] = []
+    for key in [k for k in list(st.session_state.keys()) if str(k).startswith("note_")]:
+        del st.session_state[key]
+    if "fav" in st.query_params:
+        del st.query_params["fav"]
+    st.session_state.pop("cloud_last_sync", None)
+    st.session_state["confirm_wipe"] = False
+
+
+def _fmt_rule(rule):
+    bits = [rule["symbol"]]
+    if rule.get("stop"):
+        bits.append("停損 %s" % rule["stop"])
+    if rule.get("take"):
+        bits.append("停利 %s" % rule["take"])
+    if rule.get("ma"):
+        bits.append("MA%s %s" % (rule["ma"], rule.get("ma_side") or ""))
+    if rule.get("weight_pct"):
+        bits.append("占比 %s%%" % rule["weight_pct"])
+    return " ".join(bits)
+
+
+if page == "我的資料":
+    st.header("我的資料")
+    st.info(_PRIVACY_NOTE)
+    _doc = _export_document(_user_email, st.session_state)
+    _stored = _doc["stored_in_account"]
+    _paper = _doc["session_only"]
+    if _user_email:
+        st.write("帳號：" + _user_email)
+        _updated = st.session_state.get("cloud_updated_at") or ""
+        st.caption("下面這些會存進你的帳號" + (("，上次更新 " + _updated) if _updated else "。"))
+    else:
+        st.write("目前沒有登入。")
+        st.caption("下面這些只在這次瀏覽，沒有上傳到伺服器。")
+    _fav = "、".join(_stored["favorites"]) or "沒有"
+    _notes = "、".join("%s（%d 字）" % (k, len(v)) for k, v in _stored["notes"].items()) or "沒有"
+    _alarm_rows = dict(_stored["price_alarms"])
+    _alarm_rows.update(_stored.get("crypto_alarms") or {})
+    _alarms_txt = "、".join(
+        "%s %s %s" % (k, v["direction"], v["price"]) for k, v in _alarm_rows.items()
+    ) or "沒有"
+    _ma_txt = "、".join(str(n) for n in _stored["ma_periods"]) or "尚未自訂（畫面上預設 5、10、20、60）"
+    _rule_rows = list(_stored["rules"]) + list(_stored.get("crypto_rules") or [])
+    _rules_txt = "、".join(_fmt_rule(r) for r in _rule_rows) or "沒有"
+    _holds = _paper["paper_holdings"]
+    _hold_txt = "、".join("%s %s 單位、成本 %s" % (k, v[0], v[1]) for k, v in _holds.items()) or "沒有"
+    st.markdown("**存在帳號裡的資料**" if _user_email else "**這次瀏覽的資料（沒有上傳）**")
+    st.write("我的最愛：" + _fav)
+    st.write("投資筆記：" + _notes)
+    if _stored["notes"]:
+        with st.expander("筆記全文"):
+            for _code, _note in _stored["notes"].items():
+                st.write("%s：%s" % (_code, _note))
+    st.write("到價鬧鈴：" + _alarms_txt)
+    st.write("均線設定：" + _ma_txt)
+    st.write("規則提醒：" + _rules_txt)
+    st.markdown("**只留在這次瀏覽，不會上傳**")
+    st.write("模擬現金：" + ("沒有" if _paper["paper_cash"] is None else str(_paper["paper_cash"])))
+    st.write("模擬持股：" + _hold_txt)
+    st.write("模擬成交紀錄：%d 筆" % len(_paper["paper_log"]))
+    st.download_button(
+        "下載全部資料（JSON）",
+        data=json.dumps(_doc, ensure_ascii=False, indent=2),
+        file_name="j-my-data.json",
+        mime="application/json",
+        width="stretch")
+    st.download_button(
+        "下載模擬持股（CSV）",
+        data=_holdings_csv(_holds),
+        file_name="j-holdings.csv",
+        mime="text/csv",
+        width="stretch")
+    st.caption("CSV 是這次瀏覽的模擬持股。還沒有持股時，檔案只會有欄位名稱。")
+    _upload = st.file_uploader("匯入先前下載的 JSON", type=["json"], key="privacy_import")
+    if st.button("匯入並覆蓋現有資料", width="stretch"):
+        if _upload is None:
+            st.error("請先選擇檔案。")
+        elif _upload.size and _upload.size > 500_000:
+            st.error("檔案太大。")
+        else:
+            try:
+                _payload = json.loads(_upload.getvalue().decode("utf-8"))
+            except Exception:
+                _payload = None
+            _bundle, _err = _parse_import(_payload, _user_email)
+            if _err:
+                st.error(_err)
+            else:
+                _apply_privacy_bundle(_bundle)
+                st.success("已匯入。登入時會一併存進你的帳號；模擬持股仍只留在這次瀏覽。")
+                st.rerun()
+    if not st.session_state.get("confirm_wipe"):
+        _wipe_label = "刪除我的全部資料並登出" if _user_email else "清除這次瀏覽的資料"
+        if st.button(_wipe_label, width="stretch"):
+            st.session_state["confirm_wipe"] = True
+            st.rerun()
+    else:
+        st.warning("確定要刪除？最愛、筆記、鬧鈴、均線、規則都會清掉"
+                   + ("，並登出。" if _user_email else "。這次瀏覽的模擬交易也會重置。")
+                   + "此動作無法復原。")
+        if st.button("確定刪除", type="primary", width="stretch"):
+            if _user_email:
+                _gone = _db_delete(_user_email)
+                if _gone is None:
+                    st.error("雲端刪除失敗，資料還在，請稍後再試。")
+                else:
+                    st.session_state["cloud_deleted_for"] = _user_email
+                    _clear_privacy_state()
+                    st.logout()
+            else:
+                _clear_privacy_state()
+                st.rerun()
+        if st.button("取消", width="stretch"):
+            st.session_state["confirm_wipe"] = False
+            st.rerun()
+
+
 # 雲端同步：最愛/筆記/鬧鈴有變更時才寫入
 if (_user_email and st.session_state.get("cloud_loaded_for") == _user_email
         and st.session_state.get("cloud_deleted_for") != _user_email):
@@ -3748,8 +4140,9 @@ if (_user_email and st.session_state.get("cloud_loaded_for") == _user_email
               if k.startswith("note_") and v},
         "a": st.session_state.get("price_alarms", {}),
         "ca": st.session_state.get("crypto_alarms", {}),
-        "r": st.session_state.get("rules", []),
-        "cr": st.session_state.get("crypto_rules", []),
+        "m": st.session_state.get("ma_periods") or [],
+        "r": st.session_state.get("rules") or [],
+        "cr": st.session_state.get("crypto_rules") or [],
     }, sort_keys=True, ensure_ascii=False, default=str)
     if st.session_state.get("cloud_last_sync") != _sync_state:
         _db_save(_user_email)
