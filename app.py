@@ -3064,6 +3064,8 @@ if page == "加密貨幣":
             return _coin, None
     with ThreadPoolExecutor(max_workers=6) as _pool:
         _tick = {k: v for k, v in _pool.map(_fetch_tick, [c for c, _ in _coins]) if v}
+    if not _tick:
+        st.warning("OKX行情暫時無法取得，請稍後重新整理；K線仍可點看。")
     _sel = st.pills("幣種", [c for c, _ in _coins], default="BTC", key="crypto_sel") or "BTC"
     _d = _tick.get(_sel)
     if _d:
