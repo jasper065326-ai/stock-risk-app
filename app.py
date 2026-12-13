@@ -331,6 +331,19 @@ def get_daily_history(code, months=14):  # 14個月≈285交易日，足夠MA240
                 return code, _df
         except Exception:
             pass
+        if code.upper() in ("BTC", "ETH", "SOL", "XRP", "DOGE", "PEPE"):
+            try:
+                _r = requests.get("https://www.okx.com/api/v5/market/history-candles",
+                                  params={"instId": f"{code.upper()}-USDT", "bar": "1D", "limit": "300"}, timeout=10)
+                _rows = _r.json().get("data", [])
+                if len(_rows) >= 20:
+                    _df = pd.DataFrame(_rows, columns=["ts","Open","High","Low","Close","Volume","volCcy","volCcyQuote","confirm"])
+                    _df["Date"] = pd.to_datetime(pd.to_numeric(_df["ts"]), unit="ms", utc=True).dt.tz_convert("Asia/Taipei")
+                    for _c in ["Open","High","Low","Close","Volume"]:
+                        _df[_c] = pd.to_numeric(_df[_c], errors="coerce")
+                    return code, _df.dropna(subset=["Close"]).set_index("Date").sort_index()
+            except Exception:
+                pass
         return None, pd.DataFrame()
     for _suffix in (".TW", ".TWO"):
         try:
