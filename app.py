@@ -1056,7 +1056,7 @@ _market_label = ("加密貨幣（USD）" if _is_crypto else "美股（USD）" if
                  "上市" if str(symbol).endswith(".TW") else "上櫃")
 st.html(
     f"""
-    <div class="quote-head" aria-label="最新報價">
+    <div class="quote-head" aria-label="最後資料報價">
       <span class="stock-name">{display_name if display_name != shown_code else ""} {shown_code}</span>
       <span class="big-price" style="color:{direction_color}">{latest_price:,.2f}</span>
       <span class="chg" style="color:{direction_color}">{change:+.2f}　{change_pct:+.2f}%</span>
@@ -1083,7 +1083,7 @@ if _alarm:
             else (latest_price <= _alarm["price"]))
     if _hit:
         st.warning(
-            f"🔔 投資鬧鈴：{display_name}（{shown_code}）現價 {latest_price:,.2f}，"
+            f"🔔 投資鬧鈴：{display_name}（{shown_code}）最後資料價 {latest_price:,.8g}，"
             f"已{_alarm['direction']}你設定的 {_alarm['price']:,.2f}")
 if timeframe == "日K":
     with st.expander("日成交，最後5筆"):
@@ -1160,6 +1160,10 @@ if page == "大盤總覽":
         _chg = _last - _prev
         _pct = _chg / _prev * 100 if _prev else 0.0
         _color = "#d32f2f" if _chg > 0 else "#2e7d32" if _chg < 0 else "inherit"
+        _close_only = (_idx_name == "櫃買指數" and float(_idx["Open"].iloc[-1]) == _last)
+        _o_v = "—" if _close_only else f"{float(_idx['Open'].iloc[-1]):,.2f}"
+        _h_v = "—" if _close_only else f"{float(_idx['High'].iloc[-1]):,.2f}"
+        _l_v = "—" if _close_only else f"{float(_idx['Low'].iloc[-1]):,.2f}"
         st.html(f"""
         <div class="quote-head">
           <span class="stock-name">{_idx_name}</span>
@@ -1167,14 +1171,14 @@ if page == "大盤總覽":
           <span class="chg" style="color:{_color}">{_chg:+,.2f}　{_pct:+.2f}%</span>
         </div>
         <div class="field-grid">
-          <div><div class="lab">開盤</div><div class="val">{float(_idx['Open'].iloc[-1]):,.2f}</div></div>
-          <div><div class="lab">最高</div><div class="val">{float(_idx['High'].iloc[-1]):,.2f}</div></div>
-          <div><div class="lab">最低</div><div class="val">{float(_idx['Low'].iloc[-1]):,.2f}</div></div>
+          <div><div class="lab">開盤</div><div class="val">{_o_v}</div></div>
+          <div><div class="lab">最高</div><div class="val">{_h_v}</div></div>
+          <div><div class="lab">最低</div><div class="val">{_l_v}</div></div>
           <div><div class="lab">資料日期</div><div class="val">{_idx.index[-1].strftime('%Y-%m-%d')}</div></div>
         </div>
         """)
         if _idx_name == "櫃買指數" and float(_idx["Open"].iloc[-1]) == _last:
-            st.caption("櫃買指數官方備援資料僅提供收盤指數，開盤／最高／最低同收盤顯示。")
+            st.caption("櫃買指數官方備援資料僅提供收盤指數，開盤／最高／最低無資料。")
         _tail = _idx.tail(60)
         _has_ohlc = not (_tail["Open"] == _tail["Close"]).all()
         _has_vol = ("Volume" in _tail.columns
@@ -1290,10 +1294,10 @@ if page in ["個股概況", "技術分析"]:
     _draw_tool = st.session_state.get("draw_tool", "✖ 關閉")
     _draw_mode = _draw_tool not in (None, "✖ 關閉")
     _ov = st.pills("圖表工具",
-                   ["趨勢線", "頸線", "費波那契", "SMC"],
+                   ["趨勢線", "20日高點", "費波那契", "SMC"],
                    selection_mode="multi", key="overlay_pills") or []
     _show_trend = "趨勢線" in _ov
-    _show_neck = "頸線" in _ov
+    _show_neck = "20日高點" in _ov
     _show_fib = "費波那契" in _ov
     _show_smc = "SMC" in _ov
     _ma_colors = {"MA5": "orange", "MA10": "blue", "MA20": "blue", "MA60": "violet", "MA120": "gray", "MA240": "gray"}
@@ -1554,7 +1558,7 @@ if page in ["個股概況", "技術分析"]:
         y=support,
         line_dash="dash",
         line_color="green",
-        annotation_text="支撐",
+        annotation_text="20日低點",
         row=1,
         col=1
     )
@@ -1562,7 +1566,7 @@ if page in ["個股概況", "技術分析"]:
         y=resistance,
         line_dash="dash",
         line_color="red",
-        annotation_text="壓力",
+        annotation_text="20日高點",
         row=1,
         col=1
     )
@@ -1578,7 +1582,7 @@ if page in ["個股概況", "技術分析"]:
             line=dict(color="#1565c0", width=2, dash="dash")), row=1, col=1)
     if _show_neck:
         fig.add_hline(y=float(df["High"].tail(20).max()), line_dash="solid",
-                      line_color="#7b1fa2", annotation_text="頸線",
+                      line_color="#7b1fa2", annotation_text="20日高點",
                       row=1, col=1)
     if _show_fib:
         _seg = df.tail(120)
@@ -1592,13 +1596,13 @@ if page in ["個股概況", "技術分析"]:
         _ph = float(_seg["High"].iloc[:-5].max())
         _pl = float(_seg["Low"].iloc[:-5].min())
         fig.add_hline(y=_ph, line_dash="dash", line_color="#d32f2f",
-                      annotation_text="流動性（前高）", row=1, col=1)
+                      annotation_text="區間前高", row=1, col=1)
         fig.add_hline(y=_pl, line_dash="dash", line_color="#2e7d32",
-                      annotation_text="流動性（前低）", row=1, col=1)
+                      annotation_text="區間前低", row=1, col=1)
         _last = float(df["Close"].iloc[-1])
         if _last > _ph:
             fig.add_annotation(x=chart_data.index[-1], y=_last,
-                               text="結構突破↑", showarrow=True,
+                               text="越過區間高點↑", showarrow=True,
                                font=dict(color="#d32f2f", size=13),
                                row=1, col=1)
         elif _last < _pl:
@@ -1616,7 +1620,7 @@ if page in ["個股概況", "技術分析"]:
                           line=dict(color="#1565c0", width=1),
                           row=1, col=1)
             fig.add_annotation(x=chart_data.index[-1],
-                               y=float(_ob["High"]), text="訂單塊",
+                               y=float(_ob["High"]), text="最近下跌K棒區間",
                                showarrow=False,
                                font=dict(color="#1565c0", size=12),
                                row=1, col=1)
@@ -1652,7 +1656,7 @@ if page in ["個股概況", "技術分析"]:
                          "doubleClick": "reset"}
     st.plotly_chart(fig, width="stretch", config=_chart_config)
 
-    st.caption(f"支撐 {support:.2f}｜壓力 {resistance:.2f}（最近 20 根 K 線）")
+    st.caption(f"20日低點 {support:.2f}｜20日高點 {resistance:.2f}（最近 20 根 K 線，非量價支撐壓力）")
 
     if page == "個股概況":
         _support_levels, _resistance_levels = _support_resistance_levels(
@@ -1720,7 +1724,7 @@ if page == "個股概況":
           <div><div class="lab">KD</div><div class="val">K {float(_k_ser.iloc[-1]):.1f}／D {float(_d_ser.iloc[-1]):.1f}</div></div>
           <div><div class="lab">MACD DIF</div><div class="val">{_dif_now:+.2f}</div></div>
           <div><div class="lab">月線乖離</div><div class="val">{_bias20:+.2f}%</div></div>
-          <div><div class="lab">今日量（張）</div><div class="val">{volume / 1000:,.0f}</div></div>
+          <div><div class="lab">今日量（{"顆" if _is_crypto else "股" if _is_us else "張"}）</div><div class="val">{volume if (_is_crypto or _is_us) else volume / 1000:,.0f}</div></div>
           <div><div class="lab">量比（對5日均量）</div><div class="val">{_vol_ratio:.2f} 倍</div></div>
           <div><div class="lab">5日均量（張）</div><div class="val">{_vol5 / 1000:,.0f}</div></div>
           <div><div class="lab">20日均量（張）</div><div class="val">{_vol20 / 1000:,.0f}</div></div>
@@ -1923,7 +1927,7 @@ if page == "法人動態":
             _tdcc = _tdcc_holders(shown_code)
         if _tdcc:
             st.write(f"400 張以上大戶持股 {_tdcc['big_pct']:.2f}%；"
-                     f"50 張以下散戶持股 {_tdcc['retail_pct']:.2f}%；"
+                     f"100 張以下持股 {_tdcc['retail_pct']:.2f}%；"
                      f"股東人數 {_tdcc['holders']:,.0f} 人"
                      f"（資料日期 {_tdcc['date']}）。")
             st.caption("來源：臺灣集中保管結算所開放資料（每週更新），"
@@ -3094,7 +3098,7 @@ if page == "加密貨幣":
     st.caption("行情來源：OKX 公開 API，K線為 Yahoo Finance 公開資料，僅供參考。")
 
 if page == "模擬交易":
-    st.header("模擬交易"); st.subheader(f"{shown_code} 現價 {latest_price:,.2f}")
+    st.header("模擬交易"); st.subheader(f"{shown_code} 最後資料價 {latest_price:,.8g}")
     st.caption("虛擬資金練習，不真下單；市價成交，限價未支援。台股以張計（×1000股），美股以股計，加密貨幣以顆計可小數。")
     if "paper_cash" not in st.session_state:
         st.session_state["paper_cash"] = 10000000.0
