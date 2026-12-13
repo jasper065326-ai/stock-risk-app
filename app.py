@@ -181,41 +181,9 @@ def _current_user_email():
     return None
 
 
-_login_ready = bool(_secret("SUPABASE_URL") and _secret("SUPABASE_SERVICE_KEY")
+_login_ready = False and bool(_secret("SUPABASE_URL") and _secret("SUPABASE_SERVICE_KEY")
                     and _secret("auth"))
 _user_email = _current_user_email()
-with st.expander("👤 登入／我的帳號（點開展開）", expanded=False):
-    if not _login_ready:
-        st.caption("登入功能準備中：完成 Google 登入與資料庫設定後開放。"
-                   "目前最愛可先用網址書籤保存，不收集個人資料。")
-    elif _user_email:
-        st.write(f"已登入：{_user_email}")
-        st.caption("最愛、投資筆記、鬧鈴會自動同步到你的帳號，換裝置登入即可使用。"
-                   "本站只保存 email、最愛、筆記與鬧鈴，不保存密碼。")
-        _lc1, _lc2 = st.columns(2)
-        if _lc1.button("登出", width="stretch"):
-            st.logout()
-        if _lc2.button("刪除我的全部資料", width="stretch"):
-            from urllib.parse import quote as _q
-            _del = _db_request("DELETE", f"user_data?email=eq.{_q(_user_email)}")
-            if _del is None:
-                st.error("刪除失敗，請稍後再試。")
-            else:
-                st.session_state["cloud_deleted_for"] = _user_email
-                st.session_state["watchlist"] = []
-                st.session_state["price_alarms"] = {}
-                for _k in [k for k in st.session_state if k.startswith("note_")]:
-                    del st.session_state[_k]
-                st.session_state.pop("cloud_last_sync", None)
-                st.success("已刪除雲端保存的最愛、筆記與鬧鈴。")
-    else:
-        st.caption("用 Google 帳號登入後，最愛、筆記、鬧鈴跨裝置同步。"
-                   "只保存 email、最愛、筆記與鬧鈴，不保存密碼、不賣資料。"
-                   "未滿 18 歲請在家長或監護人同意下使用。")
-        _consent = st.checkbox("我同意隱私權政策（見頁尾）並同意保存上述資料")
-        if st.button("使用 Google 登入", width="stretch", disabled=not _consent):
-            st.login("google")
-
 # 登入後載入雲端資料（每個帳號只載入一次，與本機最愛合併）
 if _user_email and st.session_state.get("cloud_loaded_for") != _user_email:
     _cloud = _db_load(_user_email)
@@ -3188,6 +3156,38 @@ if page == "資金管理":
                      key=f"note_{shown_code}", height=90)
 
 st.divider()
+with st.expander("👤 登入／我的帳號（點開展開）", expanded=False):
+    if not _login_ready:
+        st.caption("登入功能暫時關閉，之後再開放。"
+                   "目前最愛可先用網址書籤保存，不收集個人資料。")
+    elif _user_email:
+        st.write(f"已登入：{_user_email}")
+        st.caption("最愛、投資筆記、鬧鈴會自動同步到你的帳號，換裝置登入即可使用。"
+                   "本站只保存 email、最愛、筆記與鬧鈴，不保存密碼。")
+        _lc1, _lc2 = st.columns(2)
+        if _lc1.button("登出", width="stretch"):
+            st.logout()
+        if _lc2.button("刪除我的全部資料", width="stretch"):
+            from urllib.parse import quote as _q
+            _del = _db_request("DELETE", f"user_data?email=eq.{_q(_user_email)}")
+            if _del is None:
+                st.error("刪除失敗，請稍後再試。")
+            else:
+                st.session_state["cloud_deleted_for"] = _user_email
+                st.session_state["watchlist"] = []
+                st.session_state["price_alarms"] = {}
+                for _k in [k for k in st.session_state if k.startswith("note_")]:
+                    del st.session_state[_k]
+                st.session_state.pop("cloud_last_sync", None)
+                st.success("已刪除雲端保存的最愛、筆記與鬧鈴。")
+    else:
+        st.caption("用 Google 帳號登入後，最愛、筆記、鬧鈴跨裝置同步。"
+                   "只保存 email、最愛、筆記與鬧鈴，不保存密碼、不賣資料。"
+                   "未滿 18 歲請在家長或監護人同意下使用。")
+        _consent = st.checkbox("我同意隱私權政策（見頁尾）並同意保存上述資料")
+        if st.button("使用 Google 登入", width="stretch", disabled=not _consent):
+            st.login("google")
+
 with st.expander("說明與政策（資料來源・隱私・條款・Cookie）", expanded=False):
     st.caption(
         "本系統為財務金融與Python學習用途，"
