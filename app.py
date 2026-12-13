@@ -638,7 +638,7 @@ def _stock_news(code, name):
         _date = (_item.findtext("pubDate") or "").strip()
         _src_el = _item.find("source")
         _src = (_src_el.text or "").strip() if _src_el is not None else ""
-        if _title and _link:
+        if _title and _link and (code in _title or name in _title):
             try:
                 from email.utils import parsedate_to_datetime as _pdt
                 _dt = _pdt(_date)
