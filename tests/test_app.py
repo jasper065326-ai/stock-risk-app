@@ -2,6 +2,39 @@ import ast, pathlib
 src = pathlib.Path("app.py").read_text(encoding="utf-8")
 def test_syntax():
     ast.parse(src)
+
+def test_login_switch_removed_and_secrets_are_checked():
+    assert "_login_ready = False and" not in src
+    assert 'st.sidebar.info("登入尚未設定完成")' in src
+    assert 'st.login("google")' in src
+    start = src.index("def _nonempty_text")
+    end = src.index("\ndef _db_request")
+    ns = {}
+    exec(src[start:end], ns)
+    ready = ns["_secrets_ready"]
+    good = {
+        "SUPABASE_URL": "https://example.supabase.co",
+        "SUPABASE_SERVICE_KEY": "dummy",
+        "auth": {
+            "redirect_uri": "http://localhost:8501/oauth2callback",
+            "cookie_secret": "dummy-secret",
+            "google": {
+                "client_id": "dummy.apps.googleusercontent.com",
+                "client_secret": "dummy",
+                "server_metadata_url": "https://accounts.google.com/.well-known/openid-configuration",
+            },
+        },
+    }
+    assert ready(good) is True
+    assert ready({}) is False
+    broken = {**good, "auth": {"redirect_uri": "", "cookie_secret": "x", "google": good["auth"]["google"]}}
+    assert ready(broken) is False
+    bad_type = {**good, "SUPABASE_SERVICE_KEY": 123}
+    assert ready(bad_type) is False
+    class Boom(dict):
+        def get(self, *args, **kwargs):
+            raise RuntimeError("nope")
+    assert ready(Boom()) is False
 def test_no_duplicate_quote():
     assert src.count('aria-label="最新報價"') == 1
 def test_key_sections():

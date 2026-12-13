@@ -46,6 +46,7 @@ server_metadata_url = "https://accounts.google.com/.well-known/openid-configurat
 ```
 
 存檔後 app 會自動重啟，登入區塊即生效。
+金鑰沒填、填錯或少一項時，側欄會顯示「登入尚未設定完成」，看盤功能照常，畫面不會印出金鑰。
 
 ## 資料範圍（與隱私政策一致）
 只存 email、最愛、筆記、鬧鈴；不存密碼；使用者可在站內刪除全部資料。
