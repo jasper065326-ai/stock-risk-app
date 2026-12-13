@@ -3104,7 +3104,7 @@ if page == "模擬交易":
     st.header("模擬交易"); st.subheader(f"{shown_code} 現價 {latest_price:,.2f}")
     st.caption("虛擬資金練習，不真下單；市價成交，限價未支援。台股以張計（×1000股），美股以股計，加密貨幣以顆計可小數。")
     if "paper_cash" not in st.session_state:
-        st.session_state["paper_cash"] = 1000000.0
+        st.session_state["paper_cash"] = 10000000.0
         st.session_state["paper_hold"] = {}; st.session_state.setdefault("paper_log", [])
     _mult = 1000 if shown_code[:1].isdigit() else 1
     _hold_val = sum(v[0]*v[1]*(v[2] if len(v)>2 else 1000) for v in st.session_state["paper_hold"].values())
@@ -3146,7 +3146,7 @@ if page == "模擬交易":
         st.dataframe(pd.DataFrame([{"代號":k,"數量":v[0],"成本":round(v[1],2),"現價":latest_price if k==shown_code else None,"市值":round(v[0]*(latest_price if k==shown_code else v[1])*(v[2] if len(v)>2 else 1000)),"未實現損益":round((latest_price-v[1])*v[0]*(v[2] if len(v)>2 else 1000)) if k==shown_code else None} for k,v in st.session_state["paper_hold"].items()]), hide_index=True, width="stretch")
     if st.session_state.get("paper_log"): st.dataframe(pd.DataFrame(st.session_state["paper_log"]), hide_index=True, width="stretch")
     if st.button("重置模擬帳戶"):
-        st.session_state["paper_cash"]=1000000.0; st.session_state["paper_hold"]={}; st.session_state["paper_log"]=[]
+        st.session_state["paper_cash"]=10000000.0; st.session_state["paper_hold"]={}; st.session_state["paper_log"]=[]
         st.rerun()
 
 if page == "資金管理":
