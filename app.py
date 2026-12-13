@@ -993,63 +993,6 @@ if submitted and typed.strip():
 
 code = st.session_state["stock_code"]
 
-# 我的最愛（點一下加入/移除，點晶片切換）
-# 存檔方式（登入上線前）：寫進網址參數 ?fav=代號,代號，把連結加書籤/主畫面即可保留；
-# 不收集任何個人資料。注意：分享連結時對方會看到你的最愛清單。
-_fav_param = st.query_params.get("fav", "")
-_url_favs = [c.upper() for c in _fav_param.split(",")
-             if c.isalnum() and 3 <= len(c) <= 6][:30]
-_url_fav_str = ",".join(_url_favs)
-if "watchlist" not in st.session_state:
-    st.session_state["watchlist"] = _url_favs
-    st.session_state["_fav_url_seen"] = _url_fav_str
-elif _url_fav_str and st.session_state.get("_fav_url_seen") != _url_fav_str:
-    # 只在網址最愛變更時合併，刪除後才不會被舊網址加回來
-    st.session_state["watchlist"] = list(dict.fromkeys(
-        st.session_state["watchlist"] + _url_favs))[:30]
-    st.session_state["_fav_url_seen"] = _url_fav_str
-_watch = st.session_state["watchlist"]
-_fav_str = ",".join(_watch)
-if _fav_str and st.query_params.get("fav") != _fav_str:
-    st.query_params["fav"] = _fav_str
-    st.session_state["_fav_url_seen"] = _fav_str
-elif not _fav_str and "fav" in st.query_params:
-    del st.query_params["fav"]
-    st.session_state["_fav_url_seen"] = ""
-_current = code.split(".")[0]
-_fav_cols = st.columns([2, 3])
-_fav_cols[0].markdown("**⭐ 我的最愛**")
-if _current in _watch:
-    if _fav_cols[1].button(f"★ 已加入 {_current}（點此移除）", width="stretch"):
-        st.session_state["watchlist"] = [c for c in _watch if c != _current]
-        st.rerun()
-else:
-    if _fav_cols[1].button(f"☆ 加入最愛 {_current}", width="stretch", type="primary"):
-        _watch.append(_current)
-        st.rerun()
-if _watch:
-    _fav_pick = st.pills(
-        "我的最愛（左右滑動選擇）",
-        _watch,
-        default=_current if _current in _watch else None,
-        format_func=lambda c: f"★ {stock_names.get(c, c)} {c}",
-        label_visibility="collapsed",
-        key="fav_pills",
-    )
-    if _fav_pick and _fav_pick != _current:
-        st.session_state["stock_code"] = _fav_pick
-        st.rerun()
-with st.expander("我的最愛管理（點開展開）", expanded=False):
-    if not _watch:
-        st.caption("尚無最愛，點上方「加入最愛」。")
-    if _watch:
-        st.caption("點 ✕ 刪除最愛：")
-        _del_cols = st.columns(3)
-        for _i, _c in enumerate(list(_watch)):
-            if _del_cols[_i % 3].button(f"✕ {stock_names.get(_c, _c)} {_c}", key=f"fav_del_{_c}", width="stretch"):
-                st.session_state["watchlist"] = [x for x in _watch if x != _c]
-                st.rerun()
-
 timeframe = st.pills(
     "K線週期",
     ["5分", "15分", "30分", "60分", "日K", "週K", "月K"],
@@ -3187,6 +3130,63 @@ if page == "資金管理":
             st.rerun()
         st.text_area(f"{display_name}（{shown_code}）投資筆記",
                      key=f"note_{shown_code}", height=90)
+
+# 我的最愛（點一下加入/移除，點晶片切換）
+# 存檔方式（登入上線前）：寫進網址參數 ?fav=代號,代號，把連結加書籤/主畫面即可保留；
+# 不收集任何個人資料。注意：分享連結時對方會看到你的最愛清單。
+_fav_param = st.query_params.get("fav", "")
+_url_favs = [c.upper() for c in _fav_param.split(",")
+             if c.isalnum() and 3 <= len(c) <= 6][:30]
+_url_fav_str = ",".join(_url_favs)
+if "watchlist" not in st.session_state:
+    st.session_state["watchlist"] = _url_favs
+    st.session_state["_fav_url_seen"] = _url_fav_str
+elif _url_fav_str and st.session_state.get("_fav_url_seen") != _url_fav_str:
+    # 只在網址最愛變更時合併，刪除後才不會被舊網址加回來
+    st.session_state["watchlist"] = list(dict.fromkeys(
+        st.session_state["watchlist"] + _url_favs))[:30]
+    st.session_state["_fav_url_seen"] = _url_fav_str
+_watch = st.session_state["watchlist"]
+_fav_str = ",".join(_watch)
+if _fav_str and st.query_params.get("fav") != _fav_str:
+    st.query_params["fav"] = _fav_str
+    st.session_state["_fav_url_seen"] = _fav_str
+elif not _fav_str and "fav" in st.query_params:
+    del st.query_params["fav"]
+    st.session_state["_fav_url_seen"] = ""
+_current = code.split(".")[0]
+_fav_cols = st.columns([2, 3])
+_fav_cols[0].markdown("**⭐ 我的最愛**")
+if _current in _watch:
+    if _fav_cols[1].button(f"★ 已加入 {_current}（點此移除）", width="stretch"):
+        st.session_state["watchlist"] = [c for c in _watch if c != _current]
+        st.rerun()
+else:
+    if _fav_cols[1].button(f"☆ 加入最愛 {_current}", width="stretch", type="primary"):
+        _watch.append(_current)
+        st.rerun()
+if _watch:
+    _fav_pick = st.pills(
+        "我的最愛（左右滑動選擇）",
+        _watch,
+        default=_current if _current in _watch else None,
+        format_func=lambda c: f"★ {stock_names.get(c, c)} {c}",
+        label_visibility="collapsed",
+        key="fav_pills",
+    )
+    if _fav_pick and _fav_pick != _current:
+        st.session_state["stock_code"] = _fav_pick
+        st.rerun()
+with st.expander("我的最愛管理（點開展開）", expanded=False):
+    if not _watch:
+        st.caption("尚無最愛，點上方「加入最愛」。")
+    if _watch:
+        st.caption("點 ✕ 刪除最愛：")
+        _del_cols = st.columns(3)
+        for _i, _c in enumerate(list(_watch)):
+            if _del_cols[_i % 3].button(f"✕ {stock_names.get(_c, _c)} {_c}", key=f"fav_del_{_c}", width="stretch"):
+                st.session_state["watchlist"] = [x for x in _watch if x != _c]
+                st.rerun()
 
 # Cookie 同意（20 項合規基本要求）：只用維持運作的必要 Cookie，不放追蹤/廣告
 if "cookie_choice" not in st.session_state and not st.query_params.get("cookie"):
