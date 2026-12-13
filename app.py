@@ -83,6 +83,24 @@ st.html(
       scrollbar-width: none; white-space: nowrap; }}
     .q-meta::-webkit-scrollbar {{ display: none; }}
     .q-meta .lab {{ opacity: .65; margin-right: 0.12rem; }}
+    .c-card {{ border: 1px solid rgba(128,128,128,.35); border-radius: 0.55rem;
+      padding: 0.35rem 0.45rem 0.3rem; min-height: 3.4rem; }}
+    .c-card .nm {{ font-size: 0.78rem; font-weight: 750; line-height: 1.2;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+    .c-card .px {{ font-size: 1.02rem; font-weight: 800; line-height: 1.15; }}
+    .c-card .chg {{ font-size: 0.75rem; font-weight: 700; line-height: 1.2; }}
+    .st-key-dash_top [data-testid="stColumn"] [data-testid="stColumn"] [data-testid="stVerticalBlock"] {{
+      gap: 0.25rem; }}
+    @media (max-width: 640px) {{
+      [data-testid="stVerticalBlock"].st-key-dash_top > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] {{
+        flex-direction: column !important;
+      }}
+      [data-testid="stVerticalBlock"].st-key-dash_top > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {{
+        width: 100% !important;
+        flex: 1 1 auto !important;
+        min-width: 100% !important;
+      }}
+    }}
     .block-container {{ padding: 0.1rem 0.6rem 2rem; max-width: 860px; }}
     header[data-testid="stHeader"], [data-testid="stToolbar"],
     [data-testid="stDecoration"] {{ display: none !important; }}
@@ -1313,22 +1331,15 @@ if submitted and typed.strip():
 
 code = st.session_state["stock_code"]
 _code_root = code.split(".")[0].upper()
-_market_mode = st.pills(
-    "市場", ["台股", "加密貨幣"],
-    default="加密貨幣" if _code_root in _CRYPTO else "台股",
-    key="market_mode", label_visibility="collapsed") or "台股"
-if _market_mode == "加密貨幣":
-    if _code_root not in _CRYPTO:
-        st.session_state["stock_code"] = "BTC"
-        st.rerun()
+if _code_root in _CRYPTO:
     _coin_options = list(_CRYPTO_MAIN)
-    if _code_root in _CRYPTO and _code_root not in _coin_options:
+    if _code_root not in _coin_options:
         _coin_options = [_code_root] + _coin_options
     _coin_pick = st.pills(
         "幣種", _coin_options,
-        default=_code_root if _code_root in _coin_options else "BTC",
-        format_func=lambda c: f"{_CRYPTO_NAMES.get(c, c)} {c}",
-        key="coin_pick", label_visibility="collapsed") or "BTC"
+        default=_code_root,
+        format_func=lambda c: _CRYPTO_NAMES.get(c, c),
+        key="coin_pick", label_visibility="collapsed") or _code_root
     if _coin_pick != _code_root:
         st.session_state["stock_code"] = _coin_pick
         st.rerun()
@@ -1563,6 +1574,32 @@ death_cross = (
 # =========================
 _is_tech = page == "技術分析"
 
+def _render_crypto_board():
+    """大盤旁的加密貨幣報價。點卡片進入該幣的報價和 K 線。"""
+    st.markdown("**加密貨幣（美元）**")
+    _cards = [(c, _CRYPTO_NAMES[c], _okx_ticker(c)) for c in _CRYPTO_MAIN]
+    for _i in range(0, len(_cards), 2):
+        _cols = st.columns(2)
+        for _col, (_sym, _name, _tick) in zip(_cols, _cards[_i:_i + 2]):
+            if not _tick:
+                _col.html(f'<div class="c-card"><div class="nm">{_name} {_sym}</div>'
+                          f'<div class="chg">行情暫時無法取得</div></div>')
+            else:
+                _last = _tick["last"]
+                _chg = _last - _tick["open"]
+                _pct = _chg / _tick["open"] * 100 if _tick["open"] else 0.0
+                _color = "#d32f2f" if _chg > 0 else "#2e7d32" if _chg < 0 else "inherit"
+                _sign = "+" if _chg > 0 else ""
+                _col.html(
+                    f'<div class="c-card"><div class="nm">{_name} {_sym}</div>'
+                    f'<div class="px" style="color:{_color}">{_fmt_px(_last)}</div>'
+                    f'<div class="chg" style="color:{_color}">{_sign}{_fmt_px(_chg)}　{_pct:+.2f}%</div></div>')
+            if _col.button("看報價", key=f"dash_crypto_{_sym}", width="stretch"):
+                st.session_state["stock_code"] = _sym
+                st.session_state["page_choice"] = "個股概況"
+                st.rerun()
+
+
 if page == "大盤總覽":
     st.header("大盤總覽")
     for _idx_name, _idx_symbol in (("加權指數", "^TWII"), ("櫃買指數", "^TWOII"),
@@ -1584,7 +1621,7 @@ if page == "大盤總覽":
         _o_v = "—" if _close_only else f"{float(_idx['Open'].iloc[-1]):,.2f}"
         _h_v = "—" if _close_only else f"{float(_idx['High'].iloc[-1]):,.2f}"
         _l_v = "—" if _close_only else f"{float(_idx['Low'].iloc[-1]):,.2f}"
-        st.html(f"""
+        _quote_html = f"""
         <div class="quote-head">
           <span class="stock-name">{_idx_name}</span>
           <span class="big-price" style="color:{_color}">{_last:,.2f}</span>
@@ -1596,7 +1633,16 @@ if page == "大盤總覽":
           <div><div class="lab">最低</div><div class="val">{_l_v}</div></div>
           <div><div class="lab">資料日期</div><div class="val">{_idx.index[-1].strftime('%Y-%m-%d')}</div></div>
         </div>
-        """)
+        """
+        if _idx_name == "加權指數":
+            with st.container(key="dash_top"):
+                _dash_l, _dash_r = st.columns([1.15, 1])
+                with _dash_l:
+                    st.html(_quote_html)
+                with _dash_r:
+                    _render_crypto_board()
+        else:
+            st.html(_quote_html)
         if _idx_name == "櫃買指數" and float(_idx["Open"].iloc[-1]) == _last:
             st.caption("櫃買指數官方備援資料僅提供收盤指數，開盤／最高／最低無資料。")
         _tail = _idx.tail(60)

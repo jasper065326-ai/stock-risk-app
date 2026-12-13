@@ -17,6 +17,12 @@ def test_no_news_or_cookie_banner():
     assert "cookie_choice" not in src
     assert 'data-testid="InputInstructions"' in src
 
+def test_crypto_board_sits_beside_taiex():
+    assert "def _render_crypto_board" in src
+    assert 'st.container(key="dash_top")' in src
+    assert "dash_crypto_" in src
+    assert "market_mode" not in src
+
 def test_quote_has_bid_ask():
     assert 'aria-label="最新報價"' in src
     assert "買進" in src and "賣出" in src
