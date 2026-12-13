@@ -1935,7 +1935,7 @@ if page == "法人動態":
                      f"股東人數 {_tdcc['holders']:,.0f} 人"
                      f"（資料日期 {_tdcc['date']}）。")
             st.caption("來源：臺灣集中保管結算所開放資料（每週更新），"
-                       "僅供參考，不構成投資建議。")
+                       f"資料為最近交易日，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M}。僅供參考，不構成投資建議。")
         else:
             st.info("集保資料暫時無法取得，請稍後再試。")
 
