@@ -1069,18 +1069,19 @@ _is_crypto = shown_code in ("BTC", "ETH", "SOL", "XRP", "DOGE", "PEPE")
 _is_us = bool(symbol) and not str(symbol).endswith((".TW", ".TWO"))
 _market_label = ("加密貨幣（USD）" if _is_crypto else "美股（USD）" if _is_us else
                  "上市" if str(symbol).endswith(".TW") else "上櫃")
+_fp = lambda v: f"{v:,.10f}".rstrip("0").rstrip(".") if abs(v) < 1 else f"{v:,.2f}"
 st.html(
     f"""
     <div class="quote-head" aria-label="最後資料報價">
       <span class="stock-name">{display_name if display_name != shown_code else ""} {shown_code}</span>
-      <span class="big-price" style="color:{direction_color}">{latest_price:,.8g}</span>
-      <span class="chg" style="color:{direction_color}">{change:+.8g}　{change_pct:+.2f}%</span>
+      <span class="big-price" style="color:{direction_color}">{_fp(latest_price)}</span>
+      <span class="chg" style="color:{direction_color}">{_fp(change)}　{change_pct:+.2f}%</span>
     </div>
     <div class="field-grid">
-      <div><div class="lab">開盤</div><div class="val">{open_price:,.8g}</div></div>
-      <div><div class="lab">昨收</div><div class="val">{prev_price:,.8g}</div></div>
-      <div><div class="lab">最高</div><div class="val">{high_price:,.8g}</div></div>
-      <div><div class="lab">最低</div><div class="val">{low_price:,.8g}</div></div>
+      <div><div class="lab">開盤</div><div class="val">{_fp(open_price)}</div></div>
+      <div><div class="lab">昨收</div><div class="val">{_fp(prev_price)}</div></div>
+      <div><div class="lab">最高</div><div class="val">{_fp(high_price)}</div></div>
+      <div><div class="lab">最低</div><div class="val">{_fp(low_price)}</div></div>
       <div><div class="lab">成交量（{"顆" if _is_crypto else "張"}）</div><div class="val">{volume if _is_crypto else volume / 1000:,.0f}</div></div>
       <div><div class="lab">振幅</div><div class="val">{_amplitude:.2f}%</div></div>
       <div><div class="lab">離季線</div><div class="val">{_vs_ma60_text}</div></div>
@@ -1098,7 +1099,7 @@ if _alarm:
             else (latest_price <= _alarm["price"]))
     if _hit:
         st.warning(
-            f"🔔 投資鬧鈴：{display_name}（{shown_code}）最後資料價 {latest_price:,.8g}，"
+            f"🔔 投資鬧鈴：{display_name}（{shown_code}）最後資料價 {_fp(latest_price)}，"
             f"已{_alarm['direction']}你設定的 {_alarm['price']:,.2f}")
 if timeframe == "日K":
     with st.expander("日成交，最後5筆"):
@@ -1683,7 +1684,7 @@ if page in ["個股概況", "技術分析"]:
                          f'<span style="color:#d32f2f">{_level:,.2f}</span></div>')
         _sr_rows += (f'<div class="row cur"><span>現價</span>'
                      f'<span style="color:{direction_color}">'
-                     f'{latest_price:,.8g}</span></div>')
+                     f'{_fp(latest_price)}</span></div>')
         for _level in _support_levels:
             _sr_rows += (f'<div class="row"><span>支撐</span>'
                          f'<span style="color:#2e7d32">{_level:,.2f}</span></div>')
@@ -3113,7 +3114,7 @@ if page == "加密貨幣":
     st.caption("行情來源：OKX 公開 API，K線為 Yahoo Finance 公開資料，僅供參考。")
 
 if page == "模擬交易":
-    st.header("模擬交易"); st.subheader(f"{shown_code} 最後資料價 {latest_price:,.8g}")
+    st.header("模擬交易"); st.subheader(f"{shown_code} 最後資料價 {_fp(latest_price)}")
     st.caption("虛擬資金練習，不真下單；市價成交，限價未支援。台股以張計（×1000股），美股以股計，加密貨幣以顆計可小數。")
     if "paper_cash" not in st.session_state:
         st.session_state["paper_cash"] = 10000000.0
