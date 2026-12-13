@@ -1223,7 +1223,7 @@ if page == "大盤總覽":
                 _vcol = ["#d32f2f" if c >= o else "#2e7d32"
                          for c, o in zip(_tail["Close"], _tail["Open"])]
                 _fig_idx.add_trace(go.Bar(
-                    x=_xdates, y=_tail["Volume"] / 1e8, name="成交量（億）",
+                    x=_xdates, y=_tail["Volume"] / 1e8, name="成交量（億股）",
                     marker_color=_vcol), row=2, col=1)
             _fig_idx.update_layout(
                 height=420, margin=dict(l=4, r=4, t=10, b=4),
@@ -1233,7 +1233,7 @@ if page == "大盤總覽":
                 yaxis=dict(fixedrange=True, title="指數",
                            range=[float(_tail["Low"].min()) * 0.99,
                                   float(_tail["High"].max()) * 1.01]),
-                yaxis2=dict(fixedrange=True, title="量（億）"),
+                yaxis2=dict(fixedrange=True, title="量（億股）"),
                 legend=dict(orientation="h", y=1.08, x=0),
                 showlegend=True)
         else:
