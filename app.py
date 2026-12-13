@@ -706,8 +706,10 @@ def _tpex_index_history():
             _close = _num(_r.get("Close") or _r.get("收盤指數")
                           or _r.get("Index") or _r.get("指數"))
             if _date and pd.notna(_close):
-                _rows.append({"Date": _date, "Open": _close,
-                              "High": _close, "Low": _close,
+                _rows.append({"Date": _date,
+                              "Open": _num(_r.get("Open")) if pd.notna(_num(_r.get("Open"))) else _close,
+                              "High": _num(_r.get("High")) if pd.notna(_num(_r.get("High"))) else _close,
+                              "Low": _num(_r.get("Low")) if pd.notna(_num(_r.get("Low"))) else _close,
                               "Close": _close})
         if len(_rows) >= 2:
             _df = pd.DataFrame(_rows)
@@ -929,7 +931,7 @@ def _screener_data(day_str):
                     "代號": _code,
                     "名稱": str(_r.get("CompanyName", "")).strip(),
                     "本益比": _num(_r.get("PriceEarningRatio")),
-                    "殖利率%": _num(_r.get("DividendYield")),
+                    "殖利率%": _num(_r.get("YieldRatio") or _r.get("DividendYield")),
                     "股價淨值比": _num(_r.get("PriceBookRatio")),
                     "月營收年增%": float("nan"),
                     "法人買賣超（張）": float("nan"),
