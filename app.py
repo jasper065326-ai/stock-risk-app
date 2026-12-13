@@ -996,11 +996,15 @@ code = st.session_state["stock_code"]
 # 我的最愛（點一下加入/移除，點晶片切換）
 # 存檔方式（登入上線前）：寫進網址參數 ?fav=代號,代號，把連結加書籤/主畫面即可保留；
 # 不收集任何個人資料。注意：分享連結時對方會看到你的最愛清單。
+_fav_param = st.query_params.get("fav", "")
+_url_favs = [c.upper() for c in _fav_param.split(",")
+             if c.isalnum() and 3 <= len(c) <= 6][:30]
 if "watchlist" not in st.session_state:
-    _fav_param = st.query_params.get("fav", "")
-    st.session_state["watchlist"] = [
-        c for c in _fav_param.split(",")
-        if c.isalnum() and 4 <= len(c) <= 6][:30]
+    st.session_state["watchlist"] = _url_favs
+elif _url_favs:
+    # 網址帶最愛時每次都合併，避免新分頁/重開時看起來沒記錄
+    st.session_state["watchlist"] = list(dict.fromkeys(
+        st.session_state["watchlist"] + _url_favs))[:30]
 _watch = st.session_state["watchlist"]
 _fav_str = ",".join(_watch)
 if _fav_str and st.query_params.get("fav") != _fav_str:
@@ -1031,8 +1035,12 @@ if _watch:
         st.session_state["stock_code"] = _fav_pick
         st.rerun()
 with st.expander("我的最愛管理（點開展開）", expanded=False):
-    st.caption("最愛會寫進網址，把這個連結加到書籤或手機主畫面，下次打開還在。不收集個人資料；分享連結時對方會看到你的最愛清單。登入功能完成後可跨裝置同步。")
-    _remove = st.multiselect("移除最愛", _watch, default=[])
+    st.caption("最愛存在網址裡。把下面這個專屬連結加到書籤或手機主畫面，下次從它打開最愛就在；直接開官網連結不會有。分享連結時對方會看到你的最愛清單。")
+    if _watch:
+        st.code("https://jasper-stock-risk.streamlit.app/?fav=" + ",".join(_watch), language=None)
+    else:
+        st.caption("尚無最愛，點上方「加入最愛」後這裡會出現專屬連結。")
+    _remove = st.multiselect("移除最愛", _watch, default=[], placeholder="選擇要移除的最愛") if _watch else []
     if _remove and st.button("確認移除"):
         st.session_state["watchlist"] = [c for c in _watch if c not in _remove]
         st.rerun()
