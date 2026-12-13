@@ -2463,7 +2463,7 @@ if page == "選股器":
 # =========================
 if page == "ETF分類":
     st.header("ETF分類")
-    st.caption("上市ETF依名稱分類，官方公開資料，僅供參考。")
+    st.caption("上市ETF依名稱關鍵字分類，一檔可能同時出現在多個分類，分類檔數加總會超過全部。官方公開資料，僅供參考。")
     _cat = st.selectbox("分類", ["全部","高股息","台股大盤","美股","債券","槓桿反向","半導體科技","主動式"])
     try:
         _r = requests.get("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", timeout=20).json()
