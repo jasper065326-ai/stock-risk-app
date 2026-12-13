@@ -1410,7 +1410,7 @@ if page in ["個股概況", "技術分析"]:
             x=chart_data.index,
             y=chart_data["DIF"],
             name="DIF",
-            line=dict(color="#ffb300", width=2)
+            line=dict(color="#ffb300", width=1)
         ),
         row=_macd_row,
         col=1
