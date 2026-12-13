@@ -3154,50 +3154,51 @@ if _fav_str and st.query_params.get("fav") != _fav_str:
 elif not _fav_str and "fav" in st.query_params:
     del st.query_params["fav"]
     st.session_state["_fav_url_seen"] = ""
-_current = code.split(".")[0]
-_fav_cols = st.columns([2, 3])
-_fav_cols[0].markdown("**⭐ 我的最愛**")
-if _current in _watch:
-    if _fav_cols[1].button(f"★ 已加入 {_current}（點此移除）", width="stretch"):
-        st.session_state["watchlist"] = [c for c in _watch if c != _current]
-        st.rerun()
-else:
-    if _fav_cols[1].button(f"☆ 加入最愛 {_current}", width="stretch", type="primary"):
-        _watch.append(_current)
-        st.rerun()
-if _watch:
-    _fav_pick = st.pills(
-        "我的最愛（左右滑動選擇）",
-        _watch,
-        default=_current if _current in _watch else None,
-        format_func=lambda c: f"★ {stock_names.get(c, c)} {c}",
-        label_visibility="collapsed",
-        key="fav_pills",
-    )
-    if _fav_pick and _fav_pick != _current:
-        st.session_state["stock_code"] = _fav_pick
-        st.rerun()
-with st.expander("我的最愛管理（點開展開）", expanded=False):
-    if not _watch:
-        st.caption("尚無最愛，點上方「加入最愛」。")
+if page == "個股概況":
+    _current = code.split(".")[0]
+    _fav_cols = st.columns([2, 3])
+    _fav_cols[0].markdown("**⭐ 我的最愛**")
+    if _current in _watch:
+        if _fav_cols[1].button(f"★ 已加入 {_current}（點此移除）", width="stretch"):
+            st.session_state["watchlist"] = [c for c in _watch if c != _current]
+            st.rerun()
+    else:
+        if _fav_cols[1].button(f"☆ 加入最愛 {_current}", width="stretch", type="primary"):
+            _watch.append(_current)
+            st.rerun()
     if _watch:
-        st.caption("點 ✕ 刪除最愛：")
-        _del_cols = st.columns(3)
-        for _i, _c in enumerate(list(_watch)):
-            if _del_cols[_i % 3].button(f"✕ {stock_names.get(_c, _c)} {_c}", key=f"fav_del_{_c}", width="stretch"):
-                st.session_state["watchlist"] = [x for x in _watch if x != _c]
-                st.rerun()
+        _fav_pick = st.pills(
+            "我的最愛（左右滑動選擇）",
+            _watch,
+            default=_current if _current in _watch else None,
+            format_func=lambda c: f"★ {stock_names.get(c, c)} {c}",
+            label_visibility="collapsed",
+            key="fav_pills",
+        )
+        if _fav_pick and _fav_pick != _current:
+            st.session_state["stock_code"] = _fav_pick
+            st.rerun()
+    with st.expander("我的最愛管理（點開展開）", expanded=False):
+        if not _watch:
+            st.caption("尚無最愛，點上方「加入最愛」。")
+        if _watch:
+            st.caption("點 ✕ 刪除最愛：")
+            _del_cols = st.columns(3)
+            for _i, _c in enumerate(list(_watch)):
+                if _del_cols[_i % 3].button(f"✕ {stock_names.get(_c, _c)} {_c}", key=f"fav_del_{_c}", width="stretch"):
+                    st.session_state["watchlist"] = [x for x in _watch if x != _c]
+                    st.rerun()
 
-# Cookie 同意（20 項合規基本要求）：只用維持運作的必要 Cookie，不放追蹤/廣告
-if "cookie_choice" not in st.session_state and not st.query_params.get("cookie"):
-    st.info("本站只使用維持網站運作的必要 Cookie，不放廣告追蹤。詳見頁尾 Cookie 政策。")
-    _c1, _c2 = st.columns(2)
-    if _c1.button("同意", width="stretch"):
-        st.session_state["cookie_choice"] = "all"; st.query_params["cookie"] = "1"
-        st.rerun()
-    if _c2.button("僅必要", width="stretch"):
-        st.session_state["cookie_choice"] = "necessary"; st.query_params["cookie"] = "1"
-        st.rerun()
+    # Cookie 同意（20 項合規基本要求）：只用維持運作的必要 Cookie，不放追蹤/廣告
+    if "cookie_choice" not in st.session_state and not st.query_params.get("cookie"):
+        st.info("本站只使用維持網站運作的必要 Cookie，不放廣告追蹤。詳見頁尾 Cookie 政策。")
+        _c1, _c2 = st.columns(2)
+        if _c1.button("同意", width="stretch"):
+            st.session_state["cookie_choice"] = "all"; st.query_params["cookie"] = "1"
+            st.rerun()
+        if _c2.button("僅必要", width="stretch"):
+            st.session_state["cookie_choice"] = "necessary"; st.query_params["cookie"] = "1"
+            st.rerun()
 
 st.divider()
 with st.expander("👤 登入／我的帳號（點開展開）", expanded=False):
