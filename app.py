@@ -322,9 +322,9 @@ def get_daily_history(code, months=14):  # 14個月≈285交易日，足夠MA240
     舊版上櫃股先白打證交所 24 次，再循序抓櫃買 24 個月（每個月數秒）。"""
     # 速度優先：Yahoo 一次請求拿 18 個月日K（官方要逐月抓 14 次且常逾時）；
     # Yahoo 抓不到才退回證交所/櫃買中心官方逐月資料。法人/資券仍用官方。
-    if code.isalpha() or code.upper() in ("BTC", "ETH", "SOL", "XRP", "DOGE"):  # 美股/加密貨幣
+    if code.isalpha() or code.upper() in ("BTC", "ETH", "SOL", "XRP", "DOGE", "PEPE"):  # 美股/加密貨幣
         try:
-            _df = yf.Ticker(code + "-USD" if code.upper() in ("BTC", "ETH", "SOL", "XRP", "DOGE") else code).history(period="18mo", interval="1d",
+            _df = yf.Ticker(code + "-USD" if code.upper() in ("BTC", "ETH", "SOL", "XRP", "DOGE", "PEPE") else code).history(period="18mo", interval="1d",
                                             auto_adjust=False)
             _df = _df.dropna(subset=["Close"])
             if len(_df) >= 20:
@@ -1050,7 +1050,7 @@ _amplitude = (high_price - low_price) / prev_price * 100 if prev_price else 0.0
 _vs_ma60 = ((latest_price - _ma60_now) / _ma60_now * 100
             if pd.notna(_ma60_now) and _ma60_now else float("nan"))
 _vs_ma60_text = f"{_vs_ma60:+.2f}%" if pd.notna(_vs_ma60) else "—"
-_is_crypto = shown_code in ("BTC", "ETH", "SOL", "XRP", "DOGE")
+_is_crypto = shown_code in ("BTC", "ETH", "SOL", "XRP", "DOGE", "PEPE")
 _is_us = bool(symbol) and not str(symbol).endswith((".TW", ".TWO"))
 _market_label = ("加密貨幣（USD）" if _is_crypto else "美股（USD）" if _is_us else
                  "上市" if str(symbol).endswith(".TW") else "上櫃")
@@ -3054,17 +3054,26 @@ if page == "加密貨幣":
         st.info("合約：永續合約可做多/做空與槓桿，風險高。本站先做概念與模擬，不開放真合約。")
     elif _cat_now == "跟單":
         st.info("跟單：複製交易專家下單，專家賺分潤、跟單者承擔虧損。本站先記錄概念，不開放真跟單。")
-    for _coin, _cname in [("BTC","比特幣"),("ETH","以太幣"),("SOL","Solana"),("XRP","瑞波幣"),("DOGE","狗狗幣")]:
-        _sym, _cdf = get_daily_history(_coin)
-        if _cdf is not None and len(_cdf) >= 2:
-            _cp = float(_cdf["Close"].iloc[-1]); _pp = float(_cdf["Close"].iloc[-2])
-            _chg = (_cp / _pp - 1) * 100 if _pp else 0
+    for _coin, _cname in [("BTC","比特幣"),("ETH","以太幣"),("SOL","Solana"),("XRP","瑞波幣"),("DOGE","狗狗幣"),("PEPE","Pepe")]:
+        _cp = _chg = None
+        try:
+            _r = requests.get("https://www.okx.com/api/v5/market/ticker",
+                              params={"instId": f"{_coin}-USDT"}, timeout=8)
+            _d = _r.json()["data"][0]
+            _cp = float(_d["last"]); _open24 = float(_d["open24h"])
+            _chg = (_cp / _open24 - 1) * 100 if _open24 else 0
+        except Exception:
+            _sym, _cdf = get_daily_history(_coin)
+            if _cdf is not None and len(_cdf) >= 2:
+                _cp = float(_cdf["Close"].iloc[-1]); _pp = float(_cdf["Close"].iloc[-2])
+                _chg = (_cp / _pp - 1) * 100 if _pp else 0
+        if _cp is not None:
             _cc = st.columns([3, 2])
             _cc[0].markdown(f"**{_cname} {_coin}/USDT**  \n{_cp:,.2f}　{_chg:+.2f}%")
             if _cc[1].button("看K線", key=f"crypto_k_{_coin}", width="stretch"):
                 st.session_state["stock_code"] = _coin
                 st.session_state["page_choice"] = "個股概況"; st.rerun()
-    st.caption("行情來源：Yahoo Finance 公開資料，加密貨幣無官方來源，僅供參考。")
+    st.caption("行情來源：OKX 公開 API（免登入），K線為 Yahoo Finance 公開資料，僅供參考。")
 
 if page == "模擬交易":
     st.header("模擬交易"); st.subheader(f"{shown_code} 現價 {latest_price:,.2f}")
