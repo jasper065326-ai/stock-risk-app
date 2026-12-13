@@ -3103,9 +3103,16 @@ if page == "模擬交易":
         st.session_state["paper_cash"] = 10000000.0
         st.session_state["paper_hold"] = {}; st.session_state.setdefault("paper_log", [])
     _mult = 1000 if shown_code[:1].isdigit() else 1
-    _hold_val = sum(v[0]*v[1]*(v[2] if len(v)>2 else 1000) for v in st.session_state["paper_hold"].values())
+    _hold_px = {}
+    for _k in st.session_state["paper_hold"]:
+        if _k == shown_code:
+            _hold_px[_k] = latest_price
+        else:
+            _s2, _d2 = get_daily_history(_k)
+            _hold_px[_k] = float(_d2["Close"].iloc[-1]) if _d2 is not None and len(_d2) else None
+    _hold_val = sum(v[0]*(_hold_px.get(k) or v[1])*(v[2] if len(v)>2 else 1000) for k, v in st.session_state["paper_hold"].items())
     _cur = st.session_state["paper_hold"].get(shown_code)
-    _unreal = (latest_price-_cur[1])*_cur[0]*_mult if _cur else 0
+    _unreal = sum((_hold_px.get(k, v[1])-v[1])*v[0]*(v[2] if len(v)>2 else 1000) for k, v in st.session_state["paper_hold"].items() if _hold_px.get(k))
     st.markdown(f"資產淨值（約，混幣別未換匯） **{st.session_state['paper_cash']+_hold_val:,.0f}**　可用現金 **{st.session_state['paper_cash']:,.0f}**　未實現 **{_unreal:+,.0f}**")
     _side = st.radio("買入／賣出", ["買入", "賣出"], horizontal=True, key="paper_side")
     _pct = st.radio("快速選量", ["自訂", "25%", "50%", "100%"], horizontal=True, key="paper_pct")
@@ -3136,7 +3143,7 @@ if page == "模擬交易":
                 st.rerun()
             else: st.error("持股不足")
     if st.session_state["paper_hold"]:
-        st.dataframe(pd.DataFrame([{"代號":k,"數量":v[0],"成本":round(v[1],2),"現價":latest_price if k==shown_code else None,"市值":round(v[0]*(latest_price if k==shown_code else v[1])*(v[2] if len(v)>2 else 1000)),"未實現損益":round((latest_price-v[1])*v[0]*(v[2] if len(v)>2 else 1000)) if k==shown_code else None} for k,v in st.session_state["paper_hold"].items()]), hide_index=True, width="stretch")
+        st.dataframe(pd.DataFrame([{"代號":k,"數量":v[0],"成本":round(v[1],2),"最後資料價":_hold_px.get(k),"市值":round(v[0]*(_hold_px.get(k) or v[1])*(v[2] if len(v)>2 else 1000)),"未實現損益":round((_hold_px[k]-v[1])*v[0]*(v[2] if len(v)>2 else 1000)) if _hold_px.get(k) else None} for k,v in st.session_state["paper_hold"].items()]), hide_index=True, width="stretch")
     if st.session_state.get("paper_log"): st.dataframe(pd.DataFrame(st.session_state["paper_log"]), hide_index=True, width="stretch")
     if st.button("重置模擬帳戶"):
         st.session_state["paper_cash"]=10000000.0; st.session_state["paper_hold"]={}; st.session_state["paper_log"]=[]
