@@ -3227,95 +3227,96 @@ if page == "個股概況":
             st.session_state["cookie_choice"] = "necessary"; st.query_params["cookie"] = "1"
             st.rerun()
 
-st.divider()
-with st.expander("👤 登入／我的帳號（點開展開）", expanded=False):
-    if not _login_ready:
-        st.caption("登入功能暫時關閉，之後再開放。"
-                   "目前最愛可先用網址書籤保存，不收集個人資料。")
-    elif _user_email:
-        st.write(f"已登入：{_user_email}")
-        st.caption("最愛、投資筆記、鬧鈴會自動同步到你的帳號，換裝置登入即可使用。"
-                   "本站只保存 email、最愛、筆記與鬧鈴，不保存密碼。")
-        _lc1, _lc2 = st.columns(2)
-        if _lc1.button("登出", width="stretch"):
-            st.logout()
-        if _lc2.button("刪除我的全部資料", width="stretch"):
-            from urllib.parse import quote as _q
-            _del = _db_request("DELETE", f"user_data?email=eq.{_q(_user_email)}")
-            if _del is None:
-                st.error("刪除失敗，請稍後再試。")
-            else:
-                st.session_state["cloud_deleted_for"] = _user_email
-                st.session_state["watchlist"] = []
-                st.session_state["price_alarms"] = {}
-                for _k in [k for k in st.session_state if k.startswith("note_")]:
-                    del st.session_state[_k]
-                st.session_state.pop("cloud_last_sync", None)
-                st.success("已刪除雲端保存的最愛、筆記與鬧鈴。")
-    else:
-        st.caption("用 Google 帳號登入後，最愛、筆記、鬧鈴跨裝置同步。"
-                   "只保存 email、最愛、筆記與鬧鈴，不保存密碼、不賣資料。"
-                   "未滿 18 歲請在家長或監護人同意下使用。")
-        _consent = st.checkbox("我同意隱私權政策（見頁尾）並同意保存上述資料")
-        if st.button("使用 Google 登入", width="stretch", disabled=not _consent):
-            st.login("google")
+if page == "個股概況":
+    st.divider()
+    with st.expander("👤 登入／我的帳號（點開展開）", expanded=False):
+        if not _login_ready:
+            st.caption("登入功能暫時關閉，之後再開放。"
+                       "目前最愛可先用網址書籤保存，不收集個人資料。")
+        elif _user_email:
+            st.write(f"已登入：{_user_email}")
+            st.caption("最愛、投資筆記、鬧鈴會自動同步到你的帳號，換裝置登入即可使用。"
+                       "本站只保存 email、最愛、筆記與鬧鈴，不保存密碼。")
+            _lc1, _lc2 = st.columns(2)
+            if _lc1.button("登出", width="stretch"):
+                st.logout()
+            if _lc2.button("刪除我的全部資料", width="stretch"):
+                from urllib.parse import quote as _q
+                _del = _db_request("DELETE", f"user_data?email=eq.{_q(_user_email)}")
+                if _del is None:
+                    st.error("刪除失敗，請稍後再試。")
+                else:
+                    st.session_state["cloud_deleted_for"] = _user_email
+                    st.session_state["watchlist"] = []
+                    st.session_state["price_alarms"] = {}
+                    for _k in [k for k in st.session_state if k.startswith("note_")]:
+                        del st.session_state[_k]
+                    st.session_state.pop("cloud_last_sync", None)
+                    st.success("已刪除雲端保存的最愛、筆記與鬧鈴。")
+        else:
+            st.caption("用 Google 帳號登入後，最愛、筆記、鬧鈴跨裝置同步。"
+                       "只保存 email、最愛、筆記與鬧鈴，不保存密碼、不賣資料。"
+                       "未滿 18 歲請在家長或監護人同意下使用。")
+            _consent = st.checkbox("我同意隱私權政策（見頁尾）並同意保存上述資料")
+            if st.button("使用 Google 登入", width="stretch", disabled=not _consent):
+                st.login("google")
 
-with st.expander("說明與政策（資料來源・隱私・條款・Cookie）", expanded=False):
-    st.caption(
-        "本系統為財務金融與Python學習用途，"
-        "不構成投資建議。交易費率請依商品與券商調整。"
-        "實際費用取整、價格跳動單位、流動性及"
-        "成交結果可能與試算不同。"
-    )
-    st.caption(
-        "資料來源：日K優先使用 Yahoo Finance，無法取得時使用證交所／櫃買中心公開資料；"
-        "三大法人、融資融券、月營收與選股器為證交所／櫃買中心官方公開資料。"
-        "週K、月K與分K為 Yahoo Finance。"
-    )
+    with st.expander("說明與政策（資料來源・隱私・條款・Cookie）", expanded=False):
+        st.caption(
+            "本系統為財務金融與Python學習用途，"
+            "不構成投資建議。交易費率請依商品與券商調整。"
+            "實際費用取整、價格跳動單位、流動性及"
+            "成交結果可能與試算不同。"
+        )
+        st.caption(
+            "資料來源：日K優先使用 Yahoo Finance，無法取得時使用證交所／櫃買中心公開資料；"
+            "三大法人、融資融券、月營收與選股器為證交所／櫃買中心官方公開資料。"
+            "週K、月K與分K為 Yahoo Finance。"
+        )
 
-    st.markdown("**隱私權政策**")
-    st.write(
-        "未登入使用時，本站不收集姓名、電話、Email 等個人資料；"
-        "我的最愛寫在網址參數中由你自行保存，筆記與鬧鈴只存在本次瀏覽。"
-        "若你使用 Google 登入，本站僅保存你的 Email、我的最愛、投資筆記與鬧鈴，"
-        "用於跨裝置同步，存放在 Supabase 資料庫，不保存密碼、不出售資料；"
-        "你可在「登入／我的帳號」隨時刪除全部保存資料。"
-        "行情資料來自臺灣證券交易所、證券櫃檯買賣中心公開資料與 Yahoo Finance，"
-        "新聞標題來自 Google News，登入服務由 Google 提供。"
-        "未滿 18 歲使用者請在家長或監護人同意下使用。"
-        "其他疑問請透過網站公告的聯絡方式提出（聯絡方式待填寫）。"
-    )
-    st.markdown("**服務條款與退款政策**")
-    st.write(
-        "本站為免費資訊工具，所有行情與分析僅供參考，不構成投資建議，"
-        "不保證獲利，投資決策與損益由使用者自行承擔。"
-        "資料可能延遲或有誤，請以證交所／櫃買中心公告為準。"
-        "本站目前完全免費、無付費方案、無隱藏費用，因此無退款事項；"
-        "未來若推出付費功能，將事先公告價格與退款方式，經你同意才收費。"
-        "本站沒有電子報或訂閱推播，因此無取消訂閱事項。"
-    )
-    st.markdown("**Cookie 政策**")
-    st.write(
-        "本站只使用維持網站運作的必要 Cookie（例如記住本次瀏覽狀態），"
-        "不使用廣告追蹤 Cookie。第三方服務僅有網站託管（Streamlit）"
-        "與行情資料來源（證交所、櫃買中心、Yahoo Finance），"
-        "已檢查其用途與本站功能直接相關。你可在瀏覽器設定中封鎖 Cookie，"
-        "但部分功能可能無法正常運作。"
-    )
-    st.caption("營運者資訊：待填寫（正式營運前補上名稱與聯絡方式）｜字型使用系統字型，標誌為本站自有圖檔")
-
-
+        st.markdown("**隱私權政策**")
+        st.write(
+            "未登入使用時，本站不收集姓名、電話、Email 等個人資料；"
+            "我的最愛寫在網址參數中由你自行保存，筆記與鬧鈴只存在本次瀏覽。"
+            "若你使用 Google 登入，本站僅保存你的 Email、我的最愛、投資筆記與鬧鈴，"
+            "用於跨裝置同步，存放在 Supabase 資料庫，不保存密碼、不出售資料；"
+            "你可在「登入／我的帳號」隨時刪除全部保存資料。"
+            "行情資料來自臺灣證券交易所、證券櫃檯買賣中心公開資料與 Yahoo Finance，"
+            "新聞標題來自 Google News，登入服務由 Google 提供。"
+            "未滿 18 歲使用者請在家長或監護人同意下使用。"
+            "其他疑問請透過網站公告的聯絡方式提出（聯絡方式待填寫）。"
+        )
+        st.markdown("**服務條款與退款政策**")
+        st.write(
+            "本站為免費資訊工具，所有行情與分析僅供參考，不構成投資建議，"
+            "不保證獲利，投資決策與損益由使用者自行承擔。"
+            "資料可能延遲或有誤，請以證交所／櫃買中心公告為準。"
+            "本站目前完全免費、無付費方案、無隱藏費用，因此無退款事項；"
+            "未來若推出付費功能，將事先公告價格與退款方式，經你同意才收費。"
+            "本站沒有電子報或訂閱推播，因此無取消訂閱事項。"
+        )
+        st.markdown("**Cookie 政策**")
+        st.write(
+            "本站只使用維持網站運作的必要 Cookie（例如記住本次瀏覽狀態），"
+            "不使用廣告追蹤 Cookie。第三方服務僅有網站託管（Streamlit）"
+            "與行情資料來源（證交所、櫃買中心、Yahoo Finance），"
+            "已檢查其用途與本站功能直接相關。你可在瀏覽器設定中封鎖 Cookie，"
+            "但部分功能可能無法正常運作。"
+        )
+        st.caption("營運者資訊：待填寫（正式營運前補上名稱與聯絡方式）｜字型使用系統字型，標誌為本站自有圖檔")
 
 
-# 雲端同步：最愛/筆記/鬧鈴有變更時才寫入
-if (_user_email and st.session_state.get("cloud_loaded_for") == _user_email
-        and st.session_state.get("cloud_deleted_for") != _user_email):
-    _sync_state = json.dumps({
-        "f": st.session_state.get("watchlist", []),
-        "n": {k: v for k, v in st.session_state.items()
-              if k.startswith("note_") and v},
-        "a": st.session_state.get("price_alarms", {}),
-    }, sort_keys=True, ensure_ascii=False)
-    if st.session_state.get("cloud_last_sync") != _sync_state:
-        _db_save(_user_email)
-        st.session_state["cloud_last_sync"] = _sync_state
+
+
+    # 雲端同步：最愛/筆記/鬧鈴有變更時才寫入
+    if (_user_email and st.session_state.get("cloud_loaded_for") == _user_email
+            and st.session_state.get("cloud_deleted_for") != _user_email):
+        _sync_state = json.dumps({
+            "f": st.session_state.get("watchlist", []),
+            "n": {k: v for k, v in st.session_state.items()
+                  if k.startswith("note_") and v},
+            "a": st.session_state.get("price_alarms", {}),
+        }, sort_keys=True, ensure_ascii=False)
+        if st.session_state.get("cloud_last_sync") != _sync_state:
+            _db_save(_user_email)
+            st.session_state["cloud_last_sync"] = _sync_state
