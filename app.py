@@ -2279,7 +2279,8 @@ if page == "基本財報":
                 with st.expander("除權除息（點選展開）", expanded=False):
                     try:
                         _div = pd.DataFrame(requests.get("https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL", timeout=15).json())
-                        _div = _div[_div["Code"] == shown_code]
+                        _div = _div[_div["Code"] == shown_code].copy()
+                        _div["Date"] = _div["Date"].astype(str).map(lambda d: f"{int(d[:3])+1911}-{d[3:5]}-{d[5:7]}" if len(d)==7 and d.isdigit() else d)
                         if _div.empty:
                             st.info("近期無除權除息資料。")
                         else:
