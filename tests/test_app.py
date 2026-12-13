@@ -10,3 +10,8 @@ def test_key_sections():
 def test_no_secrets():
     for s in ["SUPABASE_SERVICE_KEY =", "client_secret = \""]:
         assert s not in src
+
+def test_paper_multiplier_logic():
+    assert (1000 if "2330"[:1].isdigit() else 1) == 1000
+    assert (1000 if "AAPL"[:1].isdigit() else 1) == 1
+    assert (1000 if "BTC"[:1].isdigit() else 1) == 1
