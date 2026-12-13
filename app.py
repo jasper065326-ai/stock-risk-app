@@ -83,6 +83,24 @@ st.html(
       scrollbar-width: none; white-space: nowrap; }}
     .q-meta::-webkit-scrollbar {{ display: none; }}
     .q-meta .lab {{ opacity: .65; margin-right: 0.12rem; }}
+    .c-card {{ border: 1px solid rgba(128,128,128,.35); border-radius: 0.55rem;
+      padding: 0.35rem 0.45rem 0.3rem; min-height: 3.4rem; }}
+    .c-card .nm {{ font-size: 0.78rem; font-weight: 750; line-height: 1.2;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+    .c-card .px {{ font-size: 1.02rem; font-weight: 800; line-height: 1.15; }}
+    .c-card .chg {{ font-size: 0.75rem; font-weight: 700; line-height: 1.2; }}
+    .st-key-dash_top [data-testid="stColumn"] [data-testid="stColumn"] [data-testid="stVerticalBlock"] {{
+      gap: 0.25rem; }}
+    @media (max-width: 640px) {{
+      [data-testid="stVerticalBlock"].st-key-dash_top > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] {{
+        flex-direction: column !important;
+      }}
+      [data-testid="stVerticalBlock"].st-key-dash_top > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {{
+        width: 100% !important;
+        flex: 1 1 auto !important;
+        min-width: 100% !important;
+      }}
+    }}
     .block-container {{ padding: 0.1rem 0.6rem 2rem; max-width: 860px; }}
     header[data-testid="stHeader"], [data-testid="stToolbar"],
     [data-testid="stDecoration"] {{ display: none !important; }}
@@ -206,12 +224,15 @@ def _db_load(email):
 
 def _db_save(email):
     _notes = {k[5:]: v for k, v in st.session_state.items()
-              if k.startswith("note_") and v}
+              if k.startswith("note_") and v and not k.startswith("note___")}
+    _alarms = dict(st.session_state.get("price_alarms") or {})
+    _alarms["__ma_periods__"] = st.session_state.get("ma_periods") or [5, 10, 20, 60]
+    _alarms["__rules__"] = st.session_state.get("rules") or []
     _db_request("POST", "user_data", {
         "email": email,
         "favorites": st.session_state.get("watchlist", []),
         "notes": _notes,
-        "alarms": st.session_state.get("price_alarms", {}),
+        "alarms": _alarms,
     })
 
 
@@ -240,16 +261,93 @@ if _user_email and st.session_state.get("cloud_loaded_for") != _user_email:
         for _code, _text in (_cloud.get("notes") or {}).items():
             st.session_state.setdefault(f"note_{_code}", _text)
         if _cloud.get("alarms"):
-            st.session_state["price_alarms"] = _cloud["alarms"]
+            _raw_alarms = dict(_cloud["alarms"])
+            if isinstance(_raw_alarms.get("__ma_periods__"), list):
+                st.session_state["ma_periods"] = [
+                    int(n) for n in _raw_alarms.pop("__ma_periods__")
+                    if str(n).isdigit() or isinstance(n, int)]
+            if isinstance(_raw_alarms.get("__rules__"), list):
+                st.session_state["rules"] = _raw_alarms.pop("__rules__")
+            st.session_state["price_alarms"] = {
+                k: v for k, v in _raw_alarms.items() if not str(k).startswith("__")}
     st.session_state["cloud_loaded_for"] = _user_email
 
 # =========================
 # 1. 股票資料查詢
 # =========================
 
+_CRYPTO = ("BTC", "ETH", "SOL", "BNB", "XRP", "DOGE", "PEPE")
+_CRYPTO_MAIN = ("BTC", "ETH", "SOL", "BNB", "XRP", "DOGE")
+_CRYPTO_NAMES = {
+    "BTC": "比特幣", "ETH": "以太幣", "SOL": "Solana", "BNB": "幣安幣",
+    "XRP": "瑞波幣", "DOGE": "狗狗幣", "PEPE": "Pepe",
+}
+_OKX_BAR = {
+    "1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "60m": "1H",
+    "1h": "1H", "1d": "1D", "1wk": "1W", "1mo": "1M",
+}
+
+
+def _okx_frame(rows):
+    if not rows:
+        return pd.DataFrame()
+    frame = pd.DataFrame(rows, columns=[
+        "ts", "Open", "High", "Low", "Close", "Volume",
+        "volCcy", "volCcyQuote", "confirm"])
+    frame["Date"] = pd.to_datetime(pd.to_numeric(frame["ts"]), unit="ms", utc=True).dt.tz_convert("Asia/Taipei")
+    for col in ("Open", "High", "Low", "Close", "Volume"):
+        frame[col] = pd.to_numeric(frame[col], errors="coerce")
+    return frame.dropna(subset=["Close"]).set_index("Date").sort_index()
+
+
+def _okx_candles(code, bar, limit=300):
+    try:
+        resp = requests.get(
+            "https://www.okx.com/api/v5/market/history-candles",
+            params={"instId": f"{code.upper()}-USDT", "bar": bar, "limit": str(limit)},
+            timeout=10)
+        return _okx_frame(resp.json().get("data") or [])
+    except Exception:
+        return pd.DataFrame()
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def _okx_ticker(code):
+    """OKX 公開報價（免金鑰）。從美國機房可連，幣安現貨網域常常不行。"""
+    try:
+        resp = requests.get(
+            "https://www.okx.com/api/v5/market/ticker",
+            params={"instId": f"{code.upper()}-USDT"}, timeout=8)
+        row = (resp.json().get("data") or [None])[0]
+        if not row:
+            return None
+        return {
+            "last": float(row["last"]), "bid": float(row["bidPx"]),
+            "ask": float(row["askPx"]), "open": float(row["open24h"]),
+            "high": float(row["high24h"]), "low": float(row["low24h"]),
+            "vol": float(row["vol24h"]),
+        }
+    except Exception:
+        return None
+
+
 @st.cache_data(ttl=300)
 def get_stock(code, period, interval):
     code = code.strip().upper()
+
+    if code in _CRYPTO:
+        try:
+            df = yf.Ticker(code + "-USD").history(
+                period=period, interval=interval, auto_adjust=False)
+            df = _drop_nontrading(df)
+            if df is not None and not df.empty:
+                return code, code, df
+        except Exception:
+            pass
+        candles = _okx_candles(code, _OKX_BAR.get(interval, "1D"))
+        if candles is not None and not candles.empty:
+            return code, code, candles
+        return None, None, pd.DataFrame()
 
     if "." in code:
         symbols = [code]
@@ -306,6 +404,45 @@ def _fmt_px(value):
     if abs(number) < 0.01:
         return f"{number:,.8f}".rstrip("0").rstrip(".") or "0"
     return f"{number:,.2f}".rstrip("0").rstrip(".")
+
+
+def _eval_rules(rules, symbol, price, closes, holding_value, total_capital):
+    """規則引擎：停損、停利、收盤穿越均線、單檔占總資產比例。回傳中文警示。"""
+    notes = []
+    symbol = str(symbol).upper()
+    series = list(closes) if closes is not None else []
+    for rule in rules or []:
+        if str(rule.get("symbol", "")).upper() != symbol:
+            continue
+        stop = rule.get("stop")
+        if stop not in (None, "") and price <= float(stop):
+            notes.append(f"停損：{symbol} 現價 {_fmt_px(price)} 已低於停損價 {_fmt_px(stop)}")
+        take = rule.get("take")
+        if take not in (None, "") and price >= float(take):
+            notes.append(f"停利：{symbol} 現價 {_fmt_px(price)} 已高於停利價 {_fmt_px(take)}")
+        period = rule.get("ma")
+        side = rule.get("ma_side") or "下破"
+        if period and len(series) > int(period) + 1:
+            window = int(period)
+            prev_ma = sum(series[-window - 1:-1]) / window
+            last_ma = sum(series[-window:]) / window
+            prev_close, last_close = series[-2], series[-1]
+            if side == "下破" and prev_close >= prev_ma and last_close < last_ma:
+                notes.append(
+                    f"均線：{symbol} 收盤 {_fmt_px(last_close)} 跌破 MA{window}"
+                    f"（均線 {_fmt_px(last_ma)}）")
+            if side == "上穿" and prev_close <= prev_ma and last_close > last_ma:
+                notes.append(
+                    f"均線：{symbol} 收盤 {_fmt_px(last_close)} 上穿 MA{window}"
+                    f"（均線 {_fmt_px(last_ma)}）")
+        limit = rule.get("weight_pct")
+        if limit not in (None, "") and holding_value and total_capital:
+            share = holding_value / total_capital * 100
+            if share > float(limit):
+                notes.append(
+                    f"占比：{symbol} 持股市值約 {_fmt_px(holding_value)}，"
+                    f"占總資產 {_fmt_px(share)}%，超過設定的 {float(limit):.0f}%")
+    return notes
 
 
 def _num(value):
@@ -399,28 +536,19 @@ def get_daily_history(code, months=14):  # 14個月≈285交易日，足夠MA240
     舊版上櫃股先白打證交所 24 次，再循序抓櫃買 24 個月（每個月數秒）。"""
     # 速度優先：Yahoo 一次請求拿 18 個月日K（官方要逐月抓 14 次且常逾時）；
     # Yahoo 抓不到才退回證交所/櫃買中心官方逐月資料。法人/資券仍用官方。
-    if code.isalpha() or code.upper() in ("BTC", "ETH", "SOL", "XRP", "DOGE", "PEPE"):  # 美股/加密貨幣
+    if code.isalpha() or code.upper() in _CRYPTO:  # 美股/加密貨幣
         try:
-            _df = yf.Ticker(code + "-USD" if code.upper() in ("BTC", "ETH", "SOL", "XRP", "DOGE", "PEPE") else code).history(period="18mo", interval="1d",
+            _df = yf.Ticker(code + "-USD" if code.upper() in _CRYPTO else code).history(period="18mo", interval="1d",
                                             auto_adjust=False)
             _df = _drop_nontrading(_df)
             if len(_df) >= 20:
                 return code, _df
         except Exception:
             pass
-        if code.upper() in ("BTC", "ETH", "SOL", "XRP", "DOGE", "PEPE"):
-            try:
-                _r = requests.get("https://www.okx.com/api/v5/market/history-candles",
-                                  params={"instId": f"{code.upper()}-USDT", "bar": "1D", "limit": "300"}, timeout=10)
-                _rows = _r.json().get("data", [])
-                if len(_rows) >= 20:
-                    _df = pd.DataFrame(_rows, columns=["ts","Open","High","Low","Close","Volume","volCcy","volCcyQuote","confirm"])
-                    _df["Date"] = pd.to_datetime(pd.to_numeric(_df["ts"]), unit="ms", utc=True).dt.tz_convert("Asia/Taipei")
-                    for _c in ["Open","High","Low","Close","Volume"]:
-                        _df[_c] = pd.to_numeric(_df[_c], errors="coerce")
-                    return code, _df.dropna(subset=["Close"]).set_index("Date").sort_index()
-            except Exception:
-                pass
+        if code.upper() in _CRYPTO:
+            _df = _okx_candles(code, "1D")
+            if _df is not None and len(_df) >= 20:
+                return code, _df
         return None, pd.DataFrame()
     for _suffix in (".TW", ".TWO"):
         try:
@@ -1202,6 +1330,19 @@ if submitted and typed.strip():
     st.rerun()  # 讓搜尋框提示的「目前：代號」跟上剛查的股票
 
 code = st.session_state["stock_code"]
+_code_root = code.split(".")[0].upper()
+if _code_root in _CRYPTO:
+    _coin_options = list(_CRYPTO_MAIN)
+    if _code_root not in _coin_options:
+        _coin_options = [_code_root] + _coin_options
+    _coin_pick = st.pills(
+        "幣種", _coin_options,
+        default=_code_root,
+        format_func=lambda c: _CRYPTO_NAMES.get(c, c),
+        key="coin_pick", label_visibility="collapsed") or _code_root
+    if _coin_pick != _code_root:
+        st.session_state["stock_code"] = _coin_pick
+        st.rerun()
 
 stock_code = code.split(".")[0]
 name = stock_code
@@ -1214,7 +1355,7 @@ if df.empty:
     st.stop()
 
 shown_code = code.strip().upper().split(".")[0]
-_is_crypto = shown_code in ("BTC", "ETH", "SOL", "XRP", "DOGE", "PEPE")
+_is_crypto = shown_code in _CRYPTO
 _is_us = bool(symbol) and not str(symbol).endswith((".TW", ".TWO"))
 _book = None if not shown_code.isdigit() else _live_book(shown_code)
 display_name = stock_names.get(shown_code)
@@ -1233,7 +1374,7 @@ if not display_name and shown_code.isdigit():
     except Exception:
         display_name = None
 if not display_name:
-    display_name = shown_code
+    display_name = _CRYPTO_NAMES.get(shown_code, shown_code)
 
 latest_price = float(df["Close"].iloc[-1])
 prev_price = float(df["Close"].iloc[-2]) if len(df) >= 2 else latest_price
@@ -1244,6 +1385,20 @@ open_price = float(df["Open"].iloc[-1])
 high_price = float(df["High"].iloc[-1])
 low_price = float(df["Low"].iloc[-1])
 direction_color = "#d32f2f" if change > 0 else "#2e7d32" if change < 0 else "inherit"
+if _is_crypto:
+    _ticker = _okx_ticker(shown_code)
+    if _ticker:
+        latest_price = _ticker["last"]
+        prev_price = _ticker["open"]
+        change = latest_price - prev_price
+        change_pct = change / prev_price * 100 if prev_price else 0.0
+        high_price = _ticker["high"]
+        low_price = _ticker["low"]
+        open_price = _ticker["open"]
+        volume = _ticker["vol"]
+        direction_color = "#d32f2f" if change > 0 else "#2e7d32" if change < 0 else "inherit"
+        _book = {"bid": _ticker["bid"], "ask": _ticker["ask"], "market": "USD",
+                 "name": _CRYPTO_NAMES.get(shown_code, shown_code)}
 
 _fp = _fmt_px
 if _book and _book.get("market"):
@@ -1300,6 +1455,68 @@ if _alarm:
         st.warning(
             f"🔔 投資鬧鈴：{display_name}（{shown_code}）最後資料價 {_fp(latest_price)}，"
             f"已{_alarm['direction']}你設定的 {_alarm['price']:,.2f}")
+_rules = st.session_state.setdefault("rules", [])
+_hold = (st.session_state.get("paper_hold") or {}).get(shown_code)
+_mult = 1000 if shown_code[:1].isdigit() else 1
+if _hold:
+    _hold_value = float(_hold[0]) * latest_price * (float(_hold[2]) if len(_hold) > 2 else _mult)
+else:
+    _hold_value = 0.0
+_cash = st.session_state.get("paper_cash")
+_other = 0.0
+for _hk, _hv in (st.session_state.get("paper_hold") or {}).items():
+    if _hk == shown_code:
+        continue
+    _hm = float(_hv[2]) if len(_hv) > 2 else (1000 if str(_hk)[:1].isdigit() else 1)
+    _other += float(_hv[0]) * float(_hv[1]) * _hm
+_total_cap = (_cash + _hold_value + _other) if _cash is not None and (_hold or _other) else None
+for _rule in _rules:
+    if str(_rule.get("symbol", "")).upper() == shown_code and not _hold_value:
+        if _rule.get("qty") and _rule.get("capital"):
+            _hold_value = float(_rule["qty"]) * latest_price * _mult
+            _total_cap = float(_rule["capital"])
+if len(df) >= 2:
+    for _msg in _eval_rules(_rules, shown_code, latest_price, list(df["Close"].astype(float)),
+                            _hold_value, _total_cap):
+        st.warning(_msg)
+with st.expander("規則提醒（停損、停利、均線、占比）", expanded=False):
+    st.caption("開啟本頁或按重新整理時檢查。登入後會跟最愛一起存到你的帳號；未登入只留在這次瀏覽。")
+    _mine = next((r for r in _rules if str(r.get("symbol", "")).upper() == shown_code), {})
+    _rc1, _rc2 = st.columns(2)
+    _stop_in = _rc1.number_input("停損價（0 表示不設）", min_value=0.0,
+                                 value=float(_mine.get("stop") or 0.0), key=f"rule_stop_{shown_code}")
+    _take_in = _rc2.number_input("停利價（0 表示不設）", min_value=0.0,
+                                 value=float(_mine.get("take") or 0.0), key=f"rule_take_{shown_code}")
+    _rm1, _rm2 = st.columns(2)
+    _ma_in = _rm1.number_input("穿越均線週期（0 表示不設）", min_value=0, max_value=500,
+                               value=int(_mine.get("ma") or 0), step=1, key=f"rule_ma_{shown_code}")
+    _side_in = _rm2.selectbox("穿越方向", ["下破", "上穿"],
+                              index=0 if (_mine.get("ma_side") or "下破") == "下破" else 1,
+                              key=f"rule_side_{shown_code}")
+    _rw1, _rw2, _rw3 = st.columns(3)
+    _pct_in = _rw1.number_input("單檔占比上限％（0 表示不設）", min_value=0.0, max_value=100.0,
+                                value=float(_mine.get("weight_pct") or 0.0), key=f"rule_pct_{shown_code}")
+    _cap_in = _rw2.number_input("總資金（沒有模擬帳戶時用）", min_value=0.0,
+                                value=float(_mine.get("capital") or 0.0), key=f"rule_cap_{shown_code}")
+    _qty_in = _rw3.number_input("持股數量（張/顆，沒有模擬帳戶時用）", min_value=0.0,
+                                value=float(_mine.get("qty") or 0.0), key=f"rule_qty_{shown_code}")
+    if st.button("儲存此檔規則", key=f"rule_save_{shown_code}"):
+        _kept = [r for r in _rules if str(r.get("symbol", "")).upper() != shown_code]
+        _kept.append({
+            "symbol": shown_code,
+            "stop": _stop_in or None,
+            "take": _take_in or None,
+            "ma": int(_ma_in) or None,
+            "ma_side": _side_in,
+            "weight_pct": _pct_in or None,
+            "capital": _cap_in or None,
+            "qty": _qty_in or None,
+        })
+        st.session_state["rules"] = _kept
+        st.rerun()
+    if _mine and st.button("清除此檔規則", key=f"rule_clear_{shown_code}"):
+        st.session_state["rules"] = [r for r in _rules if str(r.get("symbol", "")).upper() != shown_code]
+        st.rerun()
 with st.expander("日成交，最後5筆"):
     recent_official = df.tail(5)[["Open", "High", "Low", "Close", "Volume"]].copy()
     recent_official.columns = ["開盤價", "最高價", "最低價", "收盤價", "成交股數"]
@@ -1357,6 +1574,32 @@ death_cross = (
 # =========================
 _is_tech = page == "技術分析"
 
+def _render_crypto_board():
+    """大盤旁的加密貨幣報價。點卡片進入該幣的報價和 K 線。"""
+    st.markdown("**加密貨幣（美元）**")
+    _cards = [(c, _CRYPTO_NAMES[c], _okx_ticker(c)) for c in _CRYPTO_MAIN]
+    for _i in range(0, len(_cards), 2):
+        _cols = st.columns(2)
+        for _col, (_sym, _name, _tick) in zip(_cols, _cards[_i:_i + 2]):
+            if not _tick:
+                _col.html(f'<div class="c-card"><div class="nm">{_name} {_sym}</div>'
+                          f'<div class="chg">行情暫時無法取得</div></div>')
+            else:
+                _last = _tick["last"]
+                _chg = _last - _tick["open"]
+                _pct = _chg / _tick["open"] * 100 if _tick["open"] else 0.0
+                _color = "#d32f2f" if _chg > 0 else "#2e7d32" if _chg < 0 else "inherit"
+                _sign = "+" if _chg > 0 else ""
+                _col.html(
+                    f'<div class="c-card"><div class="nm">{_name} {_sym}</div>'
+                    f'<div class="px" style="color:{_color}">{_fmt_px(_last)}</div>'
+                    f'<div class="chg" style="color:{_color}">{_sign}{_fmt_px(_chg)}　{_pct:+.2f}%</div></div>')
+            if _col.button("看報價", key=f"dash_crypto_{_sym}", width="stretch"):
+                st.session_state["stock_code"] = _sym
+                st.session_state["page_choice"] = "個股概況"
+                st.rerun()
+
+
 if page == "大盤總覽":
     st.header("大盤總覽")
     for _idx_name, _idx_symbol in (("加權指數", "^TWII"), ("櫃買指數", "^TWOII"),
@@ -1378,7 +1621,7 @@ if page == "大盤總覽":
         _o_v = "—" if _close_only else f"{float(_idx['Open'].iloc[-1]):,.2f}"
         _h_v = "—" if _close_only else f"{float(_idx['High'].iloc[-1]):,.2f}"
         _l_v = "—" if _close_only else f"{float(_idx['Low'].iloc[-1]):,.2f}"
-        st.html(f"""
+        _quote_html = f"""
         <div class="quote-head">
           <span class="stock-name">{_idx_name}</span>
           <span class="big-price" style="color:{_color}">{_last:,.2f}</span>
@@ -1390,7 +1633,16 @@ if page == "大盤總覽":
           <div><div class="lab">最低</div><div class="val">{_l_v}</div></div>
           <div><div class="lab">資料日期</div><div class="val">{_idx.index[-1].strftime('%Y-%m-%d')}</div></div>
         </div>
-        """)
+        """
+        if _idx_name == "加權指數":
+            with st.container(key="dash_top"):
+                _dash_l, _dash_r = st.columns([1.15, 1])
+                with _dash_l:
+                    st.html(_quote_html)
+                with _dash_r:
+                    _render_crypto_board()
+        else:
+            st.html(_quote_html)
         if _idx_name == "櫃買指數" and float(_idx["Open"].iloc[-1]) == _last:
             st.caption("櫃買指數官方備援資料僅提供收盤指數，開盤／最高／最低無資料。")
         _tail = _idx.tail(60)
@@ -1574,12 +1826,30 @@ if page in ["個股概況", "技術分析"]:
         _show_neck = "20日高點" in _ov
         _show_fib = "費波那契" in _ov
         _show_smc = "SMC" in _ov
-        _ma_colors = {"MA5": "orange", "MA10": "blue", "MA20": "blue", "MA60": "violet", "MA120": "gray", "MA240": "gray"}
-        show_ma = st.pills(
-            "均線", list(_ma_colors),
-            default=["MA5", "MA10", "MA20", "MA60"],
-            selection_mode="multi",
-            format_func=lambda m: f":{_ma_colors[m]}[{m}]") or []
+        if not st.session_state.get("ma_periods"):
+            st.session_state["ma_periods"] = [5, 10, 20, 60]
+        _ma_edit, _ma_add = st.columns([3, 1])
+        _ma_new = _ma_edit.number_input(
+            "均線週期", min_value=1, max_value=500, value=5, step=1,
+            key="ma_new_period", label_visibility="collapsed")
+        if _ma_add.button("加入均線", width="stretch"):
+            _period = int(_ma_new)
+            _have = [int(n) for n in st.session_state["ma_periods"]]
+            if _period not in _have and len(_have) < 8:
+                st.session_state["ma_periods"] = sorted(_have + [_period])
+                st.rerun()
+        _ma_now = [int(n) for n in st.session_state["ma_periods"]]
+        if _ma_now:
+            _ma_cols = st.columns(len(_ma_now))
+            for _i, _n in enumerate(_ma_now):
+                if _ma_cols[_i].button(f"MA{_n} ✕", key=f"ma_rm_{_n}", width="stretch"):
+                    st.session_state["ma_periods"] = [n for n in _ma_now if n != _n]
+                    st.rerun()
+        else:
+            st.caption("尚未選擇均線，可在上方輸入週期後按加入。")
+        _ma_palette = ["#e8a33d", "#5aa9c9", "#7a8fc7", "#9a7bb8", "#ef6c00", "#00897b", "brown", "gray"]
+        ma_colors = {f"MA{n}": _ma_palette[i % len(_ma_palette)] for i, n in enumerate(_ma_now)}
+        show_ma = [f"MA{n}" for n in _ma_now]
         st.selectbox("畫筆選單", ["✖ 關閉", "╱ 直線", "▭ 方框", "○ 圓形",
                               "🖊 自由畫", "🧽 橡皮擦"], key="draw_tool")
         if _draw_mode:
@@ -1603,8 +1873,8 @@ if page in ["個股概況", "技術分析"]:
         if _src is not df:
             _src = _src.copy()
             _close = _src["Close"]
-            for _n in (5, 10, 20, 60, 120, 240):
-                _src[f"MA{_n}"] = _close.rolling(_n).mean()
+            for _n in st.session_state.get("ma_periods") or [5, 10, 20, 60]:
+                _src[f"MA{_n}"] = _close.rolling(int(_n)).mean()
             _src["DIF"] = (_close.ewm(span=12, adjust=False).mean()
                            - _close.ewm(span=26, adjust=False).mean())
             _src["Signal"] = _src["DIF"].ewm(span=9, adjust=False).mean()
@@ -1632,8 +1902,9 @@ if page in ["個股概況", "技術分析"]:
                 increasing=dict(line=dict(color="#d32f2f", width=1.4), fillcolor="#d32f2f"),
                 decreasing=dict(line=dict(color="#2e7d32", width=1.4), fillcolor="#2e7d32"),
                 name="K線"), row=1, col=1)
-            ma_colors = {"MA5": "#e8a33d", "MA10": "#5aa9c9", "MA20": "#7a8fc7",
-                         "MA60": "#9a7bb8", "MA120": "brown", "MA240": "gray"}
+            for _n in show_ma:
+                _period = int(_n[2:])
+                chart_data[_n] = chart_data["Close"].rolling(_period).mean()
             for ma in show_ma:
                 fig.add_trace(go.Scatter(
                     x=chart_data.index, y=chart_data[ma], name=ma,
@@ -1876,8 +2147,8 @@ if page == "個股概況":
 
     with st.expander("均線數值（點選展開）", expanded=False):
                 _ma_cells = []
-                for _n in (5, 10, 20, 60, 120, 240):
-                    _ser = df["Close"].rolling(_n).mean()
+                for _n in (st.session_state.get("ma_periods") or [5, 10, 20, 60]):
+                    _ser = df["Close"].rolling(int(_n)).mean()
                     if len(_ser.dropna()) >= 2:
                         _v, _pv = float(_ser.iloc[-1]), float(_ser.iloc[-2])
                         _arrow = "↑" if _v > _pv else "↓" if _v < _pv else "→"
@@ -3181,7 +3452,7 @@ if page == "資金管理":
 if page == "加密貨幣":
     st.header("加密貨幣")
     st.caption(f"OKX公開行情（免登入），抓取時間 {pd.Timestamp.now(tz='Asia/Taipei'):%H:%M:%S}，重新整理更新。點幣種看詳情，點看K線進圖表。本站不真下單。")
-    _coins = [("BTC","比特幣"),("ETH","以太幣"),("SOL","Solana"),("XRP","瑞波幣"),("DOGE","狗狗幣"),("PEPE","Pepe")]
+    _coins = [(c, _CRYPTO_NAMES[c]) for c in _CRYPTO]
     def _fetch_tick(_coin):
         try:
             _r = requests.get("https://www.okx.com/api/v5/market/ticker", params={"instId": f"{_coin}-USDT"}, timeout=8)
