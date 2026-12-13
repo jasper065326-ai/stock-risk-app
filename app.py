@@ -1082,7 +1082,7 @@ st.html(
       <div><div class="lab">昨收</div><div class="val">{_fp(prev_price)}</div></div>
       <div><div class="lab">最高</div><div class="val">{_fp(high_price)}</div></div>
       <div><div class="lab">最低</div><div class="val">{_fp(low_price)}</div></div>
-      <div><div class="lab">成交量（{"顆" if _is_crypto else "張"}）</div><div class="val">{volume if _is_crypto else volume / 1000:,.0f}</div></div>
+      <div><div class="lab">成交量（{"顆" if _is_crypto else "股" if _is_us else "張·Yahoo"}）</div><div class="val">{volume if _is_crypto else volume / 1000:,.0f}</div></div>
       <div><div class="lab">振幅</div><div class="val">{_amplitude:.2f}%</div></div>
       <div><div class="lab">離季線</div><div class="val">{_vs_ma60_text}</div></div>
       <div><div class="lab">{_market_label}・資料日期</div>
@@ -1860,7 +1860,7 @@ _market_code = "TWSE" if str(symbol).endswith(".TW") else "TPEX"
 _source_name = "證交所" if _market_code == "TWSE" else "櫃買中心"
 
 if page == "法人動態":
-    st.header("法人動態（三大法人買賣超）")
+    st.header("法人動態（三大法人買賣超）"); st.caption("單位：張，四捨五入後合計可能差1張。來源：證交所／櫃買中心官方資料。")
     if _is_us:
         st.info("三大法人為台股專屬資料，美股不適用。")
     with st.spinner("查詢法人資料…"):
