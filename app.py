@@ -1334,14 +1334,14 @@ if page in ["個股概況", "技術分析"]:
         chart_data[["Open", "High", "Low", "Close"]].notna().all(axis=1)
     ]
 
-    _macd_row = 4 if _is_tech else 3
+    _macd_row = 4 if _is_tech else 2
     fig = make_subplots(
         rows=_macd_row,
         cols=1,
         shared_xaxes=True,
         vertical_spacing=0.03,
         row_heights=([0.50, 0.14, 0.16, 0.20] if _is_tech
-                     else [0.58, 0.16, 0.26])
+                     else [0.72, 0.28])
     )
 
     fig.add_trace(
@@ -1408,85 +1408,86 @@ if page in ["個股概況", "技術分析"]:
             name=f"MV{_mv}", showlegend=False,
             line=dict(color=_mvc, width=1.8)), row=2, col=1)
 
-    macd_colors = [
-        "rgba(229,57,53,0.9)" if value >= 0 else "rgba(0,166,81,0.9)"
-        for value in chart_data["Histogram"]
-    ]
+    if _is_tech:
+        macd_colors = [
+            "rgba(229,57,53,0.9)" if value >= 0 else "rgba(0,166,81,0.9)"
+            for value in chart_data["Histogram"]
+        ]
 
-    fig.add_trace(
-        go.Bar(
-            x=chart_data.index,
-            y=chart_data["Histogram"],
-            marker_color=macd_colors,
-            name="MACD柱狀圖",
-            showlegend=False
-        ),
-        row=_macd_row,
-        col=1
-    )
-
-    fig.add_trace(
-        go.Scatter(
-            x=chart_data.index,
-            y=chart_data["DIF"],
-            name="DIF",
-            line=dict(color="#ffb300", width=1)
-        ),
-        row=_macd_row,
-        col=1
-    )
-
-    fig.add_trace(
-        go.Scatter(
-            x=chart_data.index,
-            y=chart_data["Signal"],
-            name="訊號線",
-            line=dict(color="#64b5f6", width=1)
-        ),
-        row=_macd_row,
-        col=1
-    )
-
-    golden_data = chart_data[
-        golden_cross.reindex(chart_data.index).fillna(False)
-    ]
-
-    fig.add_trace(
-        go.Scatter(
-            x=golden_data.index,
-            y=golden_data["DIF"],
-            mode="markers",
-            marker=dict(
-                color="red",
-                size=11,
-                symbol="triangle-up"
+        fig.add_trace(
+            go.Bar(
+                x=chart_data.index,
+                y=chart_data["Histogram"],
+                marker_color=macd_colors,
+                name="MACD柱狀圖",
+                showlegend=False
             ),
-            name="黃金交叉",
-            showlegend=False
-        ),
-        row=_macd_row,
-        col=1
-    )
-    death_data = chart_data[
-        death_cross.reindex(chart_data.index).fillna(False)
-    ]
+            row=_macd_row,
+            col=1
+        )
 
-    fig.add_trace(
-        go.Scatter(
-            x=death_data.index,
-            y=death_data["DIF"],
-            mode="markers",
-            marker=dict(
-                color="green",
-                size=11,
-                symbol="triangle-down"
+        fig.add_trace(
+            go.Scatter(
+                x=chart_data.index,
+                y=chart_data["DIF"],
+                name="DIF",
+                line=dict(color="#ffb300", width=1)
             ),
-            name="死亡交叉",
-            showlegend=False
-        ),
-        row=_macd_row,
-        col=1
-    )
+            row=_macd_row,
+            col=1
+        )
+
+        fig.add_trace(
+            go.Scatter(
+                x=chart_data.index,
+                y=chart_data["Signal"],
+                name="訊號線",
+                line=dict(color="#64b5f6", width=1)
+            ),
+            row=_macd_row,
+            col=1
+        )
+
+        golden_data = chart_data[
+            golden_cross.reindex(chart_data.index).fillna(False)
+        ]
+
+        fig.add_trace(
+            go.Scatter(
+                x=golden_data.index,
+                y=golden_data["DIF"],
+                mode="markers",
+                marker=dict(
+                    color="red",
+                    size=11,
+                    symbol="triangle-up"
+                ),
+                name="黃金交叉",
+                showlegend=False
+            ),
+            row=_macd_row,
+            col=1
+        )
+        death_data = chart_data[
+            death_cross.reindex(chart_data.index).fillna(False)
+        ]
+
+        fig.add_trace(
+            go.Scatter(
+                x=death_data.index,
+                y=death_data["DIF"],
+                mode="markers",
+                marker=dict(
+                    color="green",
+                    size=11,
+                    symbol="triangle-down"
+                ),
+                name="死亡交叉",
+                showlegend=False
+            ),
+            row=_macd_row,
+            col=1
+        )
 
     if _is_tech:
         for _kd_col, _kd_name, _kd_color in (
@@ -1502,7 +1503,7 @@ if page in ["個股概況", "技術分析"]:
         fig.update_yaxes(range=[0, 100], nticks=3, row=3, col=1)
 
     fig.update_layout(
-        height=840 if _is_tech else 780,
+        height=840 if _is_tech else 620,
         autosize=True,
         xaxis_rangeslider_visible=False,
         dragmode=False,
@@ -1526,10 +1527,10 @@ if page in ["個股概況", "技術分析"]:
     fig.update_yaxes(range=[0, volume_max * 1.08 if volume_max else 1],
                      rangemode="nonnegative", nticks=4,
                      tickformat=".2s", row=2, col=1)
-    fig.update_yaxes(nticks=5, row=_macd_row, col=1)
+    if _is_tech:
+        fig.update_yaxes(nticks=5, row=_macd_row, col=1)
     # Panel labels inside the plot instead of subplot titles.
-    _panel_labels = [(2, "成交量")] + ([(3, "KD")] if _is_tech else []) + \
-        [(_macd_row, "MACD")]
+    _panel_labels = [(2, "成交量")] + ([(3, "KD"), (4, "MACD")] if _is_tech else [])
     for row, label in _panel_labels:
         axis = "y" if row == 1 else f"y{row}"
         fig.add_annotation(text=label, xref="x domain", yref=f"{axis} domain",
