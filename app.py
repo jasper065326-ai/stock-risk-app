@@ -105,7 +105,7 @@ _tc.title("J台股看盤")
 if _rc.button("🔄 重新整理"):
     st.cache_data.clear()
     st.rerun()
-_NAV_PAGES = ["大盤總覽", "個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "選股器", "ETF分類", "加密貨幣", "資金管理", "模擬交易"]
+_NAV_PAGES = ["大盤總覽", "加密貨幣", "個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "選股器", "ETF分類", "資金管理", "模擬交易"]
 _OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報"}
 if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
     st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
@@ -133,31 +133,6 @@ def _secret(name):
         return st.secrets.get(name)
     except Exception:
         return None
-
-
-def _nonempty_text(value):
-    return isinstance(value, str) and bool(value.strip())
-
-
-def _secrets_ready(secrets):
-    """金鑰要齊、而且是有內容的文字，才開放登入。缺漏或型別不對就當成尚未設定。"""
-    try:
-        auth = secrets.get("auth")
-        google = auth.get("google") if auth is not None and hasattr(auth, "get") else None
-        if not isinstance(google, dict) and not hasattr(google, "get"):
-            return False
-        values = [
-            auth.get("redirect_uri"),
-            auth.get("cookie_secret"),
-            google.get("client_id"),
-            google.get("client_secret"),
-            google.get("server_metadata_url"),
-            secrets.get("SUPABASE_URL"),
-            secrets.get("SUPABASE_SERVICE_KEY"),
-        ]
-        return all(_nonempty_text(item) for item in values)
-    except Exception:
-        return False
 
 
 def _db_request(method, path, payload=None):
@@ -206,12 +181,8 @@ def _current_user_email():
     return None
 
 
-try:
-    _login_ready = _secrets_ready(st.secrets)
-except Exception:
-    _login_ready = False
-if not _login_ready:
-    st.sidebar.info("登入尚未設定完成")
+_login_ready = False and bool(_secret("SUPABASE_URL") and _secret("SUPABASE_SERVICE_KEY")
+                    and _secret("auth"))
 _user_email = _current_user_email()
 # 登入後載入雲端資料（每個帳號只載入一次，與本機最愛合併）
 if _user_email and st.session_state.get("cloud_loaded_for") != _user_email:
@@ -3295,7 +3266,8 @@ if page == "個股概況":
     st.divider()
     with st.expander("👤 登入／我的帳號（點開展開）", expanded=False):
         if not _login_ready:
-            st.caption("登入尚未設定完成。目前不收集個人資料。")
+            st.caption("登入功能暫時關閉，之後再開放。"
+                       "目前最愛可先用網址書籤保存，不收集個人資料。")
         elif _user_email:
             st.write(f"已登入：{_user_email}")
             st.caption("最愛、投資筆記、鬧鈴會自動同步到你的帳號，換裝置登入即可使用。"
@@ -3322,10 +3294,7 @@ if page == "個股概況":
                        "未滿 18 歲請在家長或監護人同意下使用。")
             _consent = st.checkbox("我同意隱私權政策（見頁尾）並同意保存上述資料")
             if st.button("使用 Google 登入", width="stretch", disabled=not _consent):
-                try:
-                    st.login("google")
-                except Exception:
-                    st.error("登入暫時無法開始，請稍後再試。")
+                st.login("google")
 
     with st.expander("說明與政策（資料來源・隱私・條款・Cookie）", expanded=False):
         st.caption(
