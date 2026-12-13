@@ -65,6 +65,47 @@ def test_num_handles_dashes():
     assert math.isnan(ns["_num"](""))
     assert ns["_num"]("1,234") == 1234
 
+def test_privacy_import_is_owner_only_and_export_has_no_secrets():
+    import json
+    import re
+    start = src.index("_EMAIL_OK = ")
+    end = src.index("\ndef _secret")
+    ns = {"re": re}
+    exec(src[start:end], ns)
+    assert ns["_clean_email"]("A@B.com") == "a@b.com"
+    assert ns["_clean_email"]("not an email") is None
+    state = {
+        "watchlist": ["2330", "DROP ME!"],
+        "note_2330": "觀察",
+        "price_alarms": {"2330": {"direction": "跌到", "price": 500}},
+        "ma_periods": [5, 20],
+        "rules": [{"symbol": "2330", "stop": 400, "take": None, "ma": None,
+                   "ma_side": "下破", "weight_pct": None, "capital": None, "qty": None}],
+        "paper_hold": {"2330": [2, 900, 1000]},
+        "paper_cash": 1000,
+        "paper_log": [],
+        "SUPABASE_SERVICE_KEY": "should-not-export",
+    }
+    doc = ns["_export_document"]("Me@Example.com", state)
+    raw = json.dumps(doc)
+    assert "should-not-export" not in raw
+    assert "service" not in raw.lower()
+    assert doc["stored_in_account"]["favorites"] == ["2330"]
+    assert doc["session_only"]["paper_holdings"]["2330"][0] == 2
+    bundle, err = ns["_parse_import"](doc, "other@example.com")
+    assert bundle is None and "另一個帳號" in err
+    bundle, err = ns["_parse_import"](doc, "me@example.com")
+    assert err is None and bundle["favorites"] == ["2330"]
+    csv = ns["_holdings_csv"](doc["session_only"]["paper_holdings"])
+    assert csv.startswith("代號,數量,成本,單位乘數\n2330,")
+
+def test_database_queries_are_limited_to_the_logged_in_user():
+    assert "select=*" not in src
+    assert 'quote(owner, safe="")' in src
+    assert "def _db_user_path" in src
+    assert "我的資料" in src
+    assert "confirm_wipe" in src
+
 def test_paper_multiplier_logic():
     assert (1000 if "2330"[:1].isdigit() else 1) == 1000
     assert (1000 if "AAPL"[:1].isdigit() else 1) == 1
