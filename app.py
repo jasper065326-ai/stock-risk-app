@@ -1040,11 +1040,8 @@ if _watch:
         st.session_state["stock_code"] = _fav_pick
         st.rerun()
 with st.expander("我的最愛管理（點開展開）", expanded=False):
-    st.caption("最愛存在網址裡。把下面這個專屬連結加到書籤或手機主畫面，下次從它打開最愛就在；直接開官網連結不會有。分享連結時對方會看到你的最愛清單。")
-    if _watch:
-        st.code("https://jasper-stock-risk.streamlit.app/?fav=" + ",".join(_watch), language=None)
-    else:
-        st.caption("尚無最愛，點上方「加入最愛」後這裡會出現專屬連結。")
+    if not _watch:
+        st.caption("尚無最愛，點上方「加入最愛」。")
     if _watch:
         st.caption("點 ✕ 刪除最愛：")
         _del_cols = st.columns(3)
