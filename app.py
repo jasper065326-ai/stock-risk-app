@@ -1570,22 +1570,6 @@ if page in ["個股概況", "技術分析"]:
         spikethickness=1,
         spikedash="dot"
     )
-    fig.add_hline(
-        y=support,
-        line_dash="dash",
-        line_color="green",
-        annotation_text="20日低點",
-        row=1,
-        col=1
-    )
-    fig.add_hline(
-        y=resistance,
-        line_dash="dash",
-        line_color="red",
-        annotation_text="20日高點",
-        row=1,
-        col=1
-    )
 
     if _show_trend and len(chart_data) >= 20:
         _x = list(range(len(chart_data)))
@@ -1672,7 +1656,6 @@ if page in ["個股概況", "技術分析"]:
                          "doubleClick": "reset"}
     st.plotly_chart(fig, width="stretch", config=_chart_config)
 
-    st.caption(f"20日低點 {support:.2f}｜20日高點 {resistance:.2f}（最近 20 根 K 線，非量價支撐壓力）")
 
     if page == "個股概況":
         _support_levels, _resistance_levels = _support_resistance_levels(
@@ -2416,7 +2399,7 @@ if page == "基本財報":
                         st.dataframe(river.tail(5))
 
 if page == "選股器":
-    st.header("選股器（上市＋上櫃）")
+    st.header("選股器（上市為主，上櫃部分欄位缺）")
     st.caption("依證交所／櫃買中心公開資料篩選：本益比、殖利率、月營收年增、三大法人買賣超。"
                "僅供參考，不構成投資建議。")
     _preset = st.pills("大師選股（簡化版）",
@@ -3123,7 +3106,7 @@ if page == "模擬交易":
     _hold_val = sum(v[0]*v[1]*(v[2] if len(v)>2 else 1000) for v in st.session_state["paper_hold"].values())
     _cur = st.session_state["paper_hold"].get(shown_code)
     _unreal = (latest_price-_cur[1])*_cur[0]*_mult if _cur else 0
-    st.markdown(f"資產淨值 **{st.session_state['paper_cash']+_hold_val:,.0f}**　可用現金 **{st.session_state['paper_cash']:,.0f}**　未實現 **{_unreal:+,.0f}**")
+    st.markdown(f"資產淨值（約，混幣別未換匯） **{st.session_state['paper_cash']+_hold_val:,.0f}**　可用現金 **{st.session_state['paper_cash']:,.0f}**　未實現 **{_unreal:+,.0f}**")
     _side = st.radio("買入／賣出", ["買入", "賣出"], horizontal=True, key="paper_side")
     _pct = st.radio("快速選量", ["自訂", "25%", "50%", "100%"], horizontal=True, key="paper_pct")
     _qty = st.number_input("數量（張/股/顆）", min_value=0.001, value=1.0, step=0.001, key="paper_qty")
