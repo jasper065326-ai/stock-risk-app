@@ -1073,14 +1073,14 @@ st.html(
     f"""
     <div class="quote-head" aria-label="最後資料報價">
       <span class="stock-name">{display_name if display_name != shown_code else ""} {shown_code}</span>
-      <span class="big-price" style="color:{direction_color}">{latest_price:,.2f}</span>
-      <span class="chg" style="color:{direction_color}">{change:+.2f}　{change_pct:+.2f}%</span>
+      <span class="big-price" style="color:{direction_color}">{latest_price:,.8g}</span>
+      <span class="chg" style="color:{direction_color}">{change:+.8g}　{change_pct:+.2f}%</span>
     </div>
     <div class="field-grid">
-      <div><div class="lab">開盤</div><div class="val">{open_price:,.2f}</div></div>
-      <div><div class="lab">昨收</div><div class="val">{prev_price:,.2f}</div></div>
-      <div><div class="lab">最高</div><div class="val">{high_price:,.2f}</div></div>
-      <div><div class="lab">最低</div><div class="val">{low_price:,.2f}</div></div>
+      <div><div class="lab">開盤</div><div class="val">{open_price:,.8g}</div></div>
+      <div><div class="lab">昨收</div><div class="val">{prev_price:,.8g}</div></div>
+      <div><div class="lab">最高</div><div class="val">{high_price:,.8g}</div></div>
+      <div><div class="lab">最低</div><div class="val">{low_price:,.8g}</div></div>
       <div><div class="lab">成交量（{"顆" if _is_crypto else "張"}）</div><div class="val">{volume if _is_crypto else volume / 1000:,.0f}</div></div>
       <div><div class="lab">振幅</div><div class="val">{_amplitude:.2f}%</div></div>
       <div><div class="lab">離季線</div><div class="val">{_vs_ma60_text}</div></div>
@@ -1683,7 +1683,7 @@ if page in ["個股概況", "技術分析"]:
                          f'<span style="color:#d32f2f">{_level:,.2f}</span></div>')
         _sr_rows += (f'<div class="row cur"><span>現價</span>'
                      f'<span style="color:{direction_color}">'
-                     f'{latest_price:,.2f}</span></div>')
+                     f'{latest_price:,.8g}</span></div>')
         for _level in _support_levels:
             _sr_rows += (f'<div class="row"><span>支撐</span>'
                          f'<span style="color:#2e7d32">{_level:,.2f}</span></div>')
