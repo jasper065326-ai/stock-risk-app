@@ -2033,10 +2033,10 @@ if page == "基本財報":
                     return f"{v:,.2f}"
 
                 _fields = [
-                    ("本益比", _fmt(_info.get("trailingPE"))),
+                    ("本益比（Yahoo近四季）", _fmt(_info.get("trailingPE"))),
                     ("股價淨值比", _fmt(_info.get("priceToBook"))),
                     ("殖利率", _fmt((_info.get("trailingAnnualDividendYield") or 0) * 100) + "%" if _info.get("trailingAnnualDividendYield") else "—"),
-                    ("每股盈餘 EPS", _fmt(_info.get("trailingEps"))),
+                    ("EPS（Yahoo近四季）", _fmt(_info.get("trailingEps"))),
                     ("ROE", _fmt((_info.get("returnOnEquity") or 0) * 100) + "%" if _info.get("returnOnEquity") is not None else "—"),
                     ("毛利率", _fmt(_info.get("grossMargins"), "pct")),
                     ("營益率", _fmt(_info.get("operatingMargins"), "pct")),
@@ -2087,7 +2087,7 @@ if page == "基本財報":
                             _eps_y = _eps_y.copy()
                             _eps_y["年"] = _eps_y.index.year
                             _eps_sum = _eps_y.groupby("年")["Reported EPS"].sum()
-                            _table["EPS（年加總）"] = [
+                            _table["EPS（公告年加總）"] = [
                                 f"{_eps_sum.get(pd.Timestamp(c).year, float('nan')):,.2f}"
                                 if pd.Timestamp(c).year in _eps_sum else "—"
                                 for c in _cols]
