@@ -2401,11 +2401,11 @@ if page == "基本財報":
                                                 "doubleClick": False})
                         with st.expander("詳細數據"):
                             st.write("每季每股盈餘")
-                            st.dataframe(eps_table[["Reported EPS", "近四季EPS"]])
+                            st.dataframe(eps_table[["Reported EPS", "近四季EPS"]].rename(columns={"Reported EPS":"單季EPS"}))
                             st.write("近5年收盤價，最後5筆")
-                            st.dataframe(river_price[["Close"]].tail(5))
+                            st.dataframe(river_price[["Close"]].tail(5).rename(columns={"Close":"收盤價"}))
                             st.write("股價與近四季EPS對齊後，最後5筆")
-                        st.dataframe(river.tail(5))
+                        st.dataframe(river.tail(5).rename(columns={"Close":"收盤價"}))
 
 if page == "選股器":
     st.header("選股器（上市為主，上櫃部分欄位缺）")
