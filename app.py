@@ -787,8 +787,8 @@ def _five_levels(code, market):
     except Exception:
         return None
     def _pairs(prices, vols):
-        _ps = [p for p in str(prices or "").split("_") if p not in ("", "-")]
-        _vs = [v for v in str(vols or "").split("_") if v not in ("", "-")]
+        _ps = [p for p in str(prices or "").split("_") if p != ""]
+        _vs = [v for v in str(vols or "").split("_") if v != ""]
         return list(zip(_ps, _vs))
     _bid = _pairs(_row.get("b"), _row.get("g"))
     _ask = _pairs(_row.get("a"), _row.get("f"))
