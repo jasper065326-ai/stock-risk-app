@@ -105,7 +105,7 @@ _tc.title("J台股看盤")
 if _rc.button("🔄 重新整理"):
     st.cache_data.clear()
     st.rerun()
-_NAV_PAGES = ["大盤總覽", "個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "選股器", "資金管理", "模擬交易"]
+_NAV_PAGES = ["大盤總覽", "個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "選股器", "ETF分類", "資金管理", "模擬交易"]
 _OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報"}
 if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
     st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
@@ -2538,6 +2538,28 @@ if page == "選股器":
 # =========================
 # 4. 技術分析判讀
 # =========================
+if page == "ETF分類":
+    st.header("ETF分類")
+    st.caption("上市ETF依名稱分類，官方公開資料，僅供參考。")
+    _cat = st.selectbox("分類", ["全部","高股息","台股大盤","美股","債券","槓桿反向","半導體科技","主動式"])
+    try:
+        _r = requests.get("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", timeout=20).json()
+        _rows=[x for x in _r if x.get("Code","").startswith("00")]
+        def _match(n):
+            if _cat=="全部": return True
+            if _cat=="高股息": return "高股息" in n or "優息" in n
+            if _cat=="美股": return any(k in n for k in ["美國","標普","那斯達克","道瓊"])
+            if _cat=="債券": return "債" in n
+            if _cat=="槓桿反向": return any(k in n for k in ["正2","反1","槓桿"])
+            if _cat=="半導體科技": return any(k in n for k in ["半導體","科技","AI"])
+            if _cat=="主動式": return "主動" in n
+            return any(k in n for k in ["台灣50","台股","加權"])
+        _rows=[x for x in _rows if _match(x.get("Name",""))]
+        st.write(f"{_cat}：{len(_rows)}檔")
+        st.dataframe(pd.DataFrame([{"代號":x["Code"],"名稱":x["Name"],"收盤":x.get("ClosingPrice"),"成交量":x.get("TradeVolume")} for x in _rows]), hide_index=True, width="stretch")
+    except Exception:
+        st.info("資料暫時無法取得")
+
 if page == "技術分析":
 
     st.subheader("均線與MACD判讀")
