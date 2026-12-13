@@ -2587,7 +2587,7 @@ if page == "技術分析":
         st.caption(f"符合 {_passed}/{len(_checks)} 項。型態判讀為規則整理，"
                    "底部完成與否仍需搭配量價與關卡確認，僅供參考，不構成投資建議。")
 
-    st.subheader("技術分析判讀")
+    st.subheader("技術分析判讀"); st.caption("KD/RSI起始值50，初期數值僅供參考。")
     _k_ser, _d_ser = _kd_series(df)
     _rsi_now = float(_rsi_series(df["Close"]).iloc[-1])
     _k_now, _d_now = float(_k_ser.iloc[-1]), float(_d_ser.iloc[-1])
