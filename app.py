@@ -934,6 +934,7 @@ def _screener_data(day_str):
             if _code in _rows and len(_item) >= 19:
                 _rows[_code]["法人買賣超（張）"] = round(
                     _num(_item[18]) / 1000)
+    _rev_o = _fetch_json("https://openapi.twse.com.tw/v1/opendata/t187ap05_O")
     _otc = _fetch_json(
         "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_peratio_analysis")
     if isinstance(_otc, list):
@@ -949,6 +950,11 @@ def _screener_data(day_str):
                     "月營收年增%": float("nan"),
                     "法人買賣超（張）": float("nan"),
                 }
+    if isinstance(_rev_o, list):
+        for _r in _rev_o:
+            _code = str(_r.get("公司代號", "")).strip()
+            if _code in _rows:
+                _rows[_code]["月營收年增%"] = _num(_r.get("營業收入-去年同月增減(%)"))
     return pd.DataFrame(list(_rows.values()))
 
 
@@ -3154,7 +3160,7 @@ if page == "模擬交易":
                 st.rerun()
             else: st.error("持股不足")
     if st.session_state["paper_hold"]:
-        st.dataframe(pd.DataFrame([{"代號":k,"數量":v[0],"成本":round(v[1],2),"最後資料價":_hold_px.get(k),"市值":round(v[0]*(_hold_px.get(k) or v[1])*(v[2] if len(v)>2 else 1000)),"未實現損益":round((_hold_px[k]-v[1])*v[0]*(v[2] if len(v)>2 else 1000)) if _hold_px.get(k) else None} for k,v in st.session_state["paper_hold"].items()]), hide_index=True, width="stretch")
+        st.dataframe(pd.DataFrame([{"代號":k,"幣別":"台幣" if k[:1].isdigit() else "美元","數量":v[0],"成本":round(v[1],2),"最後資料價":_hold_px.get(k),"市值":round(v[0]*(_hold_px.get(k) or v[1])*(v[2] if len(v)>2 else 1000)),"未實現損益":round((_hold_px[k]-v[1])*v[0]*(v[2] if len(v)>2 else 1000)) if _hold_px.get(k) else None} for k,v in st.session_state["paper_hold"].items()]), hide_index=True, width="stretch")
     if st.session_state.get("paper_log"): st.dataframe(pd.DataFrame(st.session_state["paper_log"]), hide_index=True, width="stretch")
     if st.button("重置模擬帳戶"):
         st.session_state["paper_cash"]=10000000.0; st.session_state["paper_hold"]={}; st.session_state["paper_log"]=[]
