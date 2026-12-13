@@ -1940,7 +1940,7 @@ if page == "法人動態":
             st.info("集保資料暫時無法取得，請稍後再試。")
 
 if page == "資券變化":
-    st.header("資券變化（融資融券）")
+    st.header("資券變化（融資融券）"); st.caption("使用率＝餘額÷次一營業日限額，官方公開資料。")
     if _is_us:
         st.info("融資融券為台股專屬資料，美股不適用。")
     with st.spinner("查詢資券資料…"):
