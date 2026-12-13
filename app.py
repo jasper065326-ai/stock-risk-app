@@ -2405,7 +2405,7 @@ if page == "基本財報":
                             st.write("近5年收盤價，最後5筆")
                             st.dataframe(river_price[["Close"]].tail(5).rename(columns={"Close":"收盤價"}))
                             st.write("股價與近四季EPS對齊後，最後5筆")
-                        st.dataframe(river.tail(5).rename(columns={"Close":"收盤價"}))
+                        st.dataframe(river.tail(5).rename(columns={"Close":"收盤價"}).rename_axis("日期"))
 
 if page == "選股器":
     st.header("選股器（上市為主，上櫃部分欄位缺）")
