@@ -3073,7 +3073,7 @@ if page == "資金管理":
 
 if page == "加密貨幣":
     st.header("加密貨幣")
-    st.caption(f"OKX公開行情（免登入），抓取時間 {pd.Timestamp.now(tz='Asia/Taipei'):%H:%M:%S}，重新整理更新。點幣種看詳情，點看K線進圖表。本站不真下單。")
+    st.caption(f"OKX公開行情（免登入），抓取時間 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M:%S} 台北時間，重新整理更新。點幣種看詳情，點看K線進圖表。本站不真下單。")
     _coins = [("BTC","比特幣"),("ETH","以太幣"),("SOL","Solana"),("XRP","瑞波幣"),("DOGE","狗狗幣"),("PEPE","Pepe")]
     def _fetch_tick(_coin):
         try:
