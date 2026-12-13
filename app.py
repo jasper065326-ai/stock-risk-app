@@ -1272,7 +1272,7 @@ if page == "大盤總覽":
         _fig_hm.update_layout(height=520, margin=dict(l=2, r=2, t=2, b=2))
         st.plotly_chart(_fig_hm, width="stretch",
                         config={"displayModeBar": False})
-        st.caption("方塊大小＝成交值，紅漲綠跌（台股習慣），顏色越深漲跌越大。"
+        st.caption(f"顯示 {len(_hm)} 檔。方塊大小＝成交值，紅漲綠跌（台股習慣），顏色越深漲跌越大。"
                    "來源：證交所公開資料，僅供參考。")
     st.subheader("上市漲跌幅排行")
     _rank = _daily_ranking()
