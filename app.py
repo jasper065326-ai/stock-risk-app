@@ -999,18 +999,23 @@ code = st.session_state["stock_code"]
 _fav_param = st.query_params.get("fav", "")
 _url_favs = [c.upper() for c in _fav_param.split(",")
              if c.isalnum() and 3 <= len(c) <= 6][:30]
+_url_fav_str = ",".join(_url_favs)
 if "watchlist" not in st.session_state:
     st.session_state["watchlist"] = _url_favs
-elif _url_favs:
-    # 網址帶最愛時每次都合併，避免新分頁/重開時看起來沒記錄
+    st.session_state["_fav_url_seen"] = _url_fav_str
+elif _url_fav_str and st.session_state.get("_fav_url_seen") != _url_fav_str:
+    # 只在網址最愛變更時合併，刪除後才不會被舊網址加回來
     st.session_state["watchlist"] = list(dict.fromkeys(
         st.session_state["watchlist"] + _url_favs))[:30]
+    st.session_state["_fav_url_seen"] = _url_fav_str
 _watch = st.session_state["watchlist"]
 _fav_str = ",".join(_watch)
 if _fav_str and st.query_params.get("fav") != _fav_str:
     st.query_params["fav"] = _fav_str
+    st.session_state["_fav_url_seen"] = _fav_str
 elif not _fav_str and "fav" in st.query_params:
     del st.query_params["fav"]
+    st.session_state["_fav_url_seen"] = ""
 _current = code.split(".")[0]
 _fav_cols = st.columns([2, 3])
 _fav_cols[0].markdown("**⭐ 我的最愛**")
@@ -1040,10 +1045,13 @@ with st.expander("我的最愛管理（點開展開）", expanded=False):
         st.code("https://jasper-stock-risk.streamlit.app/?fav=" + ",".join(_watch), language=None)
     else:
         st.caption("尚無最愛，點上方「加入最愛」後這裡會出現專屬連結。")
-    _remove = st.multiselect("移除最愛", _watch, default=[], placeholder="選擇要移除的最愛") if _watch else []
-    if _remove and st.button("確認移除"):
-        st.session_state["watchlist"] = [c for c in _watch if c not in _remove]
-        st.rerun()
+    if _watch:
+        st.caption("點 ✕ 刪除最愛：")
+        _del_cols = st.columns(3)
+        for _i, _c in enumerate(list(_watch)):
+            if _del_cols[_i % 3].button(f"✕ {stock_names.get(_c, _c)} {_c}", key=f"fav_del_{_c}", width="stretch"):
+                st.session_state["watchlist"] = [x for x in _watch if x != _c]
+                st.rerun()
 
 timeframe = st.pills(
     "K線週期",
