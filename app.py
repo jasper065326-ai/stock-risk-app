@@ -2300,7 +2300,8 @@ if page == "基本財報":
                         else:
                             _sd["產業"] = _sd["代號"].map(_imap2)
                             _peer = _sd[_sd["產業"] == _sec2].copy()
-                            _peer = _peer.sort_values("本益比")
+                            _peer = _peer[_peer["本益比"] > 0].sort_values("本益比")
+                            _peer["名稱"] = _peer.apply(lambda r: r["名稱"]+" ★本股" if r["代號"]==shown_code else r["名稱"], axis=1)
                             st.caption(f"{_sec2}產業共 {len(_peer)} 檔，依本益比排序；"
                                        "本益比低不代表便宜，請搭配成長與風險看。")
                             st.dataframe(_peer[["代號", "名稱", "本益比", "殖利率%",
