@@ -1363,7 +1363,7 @@ if page in ["個股概況", "技術分析"]:
         )
 
     volume_colors = [
-        "rgba(211,47,47,0.55)" if c >= o else "rgba(46,125,50,0.55)"
+        "rgba(229,57,53,0.9)" if c >= o else "rgba(0,166,81,0.9)"
         for o, c in zip(
             chart_data["Open"],
             chart_data["Close"]
@@ -1386,10 +1386,10 @@ if page in ["個股概況", "技術分析"]:
             x=chart_data.index,
             y=df["Volume"].rolling(_mv).mean().reindex(chart_data.index),
             name=f"MV{_mv}", showlegend=False,
-            line=dict(color=_mvc, width=1.2)), row=2, col=1)
+            line=dict(color=_mvc, width=1.8)), row=2, col=1)
 
     macd_colors = [
-        "rgba(211,47,47,0.55)" if value >= 0 else "rgba(46,125,50,0.55)"
+        "rgba(229,57,53,0.9)" if value >= 0 else "rgba(0,166,81,0.9)"
         for value in chart_data["Histogram"]
     ]
 
@@ -1410,7 +1410,7 @@ if page in ["個股概況", "技術分析"]:
             x=chart_data.index,
             y=chart_data["DIF"],
             name="DIF",
-            line=dict(color="#e8a33d", width=1.4)
+            line=dict(color="#ffb300", width=2)
         ),
         row=_macd_row,
         col=1
@@ -1421,7 +1421,7 @@ if page in ["個股概況", "技術分析"]:
             x=chart_data.index,
             y=chart_data["Signal"],
             name="訊號線",
-            line=dict(color="#7a8fc7", width=1.4)
+            line=dict(color="#64b5f6", width=2)
         ),
         row=_macd_row,
         col=1
