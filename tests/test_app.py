@@ -23,6 +23,14 @@ def test_crypto_board_sits_beside_taiex():
     assert "dash_crypto_" in src
     assert "market_mode" not in src
 
+def test_crypto_has_its_own_tab():
+    nav = src.index("_NAV_PAGES")
+    order = src[nav:src.index("]", nav)]
+    assert order.index("大盤總覽") < order.index("加密貨幣") < order.index("個股概況")
+    assert "crypto_code" in src and "crypto_rules" in src
+    assert 'st.session_state["page_choice"] = "加密貨幣"' in src
+    assert "美股不適用" not in src
+
 def test_quote_has_bid_ask():
     assert 'aria-label="最新報價"' in src
     assert "買進" in src and "賣出" in src
