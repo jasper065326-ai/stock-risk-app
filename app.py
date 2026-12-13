@@ -3042,38 +3042,56 @@ if page == "資金管理":
 
 if page == "加密貨幣":
     st.header("加密貨幣")
-    st.caption("OKX式架構：現貨看盤／合約概念／跟單概念／模擬交易。本站只顯示公開行情與模擬，不真下單、不代客操作；真交易需用戶自己的交易所帳戶與授權。")
-    _cat_cols = st.columns(4)
-    for _i, _cat in enumerate(["現貨", "合約", "跟單", "模擬交易"]):
-        if _cat_cols[_i].button(_cat, key=f"crypto_cat_{_cat}", width="stretch"):
-            if _cat == "模擬交易":
-                st.session_state["page_choice"] = "模擬交易"; st.rerun()
-            st.session_state["crypto_cat"] = _cat
-    _cat_now = st.session_state.get("crypto_cat", "現貨")
-    if _cat_now == "合約":
-        st.info("合約：永續合約可做多/做空與槓桿，風險高。本站先做概念與模擬，不開放真合約。")
-    elif _cat_now == "跟單":
-        st.info("跟單：複製交易專家下單，專家賺分潤、跟單者承擔虧損。本站先記錄概念，不開放真跟單。")
-    for _coin, _cname in [("BTC","比特幣"),("ETH","以太幣"),("SOL","Solana"),("XRP","瑞波幣"),("DOGE","狗狗幣"),("PEPE","Pepe")]:
-        _cp = _chg = None
+    st.caption("OKX公開行情（免登入）即時顯示，點幣種看詳情，點看K線進圖表。本站不真下單。")
+    _coins = [("BTC","比特幣"),("ETH","以太幣"),("SOL","Solana"),("XRP","瑞波幣"),("DOGE","狗狗幣"),("PEPE","Pepe")]
+    _tick = {}
+    for _coin, _cname in _coins:
         try:
-            _r = requests.get("https://www.okx.com/api/v5/market/ticker",
-                              params={"instId": f"{_coin}-USDT"}, timeout=8)
-            _d = _r.json()["data"][0]
-            _cp = float(_d["last"]); _open24 = float(_d["open24h"])
-            _chg = (_cp / _open24 - 1) * 100 if _open24 else 0
+            _r = requests.get("https://www.okx.com/api/v5/market/ticker", params={"instId": f"{_coin}-USDT"}, timeout=8)
+            _tick[_coin] = _r.json()["data"][0]
         except Exception:
-            _sym, _cdf = get_daily_history(_coin)
-            if _cdf is not None and len(_cdf) >= 2:
-                _cp = float(_cdf["Close"].iloc[-1]); _pp = float(_cdf["Close"].iloc[-2])
-                _chg = (_cp / _pp - 1) * 100 if _pp else 0
-        if _cp is not None:
-            _cc = st.columns([3, 2])
-            _cc[0].markdown(f"**{_cname} {_coin}/USDT**  \n{_cp:,.8f}".rstrip("0").rstrip(".") + f"　{_chg:+.2f}%")
-            if _cc[1].button("看K線", key=f"crypto_k_{_coin}", width="stretch"):
-                st.session_state["stock_code"] = _coin
-                st.session_state["page_choice"] = "個股概況"; st.rerun()
-    st.caption("行情來源：OKX 公開 API（免登入），K線為 Yahoo Finance 公開資料，僅供參考。")
+            pass
+    _sel = st.pills("幣種", [c for c, _ in _coins], default="BTC", key="crypto_sel") or "BTC"
+    _d = _tick.get(_sel)
+    if _d:
+        _cp = float(_d["last"]); _o = float(_d["open24h"])
+        _chg = (_cp / _o - 1) * 100 if _o else 0
+        _col = "#e53935" if _chg >= 0 else "#00a651"
+        _price = f"{_cp:,.8f}".rstrip("0").rstrip(".")
+        st.html(f'<div style="font-size:2rem;font-weight:700;color:{_col}">{_price}</div>'
+                f'<div style="color:{_col}">{_sel}/USDT　{_chg:+.2f}%（24小時）</div>')
+        _g = st.columns(2)
+        _g[0].metric("24小時最高", f'{float(_d["high24h"]):,.8f}'.rstrip("0").rstrip("."))
+        _g[1].metric("24小時最低", f'{float(_d["low24h"]):,.8f}'.rstrip("0").rstrip("."))
+        _g[0].metric("24小時量", f'{float(_d["vol24h"]):,.0f}')
+        _g[1].metric("24小時額 USDT", f'{float(_d["volCcy24h"]):,.0f}')
+    else:
+        st.warning("OKX行情暫時抓不到，請稍後重新整理。")
+    _b = st.columns(2)
+    if _b[0].button(f"看 {_sel} K線", width="stretch", type="primary"):
+        st.session_state["stock_code"] = _sel; st.session_state["page_choice"] = "個股概況"; st.rerun()
+    if _b[1].button("模擬交易", width="stretch"):
+        st.session_state["stock_code"] = _sel; st.session_state["page_choice"] = "模擬交易"; st.rerun()
+    st.subheader("幣種行情（點看K線）")
+    for _coin, _cname in _coins:
+        _d = _tick.get(_coin)
+        if not _d: continue
+        _cp = float(_d["last"]); _o = float(_d["open24h"])
+        _chg = (_cp / _o - 1) * 100 if _o else 0
+        _price = f"{_cp:,.8f}".rstrip("0").rstrip(".")
+        _cc = st.columns([3, 2])
+        _cc[0].markdown(f"**{_cname} {_coin}/USDT**  \n{_price}　{_chg:+.2f}%")
+        if _cc[1].button("看K線", key=f"crypto_k_{_coin}", width="stretch"):
+            st.session_state["stock_code"] = _coin; st.session_state["page_choice"] = "個股概況"; st.rerun()
+    st.subheader("常用功能")
+    _funcs = [("現貨行情","加密貨幣"),("模擬交易","模擬交易"),("選股器","選股器"),("ETF分類","ETF分類"),("大盤總覽","大盤總覽"),("資金管理","資金管理")]
+    _fc = st.columns(3)
+    for _i, (_label, _target) in enumerate(_funcs):
+        if _fc[_i % 3].button(_label, key=f"crypto_func_{_label}", width="stretch"):
+            st.session_state["page_choice"] = _target; st.rerun()
+    with st.expander("合約／跟單（概念）"):
+        st.write("合約：永續合約可做多/做空與槓桿，風險高。跟單：複製專家下單，專家分潤、跟單者承擔虧損。兩者本站先不開放真交易，需用戶自己的交易所帳戶授權。")
+    st.caption("行情來源：OKX 公開 API，K線為 Yahoo Finance 公開資料，僅供參考。")
 
 if page == "模擬交易":
     st.header("模擬交易"); st.subheader(f"{shown_code} 現價 {latest_price:,.2f}")
