@@ -2483,8 +2483,8 @@ if page == "選股器":
 # =========================
 if page == "ETF分類":
     st.header("ETF分類")
-    st.caption("上市ETF依名稱關鍵字分類，一檔可能同時出現在多個分類，分類檔數加總會超過全部。官方公開資料，僅供參考。")
-    _cat = st.selectbox("分類", ["全部","高股息","台股大盤","美股","債券","槓桿反向","半導體科技","主動式"])
+    st.caption("上市ETF依名稱關鍵字分類，一檔可能同時出現在多個分類，分類檔數加總會超過全部。官方公開資料，抓取時間見頁面重新整理，僅供參考。")
+    _cat = st.selectbox("分類", ["全部","高股息","台股大盤","美股","債券","槓桿反向","半導體科技","主動式","日本","中國港股","印度","ESG永續","REIT不動產","商品原物料"])
     try:
         _r = requests.get("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", timeout=20).json()
         _rows=[x for x in _r if x.get("Code","").startswith("00")]
@@ -2496,6 +2496,12 @@ if page == "ETF分類":
             if _cat=="槓桿反向": return any(k in n for k in ["正2","反1","槓桿"])
             if _cat=="半導體科技": return any(k in n for k in ["半導體","科技","AI"])
             if _cat=="主動式": return "主動" in n
+            if _cat=="日本": return "日本" in n or "日經" in n
+            if _cat=="中國港股": return any(k in n for k in ["中國","恒生","滬深","上証","深証","港"])
+            if _cat=="印度": return "印度" in n
+            if _cat=="ESG永續": return any(k in n for k in ["ESG","永續","低碳"])
+            if _cat=="REIT不動產": return any(k in n for k in ["REIT","不動產"])
+            if _cat=="商品原物料": return any(k in n for k in ["黃金","原油","石油","銅","銀"])
             return any(k in n for k in ["台灣50","台股","加權"])
         _rows=[x for x in _rows if _match(x.get("Name",""))]
         st.write(f"{_cat}：{len(_rows)}檔")
