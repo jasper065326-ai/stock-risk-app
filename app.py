@@ -3047,13 +3047,14 @@ if page == "加密貨幣":
     st.header("加密貨幣")
     st.caption("OKX公開行情（免登入）即時顯示，點幣種看詳情，點看K線進圖表。本站不真下單。")
     _coins = [("BTC","比特幣"),("ETH","以太幣"),("SOL","Solana"),("XRP","瑞波幣"),("DOGE","狗狗幣"),("PEPE","Pepe")]
-    _tick = {}
-    for _coin, _cname in _coins:
+    def _fetch_tick(_coin):
         try:
             _r = requests.get("https://www.okx.com/api/v5/market/ticker", params={"instId": f"{_coin}-USDT"}, timeout=8)
-            _tick[_coin] = _r.json()["data"][0]
+            return _coin, _r.json()["data"][0]
         except Exception:
-            pass
+            return _coin, None
+    with ThreadPoolExecutor(max_workers=6) as _pool:
+        _tick = {k: v for k, v in _pool.map(_fetch_tick, [c for c, _ in _coins]) if v}
     _sel = st.pills("幣種", [c for c, _ in _coins], default="BTC", key="crypto_sel") or "BTC"
     _d = _tick.get(_sel)
     if _d:
