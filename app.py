@@ -3110,10 +3110,7 @@ if page == "模擬交易":
     _hold_val = sum(v[0]*v[1]*(v[2] if len(v)>2 else 1000) for v in st.session_state["paper_hold"].values())
     _cur = st.session_state["paper_hold"].get(shown_code)
     _unreal = (latest_price-_cur[1])*_cur[0]*_mult if _cur else 0
-    _mc = st.columns(3)
-    _mc[0].metric("資產淨值（現金＋持股成本）", f"{st.session_state['paper_cash']+_hold_val:,.0f}")
-    _mc[1].metric("可用虛擬現金", f"{st.session_state['paper_cash']:,.0f}")
-    _mc[2].metric("未實現損益（本檔）", f"{_unreal:+,.0f}")
+    st.markdown(f"資產淨值 **{st.session_state['paper_cash']+_hold_val:,.0f}**　可用現金 **{st.session_state['paper_cash']:,.0f}**　未實現 **{_unreal:+,.0f}**")
     _side = st.radio("買入／賣出", ["買入", "賣出"], horizontal=True, key="paper_side")
     _pct = st.radio("快速選量", ["自訂", "25%", "50%", "100%"], horizontal=True, key="paper_pct")
     _qty = st.number_input("數量（張/股/顆）", min_value=0.001, value=1.0, step=0.001, key="paper_qty")
