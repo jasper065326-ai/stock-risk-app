@@ -1245,6 +1245,20 @@ _is_tech = page == "技術分析"
 
 if page == "大盤總覽":
     st.header("大盤總覽")
+    with st.expander("今日我的雷達（點選開合）", expanded=True):
+        st.caption("每天一分鐘，看懂市場和你的股票。僅供參考，非投資建議。")
+        _fav=st.session_state.get("watchlist") or ["2330","0050"]
+        if not st.session_state.get("watchlist"): st.caption("範例組合，加入最愛後會換成你的股票。")
+        for _c in _fav[:5]:
+            try:
+                _sym,_d=get_daily_history(_c)
+                if _d is not None and len(_d)>=21:
+                    _chg=(float(_d["Close"].iloc[-1])/float(_d["Close"].iloc[-2])-1)*100
+                    _vol=float(_d["Volume"].iloc[-1])/max(float(_d["Volume"].tail(20).mean()),1)
+                    _ma20=float(_d["Close"].rolling(20).mean().iloc[-1]); _px=float(_d["Close"].iloc[-1])
+                    st.write(f"**{_c}** {_chg:+.2f}%，量比 {_vol:.2f}，{'站上' if _px>_ma20 else '跌破'}月線。")
+            except Exception: pass
+        st.caption(f"資料來源：Yahoo Finance公開資料，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M} 台北時間。明日觀察：量能與月線得失。")
     for _idx_name, _idx_symbol in (("加權指數", "^TWII"), ("櫃買指數", "^TWOII"),
                                    ("道瓊工業指數", "^DJI"),
                                    ("那斯達克指數", "^IXIC"),
