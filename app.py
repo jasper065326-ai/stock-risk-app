@@ -1803,7 +1803,7 @@ if page == "個股概況":
         """)
         st.caption("指標依目前選擇的K線週期計算，僅供參考，不構成投資建議。")
 
-    with st.expander("均線數值（點選展開）", expanded=False):
+    with st.expander("均線數值（點選展開）", expanded=True):
                 _ma_cells = []
                 for _n in (5, 10, 20, 60, 120, 240):
                     _ser = df["Close"].rolling(_n).mean()
@@ -1827,7 +1827,7 @@ if page == "個股概況":
                 if _ema_cells:
                     st.html('<div class="field-grid">' + "".join(_ema_cells) + "</div>")
 
-    with st.expander("五檔報價（點選展開）", expanded=False):
+    with st.expander("五檔報價（點選展開）", expanded=True):
                 if _is_us:
                     st.info("五檔報價為台股專屬資料，美股不適用。")
                 else:
@@ -1846,7 +1846,7 @@ if page == "個股概況":
                         st.caption(f"來源：證券交易所公開資料，時間 {_five['time']}，"
                                    "可能延遲，僅供參考。")
 
-    with st.expander("盤中走勢（點選展開）", expanded=False):
+    with st.expander("盤中走勢（點選展開）", expanded=True):
                 _intra = _intraday(symbol)
                 if _intra.empty or len(_intra) < 5:
                     st.info("盤中走勢暫時無法取得（非交易時段或資料延遲時會如此）。")
@@ -1878,7 +1878,7 @@ if page == "個股概況":
                                             "scrollZoom": False, "doubleClick": False})
                     st.caption("來源：Yahoo Finance，可能延遲，僅供參考。")
 
-    with st.expander("累計漲跌（點選展開）", expanded=False):
+    with st.expander("累計漲跌（點選展開）", expanded=True):
                 _long = _long_history(symbol)
                 if _long.empty:
                     st.info("累計漲跌資料暫時無法取得。")
@@ -1910,7 +1910,7 @@ if page == "個股概況":
                     st.dataframe(pd.DataFrame(_rows), hide_index=True, width="stretch")
                     st.caption("以收盤價計算，來源：Yahoo Finance，僅供參考，不構成投資建議。")
 
-    with st.expander("個股新聞（點選展開）", expanded=False):
+    with st.expander("個股新聞（點選展開）", expanded=True):
                 with st.spinner("查詢新聞…"):
                     _news = _stock_news(shown_code, display_name)
                 if not _news:
