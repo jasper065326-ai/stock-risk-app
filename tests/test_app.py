@@ -36,7 +36,10 @@ def test_login_switch_removed_and_secrets_are_checked():
             raise RuntimeError("nope")
     assert ready(Boom()) is False
 def test_no_duplicate_quote():
-    assert src.count('aria-label="最新報價"') == 1
+    # 個股報價卡只出現一次（ETF 有自己的報價卡）
+    assert src.count('aria-label="最後資料報價"') == 1
+    assert src.count('aria-label="ETF報價"') == 1
+
 def test_key_sections():
     for s in ["五檔報價","盤中走勢","累計漲跌","現金流量表","資產負債表","費波那契回撤","型態健檢"]:
         assert s in src, s
@@ -44,30 +47,30 @@ def test_no_secrets():
     for s in ["SUPABASE_SERVICE_KEY =", "client_secret = \""]:
         assert s not in src
 
-def test_no_news_or_cookie_banner():
-    assert "個股新聞" not in src
+def test_news_titles_only_and_cookie_notice():
+    # 新聞只放標題與連結，不轉載內文；Cookie 提示說明只用必要 Cookie
+    assert "不轉載內文" in src
+    assert "news.google.com/rss" in src
     assert "教育用途，非投資建議" not in src
-    assert "cookie_choice" not in src
-    assert 'data-testid="InputInstructions"' in src
+    assert "只使用維持網站運作的必要 Cookie" in src
 
-def test_crypto_board_sits_beside_taiex():
-    assert "def _render_crypto_board" in src
-    assert 'st.container(key="dash_top")' in src
-    assert "dash_crypto_" in src
-    assert "market_mode" not in src
+def test_crypto_board_uses_okx():
+    assert "okx.com/api/v5/market/ticker" in src
+    assert 'key="crypto_sel"' in src
+    assert 'key=f"crypto_k_{_coin}"' in src
+    assert "本站不真下單" in src
 
 def test_crypto_has_its_own_tab():
     nav = src.index("_NAV_PAGES")
     order = src[nav:src.index("]", nav)]
     assert order.index("大盤總覽") < order.index("加密貨幣") < order.index("個股概況")
-    assert "crypto_code" in src and "crypto_rules" in src
-    assert 'st.session_state["page_choice"] = "加密貨幣"' in src
-    assert "美股不適用" not in src
+    assert 'if page == "加密貨幣":' in src
+    assert "market_mode" not in src
 
 def test_quote_has_bid_ask():
-    assert 'aria-label="最新報價"' in src
+    assert "五檔報價（點選展開）" in src
+    assert '_five["bid"]' in src and '_five["ask"]' in src
     assert "買進" in src and "賣出" in src
-    assert "class=\"q-ba\"" in src
 
 def test_drop_nontrading_skips_zero_volume_bars():
     import pandas as pd
@@ -102,3 +105,34 @@ def test_paper_multiplier_logic():
     assert (1000 if "2330"[:1].isdigit() else 1) == 1000
     assert (1000 if "AAPL"[:1].isdigit() else 1) == 1
     assert (1000 if "BTC"[:1].isdigit() else 1) == 1
+
+def test_policy_and_disclaimer_on_every_page():
+    start = src.index('# 說明與政策：每一頁都顯示')
+    block = src[start:]
+    # 政策區塊不在任何 page 條件之內（頂層程式）
+    assert '\nwith st.expander("說明與政策' in block.replace("\r\n", "\n")
+    for s in ["不構成投資建議", "隱私權政策", "Cookie 政策", "OKX", "Google News",
+              "境外", "GitHub Issues", "保存到你刪除"]:
+        assert s in block, s
+    assert "待填寫" not in src
+
+def test_pdpa_article8_notice_items():
+    for s_ in ["蒐集者名稱", "蒐集目的", "個人資料類別", "利用期間、地區、對象及方式",
+               "你的權利與行使方式", "不提供的影響", "下載我的資料", "刪除我的全部資料"]:
+        assert s_ in src, s_
+
+def test_security_input_check_and_escape():
+    assert "_CODE_RE = re.compile" in src
+    assert "max_chars=12" in src
+    assert "查詢太頻繁" in src
+    assert "_html.escape(str(display_name))" in src
+    import re as _re
+    rx = _re.compile(r"^[A-Z0-9.^-]{1,12}$")
+    for ok in ["2330", "0050", "AAPL", "BTC-USD", "^TWII", "2330.TW"]:
+        assert rx.match(ok), ok
+    for bad in ["<SCRIPT>", "A B", "2330\"", "X" * 13, ""]:
+        assert not rx.match(bad), bad
+
+def test_secrets_not_tracked():
+    import pathlib as _p
+    assert ".streamlit/secrets.toml" in _p.Path(".gitignore").read_text(encoding="utf-8")
