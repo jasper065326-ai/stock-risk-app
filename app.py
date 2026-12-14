@@ -1078,14 +1078,14 @@ with st.form("stock_search", clear_on_submit=True, border=False):
     typed = search_col.text_input(
         "輸入股票代號",
         value="",
-        placeholder=f"代號（目前 {st.session_state['stock_code']}）",
+        placeholder=f"代號或公司名稱（目前 {st.session_state['stock_code']}）",
         label_visibility="collapsed",
         icon=":material/search:",
     )
     submitted = button_col.form_submit_button("查詢", width="stretch")
 
 if submitted and typed.strip():
-    st.session_state["stock_code"] = typed.strip().upper()
+    _t=typed.strip(); _rk=_daily_ranking(); _m=_rk[_rk["名稱"].str.contains(_t,na=False)] if not _rk.empty else _rk; st.session_state["stock_code"]=str(_m.iloc[0]["代號"]) if len(_m) else _t.upper()
     st.session_state["fav_pills"] = (
         typed.strip().upper()
         if typed.strip().upper() in st.session_state.get("watchlist", [])
