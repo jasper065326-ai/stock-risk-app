@@ -1186,7 +1186,7 @@ if st.session_state.get("page_choice") == "個股概況":
                 f"🔔 投資鬧鈴：{display_name}（{shown_code}）最後資料價 {_fp(latest_price)}，"
                 f"已{_alarm['direction']}你設定的 {_alarm['price']:,.2f}")
     if timeframe == "日K":
-        with st.expander("圖表設定（日成交、工具、均線）"):
+        with st.expander("日成交，最後5筆"):
             recent_official = df.tail(5)[["Open", "High", "Low", "Close", "Volume"]].copy()
             recent_official.columns = ["開盤價", "最高價", "最低價", "收盤價", "成交股數"]
             st.dataframe(recent_official)
@@ -1379,20 +1379,19 @@ if page in ["個股概況", "技術分析"]:
 
     _draw_tool = st.session_state.get("draw_tool", "✖ 關閉")
     _draw_mode = _draw_tool not in (None, "✖ 關閉")
-    with st.expander("圖表設定（工具・均線）", expanded=False):
-        _ov = st.pills("圖表工具",
-                       ["趨勢線", "20日高點", "費波那契", "SMC"],
-                       selection_mode="multi", key="overlay_pills") or []
-        _show_trend = "趨勢線" in _ov
-        _show_neck = "20日高點" in _ov
-        _show_fib = "費波那契" in _ov
-        _show_smc = "SMC" in _ov
-        _ma_colors = {"MA5": "orange", "MA10": "blue", "MA20": "blue", "MA60": "violet", "MA120": "gray", "MA240": "gray"}
-        show_ma = st.pills(
-            "均線", list(_ma_colors),
-            default=["MA5", "MA10", "MA20", "MA60"],
-            selection_mode="multi",
-            format_func=lambda m: f":{_ma_colors[m]}[{m}]") or []
+    _ov = st.pills("圖表工具",
+                   ["趨勢線", "20日高點", "費波那契", "SMC"],
+                   selection_mode="multi", key="overlay_pills") or []
+    _show_trend = "趨勢線" in _ov
+    _show_neck = "20日高點" in _ov
+    _show_fib = "費波那契" in _ov
+    _show_smc = "SMC" in _ov
+    _ma_colors = {"MA5": "orange", "MA10": "blue", "MA20": "blue", "MA60": "violet", "MA120": "gray", "MA240": "gray"}
+    show_ma = st.pills(
+        "均線", list(_ma_colors),
+        default=["MA5", "MA10", "MA20", "MA60"],
+        selection_mode="multi",
+        format_func=lambda m: f":{_ma_colors[m]}[{m}]") or []
     st.pills("K線週期", ["5分", "15分", "30分", "60分", "日K", "週K", "月K"], default="日K", key="timeframe_pills")
     if _draw_mode:
         st.caption("在圖上拖曳作畫；橡皮擦點一下要刪的圖形。"
