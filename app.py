@@ -1009,35 +1009,35 @@ def _dividend_table():
     return pd.DataFrame(requests.get("https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL", timeout=15).json())
 
 def _heatmap():
-    st.subheader("台股熱力圖（成交值前 60）")
-    _hm = _daily_ranking()
-    if _hm.empty:
-        st.info("熱力圖資料暫時無法取得，請稍後再試。")
-    else:
-        _hm = _hm[~_hm["代號"].str.startswith("00")].nlargest(60, "成交值（億）")
-        _imap = _industry_map()
-        _hm["產業"] = _hm["代號"].map(_imap).fillna("其他")
-        _sec = st.selectbox("產業分類（點選）",
-                            ["全部"] + sorted(_hm["產業"].unique()),
-                            key="hm_sector")
-        if _sec != "全部":
-            _hm = _hm[_hm["產業"] == _sec]
-        _sectors = sorted(_hm["產業"].unique())
-        _fig_hm = go.Figure(go.Treemap(
-            labels=_sectors + [f"{r['名稱']}<br>{r['代號']}<br>{r['漲跌幅%']:+.2f}%"
-                    for _, r in _hm.iterrows()],
-            parents=[""] * len(_sectors) + list(_hm["產業"]),
-            values=[0] * len(_sectors) + list(_hm["成交值（億）"].clip(lower=0.1)),
-            marker=dict(colors=[0] * len(_sectors) + list(_hm["漲跌幅%"]),
-                        colorscale=[[0, "#2e7d32"], [0.5, "#616161"],
-                                    [1, "#d32f2f"]],
-                        cmid=0, cmin=-5, cmax=5),
-            textfont=dict(size=13, color="white")))
-        _fig_hm.update_layout(height=520, margin=dict(l=2, r=2, t=2, b=2))
-        st.plotly_chart(_fig_hm, width="stretch",
-                        config={"displayModeBar": False})
-        st.caption(f"顯示 {len(_hm)} 檔。方塊大小＝成交值，紅漲綠跌（台股習慣），顏色越深漲跌越大。"
-                   "來源：證交所公開資料，僅供參考。")
+    with st.expander("台股熱力圖（成交值前 60）（點選開合）", expanded=False):
+        _hm = _daily_ranking()
+        if _hm.empty:
+            st.info("熱力圖資料暫時無法取得，請稍後再試。")
+        else:
+            _hm = _hm[~_hm["代號"].str.startswith("00")].nlargest(60, "成交值（億）")
+            _imap = _industry_map()
+            _hm["產業"] = _hm["代號"].map(_imap).fillna("其他")
+            _sec = st.selectbox("產業分類（點選）",
+                                ["全部"] + sorted(_hm["產業"].unique()),
+                                key="hm_sector")
+            if _sec != "全部":
+                _hm = _hm[_hm["產業"] == _sec]
+            _sectors = sorted(_hm["產業"].unique())
+            _fig_hm = go.Figure(go.Treemap(
+                labels=_sectors + [f"{r['名稱']}<br>{r['代號']}<br>{r['漲跌幅%']:+.2f}%"
+                        for _, r in _hm.iterrows()],
+                parents=[""] * len(_sectors) + list(_hm["產業"]),
+                values=[0] * len(_sectors) + list(_hm["成交值（億）"].clip(lower=0.1)),
+                marker=dict(colors=[0] * len(_sectors) + list(_hm["漲跌幅%"]),
+                            colorscale=[[0, "#2e7d32"], [0.5, "#616161"],
+                                        [1, "#d32f2f"]],
+                            cmid=0, cmin=-5, cmax=5),
+                textfont=dict(size=13, color="white")))
+            _fig_hm.update_layout(height=520, margin=dict(l=2, r=2, t=2, b=2))
+            st.plotly_chart(_fig_hm, width="stretch",
+                            config={"displayModeBar": False})
+            st.caption(f"顯示 {len(_hm)} 檔。方塊大小＝成交值，紅漲綠跌（台股習慣），顏色越深漲跌越大。"
+                       "來源：證交所公開資料，僅供參考。")
 
 stock_names = {
     "2330": "台積電",
@@ -2537,13 +2537,13 @@ if page == "ETF分類":
             return any(k in n for k in ["台灣50","台股","加權"])
         _rows=[x for x in _rows if _match(x.get("Name",""))]
         st.write(f"{_cat}：{len(_rows)}檔")
-        st.subheader("ETF熱力圖（成交值前 40）")
-        _top=sorted(_rows,key=lambda x:_num(x.get("TradeValue")) or 0,reverse=True)[:40]
-        if _top:
-            _chg=[((_num(x.get("ClosingPrice")) or 0)/((_num(x.get("ClosingPrice")) or 0)-(_num(x.get("Change")) or 0))-1)*100 if ((_num(x.get("ClosingPrice")) or 0)-(_num(x.get("Change")) or 0)) else 0 for x in _top]
-            _fig=go.Figure(go.Treemap(labels=[f"{x['Name']}<br>{x['Code']}<br>{c:+.2f}%" for x,c in zip(_top,_chg)],parents=[""]*len(_top),values=[max(_num(x.get("TradeValue")) or 0,1) for x in _top],marker=dict(colors=_chg,colorscale=[[0,"#2e7d32"],[0.5,"#616161"],[1,"#d32f2f"]],cmid=0,cmin=-5,cmax=5),textfont=dict(size=12,color="white")))
-            _fig.update_layout(height=480,margin=dict(l=2,r=2,t=2,b=2)); st.plotly_chart(_fig,width="stretch",config={"displayModeBar":False})
-            st.caption(f"方塊大小＝成交值，紅漲綠跌。來源：證交所公開資料，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M} 台北時間，僅供參考，非投資建議。")
+        with st.expander("ETF熱力圖（成交值前 40）（點選開合）", expanded=False):
+            _top=sorted(_rows,key=lambda x:_num(x.get("TradeValue")) or 0,reverse=True)[:40]
+            if _top:
+                _chg=[((_num(x.get("ClosingPrice")) or 0)/((_num(x.get("ClosingPrice")) or 0)-(_num(x.get("Change")) or 0))-1)*100 if ((_num(x.get("ClosingPrice")) or 0)-(_num(x.get("Change")) or 0)) else 0 for x in _top]
+                _fig=go.Figure(go.Treemap(labels=[f"{x['Name']}<br>{x['Code']}<br>{c:+.2f}%" for x,c in zip(_top,_chg)],parents=[""]*len(_top),values=[max(_num(x.get("TradeValue")) or 0,1) for x in _top],marker=dict(colors=_chg,colorscale=[[0,"#2e7d32"],[0.5,"#616161"],[1,"#d32f2f"]],cmid=0,cmin=-5,cmax=5),textfont=dict(size=12,color="white")))
+                _fig.update_layout(height=480,margin=dict(l=2,r=2,t=2,b=2)); st.plotly_chart(_fig,width="stretch",config={"displayModeBar":False})
+                st.caption(f"方塊大小＝成交值，紅漲綠跌。來源：證交所公開資料，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M} 台北時間，僅供參考，非投資建議。")
         st.dataframe(pd.DataFrame([{"代號":x["Code"],"名稱":x["Name"],"收盤":x.get("ClosingPrice"),"成交量":x.get("TradeVolume")} for x in _rows]), hide_index=True, width="stretch")
         _pick=st.selectbox("點選 ETF 看成分股佔比",[f"{x['Code']} {x['Name']}" for x in _rows],key="etf_pick")
         if _pick:
@@ -3161,17 +3161,17 @@ if page == "加密貨幣":
         st.session_state["stock_code"] = _sel; st.session_state["page_choice"] = "個股概況"; st.rerun()
     if _b[1].button("模擬交易", width="stretch"):
         st.session_state["stock_code"] = _sel; st.session_state["page_choice"] = "模擬交易"; st.rerun()
-    st.subheader("加密貨幣熱力圖（24小時）")
-    if _tick:
-        _labels=[];_vals=[];_cols=[]
-        for _coin,_cname in _coins:
-            _d=_tick.get(_coin)
-            if not _d: continue
-            _chg=(float(_d["last"])/float(_d["open24h"])-1)*100 if float(_d["open24h"]) else 0
-            _labels.append(f"{_cname}<br>{_coin}<br>{_chg:+.2f}%");_vals.append(max(float(_d["volCcy24h"]),1));_cols.append(_chg)
-        _fig=go.Figure(go.Treemap(labels=_labels,parents=[""]*len(_labels),values=_vals,marker=dict(colors=_cols,colorscale=[[0,"#2e7d32"],[0.5,"#616161"],[1,"#d32f2f"]],cmid=0,cmin=-5,cmax=5),textfont=dict(size=14,color="white")))
-        _fig.update_layout(height=420,margin=dict(l=2,r=2,t=2,b=2));st.plotly_chart(_fig,width="stretch",config={"displayModeBar":False})
-        st.caption(f"方塊大小＝24小時成交額 USDT，紅漲綠跌。來源：OKX公開行情，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M:%S} 台北時間，僅供參考，非投資建議。")
+    with st.expander("加密貨幣熱力圖（24小時）（點選開合）", expanded=False):
+        if _tick:
+            _labels=[];_vals=[];_cols=[]
+            for _coin,_cname in _coins:
+                _d=_tick.get(_coin)
+                if not _d: continue
+                _chg=(float(_d["last"])/float(_d["open24h"])-1)*100 if float(_d["open24h"]) else 0
+                _labels.append(f"{_cname}<br>{_coin}<br>{_chg:+.2f}%");_vals.append(max(float(_d["volCcy24h"]),1));_cols.append(_chg)
+            _fig=go.Figure(go.Treemap(labels=_labels,parents=[""]*len(_labels),values=_vals,marker=dict(colors=_cols,colorscale=[[0,"#2e7d32"],[0.5,"#616161"],[1,"#d32f2f"]],cmid=0,cmin=-5,cmax=5),textfont=dict(size=14,color="white")))
+            _fig.update_layout(height=420,margin=dict(l=2,r=2,t=2,b=2));st.plotly_chart(_fig,width="stretch",config={"displayModeBar":False})
+            st.caption(f"方塊大小＝24小時成交額 USDT，紅漲綠跌。來源：OKX公開行情，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M:%S} 台北時間，僅供參考，非投資建議。")
     st.subheader("幣種行情（點看K線）")
     for _coin, _cname in _coins:
         _d = _tick.get(_coin)
