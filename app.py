@@ -2679,7 +2679,7 @@ if page == "ETF專區":
                 _fig=go.Figure(go.Treemap(labels=[f"{x['Name']}<br>{x['Code']}<br>{c:+.2f}%" for x,c in zip(_top,_chg)],parents=[""]*len(_top),values=[max(_num(x.get("TradeValue")) or 0,1) for x in _top],marker=dict(colors=_chg,colorscale=[[0,"#2e7d32"],[0.5,"#616161"],[1,"#d32f2f"]],cmid=0,cmin=-5,cmax=5),textfont=dict(size=12,color="white")))
                 _fig.update_layout(height=480,margin=dict(l=2,r=2,t=2,b=2)); st.plotly_chart(_fig,width="stretch",config={"displayModeBar":False})
                 st.caption(f"方塊大小＝成交值，紅漲綠跌。來源：證交所公開資料，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M} 台北時間，僅供參考，非投資建議。")
-        _etf_df=pd.DataFrame([{"代號":x["Code"],"名稱":x["Name"],"收盤":x.get("ClosingPrice"),"成交量":x.get("TradeVolume")} for x in _rows]); st.caption("點上面任一列代號，直接看成分股佔比。代號、名稱、收盤、成交量。"); _sel=st.dataframe(_etf_df, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key="etf_table")
+        _etf_df=pd.DataFrame([{"代號":x["Code"],"名稱":x["Name"],"收盤":_num(x.get("ClosingPrice")),"成交量":int(_num(x.get("TradeVolume")) or 0)} for x in _rows]); st.caption("點上面任一列代號，直接看成分股佔比。代號、名稱、收盤、成交量。"); _sel=st.dataframe(_etf_df, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key="etf_table")
         with st.expander("ETF X光（點選開合）", expanded=False):
             st.caption("選2到4檔ETF，看有沒有重複買到同一家公司。以前十大成分股估算，非完整持股。僅供參考，非投資建議。")
             _opts=[f"{x['Code']} {x['Name']}" for x in _rows]
