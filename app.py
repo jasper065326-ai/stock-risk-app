@@ -1248,7 +1248,7 @@ if page == "大盤總覽":
     with st.expander("今日我的雷達（點選開合）", expanded=True):
         st.caption("每天一分鐘，看懂市場和你的股票。僅供參考，非投資建議。"); st.write("市場溫度：看大盤漲跌與月線，明日觀察量能。")
         _fav=st.session_state.get("watchlist") or ["2330","0050"]
-        if not st.session_state.get("watchlist"): st.caption("範例組合，加入最愛後會換成你的股票。")
+        if not st.session_state.get("watchlist"): st.caption("範例組合，加入最愛後會換成你的股票。登入和我的最愛在個股概況最下面。")
         for _c in _fav[:5]:
             try:
                 _sym,_d=get_daily_history(_c)
