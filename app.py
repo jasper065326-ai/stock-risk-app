@@ -3292,11 +3292,11 @@ if page == "熱力圖":
     try:
         _r=_daily_ranking()
         if not _r.empty:
-            _up=int((_r["漲跌幅"]>=9.5).sum()); _dn=int((_r["漲跌幅"]<=-9.5).sum())
+            _up=int((_r["漲跌幅%"]>=9.5).sum()); _dn=int((_r["漲跌幅%"]<=-9.5).sum())
             st.write(f"漲停家數 {_up}｜跌停家數 {_dn}")
-            st.subheader("漲幅排行"); st.dataframe(_r.sort_values("漲跌幅",ascending=False).head(10),hide_index=True,width="stretch")
-            st.subheader("跌幅排行"); st.dataframe(_r.sort_values("漲跌幅").head(10),hide_index=True,width="stretch")
-            st.subheader("成交值排行"); st.dataframe(_r.sort_values("成交值",ascending=False).head(10) if "成交值" in _r else _r.head(10),hide_index=True,width="stretch")
+            st.subheader("漲幅排行"); st.dataframe(_r.sort_values("漲跌幅%",ascending=False).head(10),hide_index=True,width="stretch")
+            st.subheader("跌幅排行"); st.dataframe(_r.sort_values("漲跌幅%").head(10),hide_index=True,width="stretch")
+            st.subheader("成交值排行"); st.dataframe(_r.sort_values("成交值（億）",ascending=False).head(10) if "成交值（億）" in _r else _r.head(10),hide_index=True,width="stretch")
     except Exception:
         st.info("排行資料暫時無法取得")
 
