@@ -1358,6 +1358,8 @@ if page in ["個股概況", "技術分析"]:
 
     _draw_tool = st.session_state.get("draw_tool", "✖ 關閉")
     _draw_mode = _draw_tool not in (None, "✖ 關閉")
+    st.selectbox("畫筆選單", ["✖ 關閉", "╱ 直線", "▭ 方框", "○ 圓形",
+                          "🖊 自由畫", "🧽 橡皮擦"], key="draw_tool")
     _ov = st.pills("圖表工具",
                    ["趨勢線", "20日高點", "費波那契", "SMC"],
                    selection_mode="multi", key="overlay_pills") or []
@@ -1372,8 +1374,6 @@ if page in ["個股概況", "技術分析"]:
         selection_mode="multi",
         format_func=lambda m: f":{_ma_colors[m]}[{m}]") or []
     st.pills("K線週期", ["5分", "15分", "30分", "60分", "日K", "週K", "月K"], default="日K", key="timeframe_pills")
-    st.selectbox("畫筆選單", ["✖ 關閉", "╱ 直線", "▭ 方框", "○ 圓形",
-                          "🖊 自由畫", "🧽 橡皮擦"], key="draw_tool")
     if _draw_mode:
         st.caption("在圖上拖曳作畫；橡皮擦點一下要刪的圖形。"
                    "切換股票或重新整理後畫的線會消失。")
