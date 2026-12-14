@@ -2566,6 +2566,26 @@ if page == "ETF分類":
                 _fig.update_layout(height=480,margin=dict(l=2,r=2,t=2,b=2)); st.plotly_chart(_fig,width="stretch",config={"displayModeBar":False})
                 st.caption(f"方塊大小＝成交值，紅漲綠跌。來源：證交所公開資料，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M} 台北時間，僅供參考，非投資建議。")
         _etf_df=pd.DataFrame([{"代號":x["Code"],"名稱":x["Name"],"收盤":x.get("ClosingPrice"),"成交量":x.get("TradeVolume")} for x in _rows]); st.caption("點上面任一列代號，直接看成分股佔比"); _sel=st.dataframe(_etf_df, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key="etf_table")
+        with st.expander("ETF X光（點選開合）", expanded=False):
+            st.caption("選2到4檔ETF，看重複持股與集中度。以前十大成分股估算，非完整持股。僅供參考，非投資建議。")
+            _opts=[f"{x['Code']} {x['Name']}" for x in _rows]
+            _xsel=st.multiselect("選 ETF",_opts,default=[o for o in _opts if o.startswith(("0050 ","0056 "))][:2],max_selections=4,key="etf_x")
+            if len(_xsel)>=2 and st.button("開始 X光",width="stretch"):
+                _agg={}
+                for _o in _xsel:
+                    _code=_o.split()[0]
+                    try: _hold=yf.Ticker(_code+".TW").funds_data.top_holdings
+                    except Exception: _hold=None
+                    if _hold is None or not len(_hold): st.warning(f"{_o} 抓不到成分股，無法計算。"); continue
+                    _h=_hold.reset_index(); _h.columns=["代號","名稱","佔比"][:len(_h.columns)]
+                    for _,_r in _h.iterrows():
+                        _k=str(_r["代號"]); _agg.setdefault(_k,{"名稱":_r["名稱"],"合計 %":0,"ETF數":0}); _agg[_k]["合計 %"]+=float(_r["佔比"])*100/len(_xsel); _agg[_k]["ETF數"]+=1
+                if _agg:
+                    _xd=pd.DataFrame(_agg).T.sort_values("合計 %",ascending=False).head(10)
+                    _rk=_daily_ranking(); _nm=dict(zip(_rk["代號"],_rk["名稱"])) if not _rk.empty else {}
+                    _xd["中文名稱"]=[_nm.get(str(k).split(".")[0],_xd.loc[k,"名稱"]) for k in _xd.index]
+                    st.dataframe(_xd[["中文名稱","合計 %","ETF數"]],width="stretch")
+                    st.caption(f"等比例估算，來源 Yahoo Finance公開資料，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M} 台北時間。")
         _pick=None
         try:
             _r=_sel.selection.rows
