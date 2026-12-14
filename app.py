@@ -254,7 +254,8 @@ def get_stock(code, period, interval):
                 auto_adjust=False
             )
 
-            if not df.empty:
+            df = _drop_nontrading(df)  # Yahoo 休市日會給成交量 0 的平棒，不畫假 K 棒
+            if df is not None and not df.empty:
                 # stock.info 是額外一次慢請求，且畫面顯示名稱不使用它，直接略過
                 return symbol, symbol, df
 
@@ -262,6 +263,24 @@ def get_stock(code, period, interval):
             continue
 
     return None, None, pd.DataFrame()
+def _drop_nontrading(frame):
+    """無成交日（休市、價格 '--'、成交量 0 的平棒）不畫進 K 線，也不留空檔。
+    有成交的一字漲跌停（開高低收相同但成交量 > 0）要保留。"""
+    if frame is None or len(frame) == 0:
+        return frame
+    out = frame.copy()
+    for col in ("Open", "High", "Low", "Close", "Volume"):
+        if col in out.columns:
+            out[col] = pd.to_numeric(out[col], errors="coerce")
+    need = [c for c in ("Open", "High", "Low", "Close") if c in out.columns]
+    out = out.dropna(subset=need)
+    if "Volume" in out.columns:
+        out = out.loc[out["Volume"].fillna(0) > 0]
+    if hasattr(out.index, "duplicated"):
+        out = out.loc[~out.index.duplicated(keep="last")]
+    return out
+
+
 def _num(value):
     """櫃買/證交所無成交日價格為 '--'，另有 ''、'-'、千分位逗號；一律轉 NaN 不崩潰。"""
     if value is None:
@@ -380,7 +399,7 @@ def get_daily_history(code, months=14):  # 14個月≈285交易日，足夠MA240
         try:
             _df = yf.Ticker(code + _suffix).history(
                 period="18mo", interval="1d", auto_adjust=False)
-            _df = _df.dropna(subset=["Close"])
+            _df = _drop_nontrading(_df.dropna(subset=["Close"]))
             if len(_df) >= 60:
                 return code + _suffix, _df
         except Exception:
