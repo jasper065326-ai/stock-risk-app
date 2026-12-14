@@ -37,1117 +37,1117 @@ st.set_page_config(
 
 # Style-only HTML is not laid out, so the title spacing stays the same.
 # The logo is sized in em so it tracks the heading on phone and desktop.
-if st.session_state.get("page_choice") == "個股概況":
-    st.html(
-        f"""
-        <style>
-        .block-container {{ padding: 0.1rem 0.6rem 2rem; max-width: 1200px; }}
-        header[data-testid="stHeader"], [data-testid="stToolbar"],
-        [data-testid="stDecoration"] {{ display: none !important; }}
-        [data-testid="stVerticalBlock"] {{ gap: 0.8rem; }}
-        [data-testid="stHeading"] h1 {{ font-size: 2.1rem; padding: 0.15rem 0 0.3rem; line-height: 1.25; }}
-        [data-testid="stHeading"] h2 {{ font-size: 1.55rem; padding: 0.7rem 0 0.35rem; line-height: 1.3; }}
-        [data-testid="stHeading"] h3 {{ font-size: 1.25rem; padding: 0.5rem 0 0.3rem; line-height: 1.3; }}
-        [data-testid="stButton"] button {{ padding: 0.35rem 0.1rem; font-size: 0.95rem; white-space: nowrap; }}
-        .st-key-nav_scroll [data-testid="stHorizontalBlock"] {{
-          overflow-x: auto; flex-wrap: nowrap !important; scrollbar-width: none;
-          -webkit-overflow-scrolling: touch; padding-bottom: 0.15rem; }}
-        .st-key-nav_scroll [data-testid="stHorizontalBlock"]::-webkit-scrollbar {{ display: none; }}
-        .st-key-nav_scroll [data-testid="stColumn"] {{ flex: 0 0 auto !important; width: auto !important; }}
-        .st-key-nav_scroll [data-testid="stButton"] button {{
-          padding: 0.45rem 1.1rem; border-radius: 999px; font-size: 1rem; }}
-        [data-testid="stPills"] > div, [data-testid="stPills"] [role="group"] {{
-          flex-wrap: nowrap !important; overflow-x: auto !important;
-          scrollbar-width: none; display: flex !important; }}
-        [data-testid="stPills"] button {{ white-space: nowrap !important;
-          flex: 0 0 auto !important; padding: 0.05rem 0.45rem !important;
-          font-size: 0.75rem !important; min-height: 1.4rem !important; }}
-        .block-container {{ padding-top: 3.5rem !important; }}
-        [data-testid="stPills"] label {{ display: none !important; }}
-        [data-testid="stButtonGroup"] {{ flex-wrap: nowrap !important;
-          overflow-x: auto !important; scrollbar-width: none;
-          display: flex !important; }}
-        [data-testid="stButtonGroup"] button {{ white-space: nowrap !important;
-          flex: 0 0 auto !important; }}
-        .quote-head {{ display:flex; align-items:baseline; gap:0.8rem; flex-wrap:wrap;
-          border:1px solid rgba(128,128,128,.35); border-bottom:none;
-          border-radius:0.6rem 0.6rem 0 0; padding:0.6rem 0.8rem 0.2rem; }}
-        .quote-head .stock-name {{ font-size:1.5rem; font-weight:800; }}
-        .quote-head .big-price {{ font-size:2.2rem; font-weight:800; line-height:1.1; }}
-        .quote-head .chg {{ font-size:1.05rem; font-weight:700; }}
-        .field-grid {{ display:grid; grid-template-columns:repeat(4,1fr); gap:0.35rem 0.6rem;
-          border:1px solid rgba(128,128,128,.35); border-radius:0 0 0.6rem 0.6rem;
-          padding:0.45rem 0.8rem 0.6rem; }}
-        .field-grid .lab {{ font-size:0.78rem; opacity:.75; }}
-        .field-grid .val {{ font-size:1rem; font-weight:600; }}
-        .sr-card {{ border:1px solid rgba(128,128,128,.35); border-radius:0.6rem;
-          padding:0.55rem 0.8rem; }}
-        .sr-card .row {{ display:flex; justify-content:space-between; padding:0.18rem 0;
-          border-bottom:1px dashed rgba(128,128,128,.25); }}
-        .sr-card .row:last-child {{ border-bottom:none; }}
-        .sr-card .cur {{ font-weight:800; font-size:1.1rem; }}
-        @media (max-width:640px) {{
-          [data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; gap: 0.35rem !important; }}
-          [data-testid="stColumn"] {{ min-width: 0 !important; }}
-          [data-testid="stHorizontalBlock"] {{ flex-direction: row !important; }}
-          [data-testid="stRadio"] div[role="radiogroup"] {{ flex-wrap: wrap; gap: 0.2rem 0.6rem; }}
-          .field-grid {{ grid-template-columns:repeat(3,1fr); }}
-          .quote-head .big-price {{ font-size:1.9rem; }}
-          .quote-head .stock-name {{ font-size:1.3rem; }}
-          .block-container {{ padding:0.05rem 0.35rem 1.5rem; }}
-          [data-testid="stHeading"] h1 {{ font-size: 1.85rem; }}
-          [data-testid="stHeading"] h2 {{ font-size: 1.35rem; }}
-        }}
-        </style>
-        """
-    )
-    _tc, _rc = st.columns([4, 1])
-    _tc.title("J台股看盤")
-    if _rc.button("🔄 重新整理"):
-        st.cache_data.clear()
-        st.rerun()
-    _NAV_PAGES = ["大盤總覽", "加密貨幣", "個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "選股器", "ETF分類", "資金管理", "模擬交易"]
-    _OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報"}
-    if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
-        st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
-    if st.session_state.get("page_choice") not in _NAV_PAGES:
-        st.session_state["page_choice"] = "個股概況"
-    with st.container(key="nav_scroll"):
-        _nav_cols = st.columns(len(_NAV_PAGES))
-        for _col, _label in zip(_nav_cols, _NAV_PAGES):
-            if _col.button(
-                _label,
-                type="primary" if st.session_state["page_choice"] == _label else "secondary",
-            ):
-                st.session_state["page_choice"] = _label
-                st.rerun()
+st.html(
+    f"""
+    <style>
+    .block-container {{ padding: 0.1rem 0.6rem 2rem; max-width: 1200px; }}
+    header[data-testid="stHeader"], [data-testid="stToolbar"],
+    [data-testid="stDecoration"] {{ display: none !important; }}
+    [data-testid="stVerticalBlock"] {{ gap: 0.8rem; }}
+    [data-testid="stHeading"] h1 {{ font-size: 2.1rem; padding: 0.15rem 0 0.3rem; line-height: 1.25; }}
+    [data-testid="stHeading"] h2 {{ font-size: 1.55rem; padding: 0.7rem 0 0.35rem; line-height: 1.3; }}
+    [data-testid="stHeading"] h3 {{ font-size: 1.25rem; padding: 0.5rem 0 0.3rem; line-height: 1.3; }}
+    [data-testid="stButton"] button {{ padding: 0.35rem 0.1rem; font-size: 0.95rem; white-space: nowrap; }}
+    .st-key-nav_scroll [data-testid="stHorizontalBlock"] {{
+      overflow-x: auto; flex-wrap: nowrap !important; scrollbar-width: none;
+      -webkit-overflow-scrolling: touch; padding-bottom: 0.15rem; }}
+    .st-key-nav_scroll [data-testid="stHorizontalBlock"]::-webkit-scrollbar {{ display: none; }}
+    .st-key-nav_scroll [data-testid="stColumn"] {{ flex: 0 0 auto !important; width: auto !important; }}
+    .st-key-nav_scroll [data-testid="stButton"] button {{
+      padding: 0.45rem 1.1rem; border-radius: 999px; font-size: 1rem; }}
+    [data-testid="stPills"] > div, [data-testid="stPills"] [role="group"] {{
+      flex-wrap: nowrap !important; overflow-x: auto !important;
+      scrollbar-width: none; display: flex !important; }}
+    [data-testid="stPills"] button {{ white-space: nowrap !important;
+      flex: 0 0 auto !important; padding: 0.05rem 0.45rem !important;
+      font-size: 0.75rem !important; min-height: 1.4rem !important; }}
+    .block-container {{ padding-top: 3.5rem !important; }}
+    [data-testid="stPills"] label {{ display: none !important; }}
+    [data-testid="stButtonGroup"] {{ flex-wrap: nowrap !important;
+      overflow-x: auto !important; scrollbar-width: none;
+      display: flex !important; }}
+    [data-testid="stButtonGroup"] button {{ white-space: nowrap !important;
+      flex: 0 0 auto !important; }}
+    .quote-head {{ display:flex; align-items:baseline; gap:0.8rem; flex-wrap:wrap;
+      border:1px solid rgba(128,128,128,.35); border-bottom:none;
+      border-radius:0.6rem 0.6rem 0 0; padding:0.6rem 0.8rem 0.2rem; }}
+    .quote-head .stock-name {{ font-size:1.5rem; font-weight:800; }}
+    .quote-head .big-price {{ font-size:2.2rem; font-weight:800; line-height:1.1; }}
+    .quote-head .chg {{ font-size:1.05rem; font-weight:700; }}
+    .field-grid {{ display:grid; grid-template-columns:repeat(4,1fr); gap:0.35rem 0.6rem;
+      border:1px solid rgba(128,128,128,.35); border-radius:0 0 0.6rem 0.6rem;
+      padding:0.45rem 0.8rem 0.6rem; }}
+    .field-grid .lab {{ font-size:0.78rem; opacity:.75; }}
+    .field-grid .val {{ font-size:1rem; font-weight:600; }}
+    .sr-card {{ border:1px solid rgba(128,128,128,.35); border-radius:0.6rem;
+      padding:0.55rem 0.8rem; }}
+    .sr-card .row {{ display:flex; justify-content:space-between; padding:0.18rem 0;
+      border-bottom:1px dashed rgba(128,128,128,.25); }}
+    .sr-card .row:last-child {{ border-bottom:none; }}
+    .sr-card .cur {{ font-weight:800; font-size:1.1rem; }}
+    @media (max-width:640px) {{
+      [data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; gap: 0.35rem !important; }}
+      [data-testid="stColumn"] {{ min-width: 0 !important; }}
+      [data-testid="stHorizontalBlock"] {{ flex-direction: row !important; }}
+      [data-testid="stRadio"] div[role="radiogroup"] {{ flex-wrap: wrap; gap: 0.2rem 0.6rem; }}
+      .field-grid {{ grid-template-columns:repeat(3,1fr); }}
+      .quote-head .big-price {{ font-size:1.9rem; }}
+      .quote-head .stock-name {{ font-size:1.3rem; }}
+      .block-container {{ padding:0.05rem 0.35rem 1.5rem; }}
+      [data-testid="stHeading"] h1 {{ font-size: 1.85rem; }}
+      [data-testid="stHeading"] h2 {{ font-size: 1.35rem; }}
+    }}
+    </style>
+    """
+)
+_tc, _rc = st.columns([4, 1])
+_tc.title("J台股看盤")
+if _rc.button("🔄 重新整理"):
+    st.cache_data.clear()
+    st.rerun()
+_NAV_PAGES = ["大盤總覽", "加密貨幣", "個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "選股器", "ETF分類", "資金管理", "模擬交易"]
+_OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報"}
+if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
+    st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
+if st.session_state.get("page_choice") not in _NAV_PAGES:
+    st.session_state["page_choice"] = "個股概況"
+with st.container(key="nav_scroll"):
+    _nav_cols = st.columns(len(_NAV_PAGES))
+    for _col, _label in zip(_nav_cols, _NAV_PAGES):
+        if _col.button(
+            _label,
+            type="primary" if st.session_state["page_choice"] == _label else "secondary",
+        ):
+            st.session_state["page_choice"] = _label
+            st.rerun()
 
 
-    # =========================
-    # 登入（Google）＋雲端存檔（Supabase）
-    # 未設定金鑰前自動停用，網站照常運作；金鑰只放 Streamlit Secrets，不進程式碼。
-    # 只存：email、最愛、筆記、鬧鈴。設定步驟見 docs/login-setup.md
-    # =========================
+# =========================
+# 登入（Google）＋雲端存檔（Supabase）
+# 未設定金鑰前自動停用，網站照常運作；金鑰只放 Streamlit Secrets，不進程式碼。
+# 只存：email、最愛、筆記、鬧鈴。設定步驟見 docs/login-setup.md
+# =========================
 
-    def _secret(name):
-        try:
-            return st.secrets.get(name)
-        except Exception:
-            return None
-
-
-    def _nonempty_text(value):
-        return isinstance(value, str) and bool(value.strip())
-
-
-    def _secrets_ready(secrets):
-        """金鑰要齊、而且是有內容的文字，才開放登入。缺漏或型別不對就當成尚未設定。"""
-        try:
-            auth = secrets.get("auth")
-            google = auth.get("google") if auth is not None and hasattr(auth, "get") else None
-            if not isinstance(google, dict) and not hasattr(google, "get"):
-                return False
-            values = [
-                auth.get("redirect_uri"),
-                auth.get("cookie_secret"),
-                google.get("client_id"),
-                google.get("client_secret"),
-                google.get("server_metadata_url"),
-                secrets.get("SUPABASE_URL"),
-                secrets.get("SUPABASE_SERVICE_KEY"),
-            ]
-            return all(_nonempty_text(item) for item in values)
-        except Exception:
-            return False
-
-
-    def _db_request(method, path, payload=None):
-        _url = _secret("SUPABASE_URL")
-        _key = _secret("SUPABASE_SERVICE_KEY")
-        if not _url or not _key:
-            return None
-        _req = Request(
-            f"{_url.rstrip('/')}/rest/v1/{path}",
-            data=json.dumps(payload).encode() if payload is not None else None,
-            headers={"apikey": _key, "Authorization": f"Bearer {_key}",
-                     "Content-Type": "application/json",
-                     "Prefer": "resolution=merge-duplicates,return=representation"},
-            method=method)
-        try:
-            with urlopen(_req, timeout=10) as _r:
-                _body = _r.read().decode()
-                return json.loads(_body) if _body else []
-        except Exception:
-            return None
-
-
-    def _db_load(email):
-        from urllib.parse import quote as _q
-        _rows = _db_request("GET", f"user_data?email=eq.{_q(email)}&select=*")
-        return _rows[0] if _rows else None
-
-
-    def _db_save(email):
-        _notes = {k[5:]: v for k, v in st.session_state.items()
-                  if k.startswith("note_") and v}
-        _db_request("POST", "user_data", {
-            "email": email,
-            "favorites": st.session_state.get("watchlist", []),
-            "notes": _notes,
-            "alarms": st.session_state.get("price_alarms", {}),
-        })
-
-
-    def _current_user_email():
-        try:
-            if st.user.is_logged_in:
-                return st.user.email
-        except Exception:
-            pass
-        return None
-
-
+def _secret(name):
     try:
-        _login_ready = _secrets_ready(st.secrets)
+        return st.secrets.get(name)
     except Exception:
-        _login_ready = False
-    if not _login_ready:
-        st.sidebar.info("登入尚未設定完成")
-    _user_email = _current_user_email()
-    # 登入後載入雲端資料（每個帳號只載入一次，與本機最愛合併）
-    if _user_email and st.session_state.get("cloud_loaded_for") != _user_email:
-        _cloud = _db_load(_user_email)
-        if _cloud:
-            _url_fav = [c for c in st.query_params.get("fav", "").split(",")
-                        if c.isalnum() and 4 <= len(c) <= 6]
-            _merged = list(dict.fromkeys(
-                (st.session_state.get("watchlist") or []) + _url_fav
-                + (_cloud.get("favorites") or [])))
-            st.session_state["watchlist"] = _merged[:30]
-            for _code, _text in (_cloud.get("notes") or {}).items():
-                st.session_state.setdefault(f"note_{_code}", _text)
-            if _cloud.get("alarms"):
-                st.session_state["price_alarms"] = _cloud["alarms"]
-        st.session_state["cloud_loaded_for"] = _user_email
+        return None
 
-    # =========================
-    # 1. 股票資料查詢
-    # =========================
 
-    @st.cache_data(ttl=300)
-    def get_stock(code, period, interval):
-        code = code.strip().upper()
+def _nonempty_text(value):
+    return isinstance(value, str) and bool(value.strip())
 
-        if "." in code:
-            symbols = [code]
-        else:
-            symbols = [code + ".TW", code + ".TWO"]
 
-        for symbol in symbols:
-            try:
-                stock = yf.Ticker(symbol)
+def _secrets_ready(secrets):
+    """金鑰要齊、而且是有內容的文字，才開放登入。缺漏或型別不對就當成尚未設定。"""
+    try:
+        auth = secrets.get("auth")
+        google = auth.get("google") if auth is not None and hasattr(auth, "get") else None
+        if not isinstance(google, dict) and not hasattr(google, "get"):
+            return False
+        values = [
+            auth.get("redirect_uri"),
+            auth.get("cookie_secret"),
+            google.get("client_id"),
+            google.get("client_secret"),
+            google.get("server_metadata_url"),
+            secrets.get("SUPABASE_URL"),
+            secrets.get("SUPABASE_SERVICE_KEY"),
+        ]
+        return all(_nonempty_text(item) for item in values)
+    except Exception:
+        return False
 
-                df = stock.history(
-                    period=period,
-                    interval=interval,
-                    auto_adjust=False
-                )
 
-                if not df.empty:
-                    # stock.info 是額外一次慢請求，且畫面顯示名稱不使用它，直接略過
-                    return symbol, symbol, df
+def _db_request(method, path, payload=None):
+    _url = _secret("SUPABASE_URL")
+    _key = _secret("SUPABASE_SERVICE_KEY")
+    if not _url or not _key:
+        return None
+    _req = Request(
+        f"{_url.rstrip('/')}/rest/v1/{path}",
+        data=json.dumps(payload).encode() if payload is not None else None,
+        headers={"apikey": _key, "Authorization": f"Bearer {_key}",
+                 "Content-Type": "application/json",
+                 "Prefer": "resolution=merge-duplicates,return=representation"},
+        method=method)
+    try:
+        with urlopen(_req, timeout=10) as _r:
+            _body = _r.read().decode()
+            return json.loads(_body) if _body else []
+    except Exception:
+        return None
 
-            except Exception:
-                continue
 
-        return None, None, pd.DataFrame()
-    def _num(value):
-        """櫃買/證交所無成交日價格為 '--'，另有 ''、'-'、千分位逗號；一律轉 NaN 不崩潰。"""
-        if value is None:
-            return float("nan")
-        text = str(value).strip().replace(",", "")
-        if text in ("", "-", "--", "---"):
-            return float("nan")
+def _db_load(email):
+    from urllib.parse import quote as _q
+    _rows = _db_request("GET", f"user_data?email=eq.{_q(email)}&select=*")
+    return _rows[0] if _rows else None
+
+
+def _db_save(email):
+    _notes = {k[5:]: v for k, v in st.session_state.items()
+              if k.startswith("note_") and v}
+    _db_request("POST", "user_data", {
+        "email": email,
+        "favorites": st.session_state.get("watchlist", []),
+        "notes": _notes,
+        "alarms": st.session_state.get("price_alarms", {}),
+    })
+
+
+def _current_user_email():
+    try:
+        if st.user.is_logged_in:
+            return st.user.email
+    except Exception:
+        pass
+    return None
+
+
+try:
+    _login_ready = _secrets_ready(st.secrets)
+except Exception:
+    _login_ready = False
+if not _login_ready:
+    st.sidebar.info("登入尚未設定完成")
+_user_email = _current_user_email()
+# 登入後載入雲端資料（每個帳號只載入一次，與本機最愛合併）
+if _user_email and st.session_state.get("cloud_loaded_for") != _user_email:
+    _cloud = _db_load(_user_email)
+    if _cloud:
+        _url_fav = [c for c in st.query_params.get("fav", "").split(",")
+                    if c.isalnum() and 4 <= len(c) <= 6]
+        _merged = list(dict.fromkeys(
+            (st.session_state.get("watchlist") or []) + _url_fav
+            + (_cloud.get("favorites") or [])))
+        st.session_state["watchlist"] = _merged[:30]
+        for _code, _text in (_cloud.get("notes") or {}).items():
+            st.session_state.setdefault(f"note_{_code}", _text)
+        if _cloud.get("alarms"):
+            st.session_state["price_alarms"] = _cloud["alarms"]
+    st.session_state["cloud_loaded_for"] = _user_email
+
+# =========================
+# 1. 股票資料查詢
+# =========================
+
+@st.cache_data(ttl=300)
+def get_stock(code, period, interval):
+    code = code.strip().upper()
+
+    if "." in code:
+        symbols = [code]
+    else:
+        symbols = [code + ".TW", code + ".TWO"]
+
+    for symbol in symbols:
         try:
-            return float(text)
-        except ValueError:
-            return float("nan")
+            stock = yf.Ticker(symbol)
 
+            df = stock.history(
+                period=period,
+                interval=interval,
+                auto_adjust=False
+            )
 
-    def _parse_official_rows(data, volume_scale=1):
-        """把證交所/櫃買中心月資料轉成 OHLCV 列；無成交（價格為 --）整列略過。"""
-        rows = []
-        for item in data or []:
-            if not item or len(item) < 7:
-                continue
-            try:
-                y, m, d = str(item[0]).split("/")
-                date = pd.Timestamp(int(y) + 1911, int(m), int(d))
-            except (ValueError, TypeError):
-                continue
-            open_, high, low, close = (_num(item[i]) for i in (3, 4, 5, 6))
-            if any(math.isnan(v) for v in (open_, high, low, close)):
-                continue  # 無成交日，不畫假 K 棒
-            volume = _num(item[1])
-            rows.append({
-                "日期": date, "Open": open_, "High": high, "Low": low,
-                "Close": close,
-                "Volume": 0.0 if math.isnan(volume) else volume * volume_scale,
-            })
-        return rows
+            if not df.empty:
+                # stock.info 是額外一次慢請求，且畫面顯示名稱不使用它，直接略過
+                return symbol, symbol, df
 
-
-    def _month_list(months):
-        today = pd.Timestamp.today().normalize()
-        year, month, out = today.year, today.month, []
-        for _ in range(months):
-            out.append((year, month))
-            month -= 1
-            if month == 0:
-                month, year = 12, year - 1
-        return out
-
-
-    def _fetch_official_month(market, code, year, month):
-        """回傳 (原始列數, 解析後列)。原始列數用來判斷股票屬於哪個市場，
-        即使整月都無成交（價格 --）也算該市場有這檔股票。"""
-        if market == "TWSE":
-            url = ("https://www.twse.com.tw/exchangeReport/STOCK_DAY"
-                   f"?response=json&date={year}{month:02d}01&stockNo={code}")
-        else:
-            url = ("https://www.tpex.org.tw/www/zh-tw/afterTrading/tradingStock"
-                   f"?code={code}&date={year}/{month:02d}/01&response=json")
-        obj = None
-        for attempt in range(2):  # 櫃買中心偶爾斷線，重試一次
-            try:
-                req = Request(url, headers={"User-Agent": "Mozilla/5.0"})
-                with urlopen(req, timeout=10) as r:
-                    obj = json.loads(r.read().decode("utf-8"))
-                break
-            except Exception:
-                if attempt == 0:
-                    time.sleep(0.6)
-        if obj is None:
-            return 0, []
-        if market == "TWSE":
-            data = obj.get("data") or [] if obj.get("stat") == "OK" else []
-            return len(data), _parse_official_rows(data)
-        tables = obj.get("tables") or []
-        data = (tables[0].get("data") or []) if tables else []
-        return len(data), _parse_official_rows(data, volume_scale=1000)
-
-
-    def _rows_to_history(rows):
-        if not rows:
-            return pd.DataFrame()
-        history = pd.DataFrame(rows).drop_duplicates("日期").sort_values("日期")
-        history = history.set_index("日期")
-        history.index = history.index.tz_localize("Asia/Taipei")
-        return history
-
-
-    @st.cache_data(ttl=3600, show_spinner=False)
-    def get_daily_history(code, months=14):  # 14個月≈285交易日，足夠MA240+顯示60根
-        """日K：先平行探測上市/上櫃（最近 2 個月），確定市場後只平行抓該市場。
-        舊版上櫃股先白打證交所 24 次，再循序抓櫃買 24 個月（每個月數秒）。"""
-        # 速度優先：Yahoo 一次請求拿 18 個月日K（官方要逐月抓 14 次且常逾時）；
-        # Yahoo 抓不到才退回證交所/櫃買中心官方逐月資料。法人/資券仍用官方。
-        if code.isalpha() or code.upper() in ("BTC", "ETH", "SOL", "XRP", "DOGE", "PEPE"):  # 美股/加密貨幣
-            try:
-                _df = yf.Ticker(code + "-USD" if code.upper() in ("BTC", "ETH", "SOL", "XRP", "DOGE", "PEPE") else code).history(period="18mo", interval="1d",
-                                                auto_adjust=False)
-                _df = _df.dropna(subset=["Close"])
-                if len(_df) >= 20:
-                    return code, _df
-            except Exception:
-                pass
-            if code.upper() in ("BTC", "ETH", "SOL", "XRP", "DOGE", "PEPE"):
-                try:
-                    _r = requests.get("https://www.okx.com/api/v5/market/history-candles",
-                                      params={"instId": f"{code.upper()}-USDT", "bar": "1D", "limit": "300"}, timeout=10)
-                    _rows = _r.json().get("data", [])
-                    if len(_rows) >= 20:
-                        _df = pd.DataFrame(_rows, columns=["ts","Open","High","Low","Close","Volume","volCcy","volCcyQuote","confirm"])
-                        _df["Date"] = pd.to_datetime(pd.to_numeric(_df["ts"]), unit="ms", utc=True).dt.tz_convert("Asia/Taipei")
-                        for _c in ["Open","High","Low","Close","Volume"]:
-                            _df[_c] = pd.to_numeric(_df[_c], errors="coerce")
-                        return code, _df.dropna(subset=["Close"]).set_index("Date").sort_index()
-                except Exception:
-                    pass
-            return None, pd.DataFrame()
-        for _suffix in (".TW", ".TWO"):
-            try:
-                _df = yf.Ticker(code + _suffix).history(
-                    period="18mo", interval="1d", auto_adjust=False)
-                _df = _df.dropna(subset=["Close"])
-                if len(_df) >= 60:
-                    return code + _suffix, _df
-            except Exception:
-                continue
-        month_list = _month_list(months)
-        probe_months = month_list[:2]
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            probes = list(pool.map(
-                lambda a: _fetch_official_month(a[0], code, a[1], a[2]),
-                [(mkt, y, mo) for mkt in ("TWSE", "TPEX") for (y, mo) in probe_months],
-            ))
-        twse_probe, tpex_probe = probes[:2], probes[2:]
-        if any(n for n, _ in twse_probe):
-            market, seed = "TWSE", twse_probe
-        elif any(n for n, _ in tpex_probe):
-            market, seed = "TPEX", tpex_probe
-        else:
-            return None, pd.DataFrame()
-        rows = [row for _, parsed in seed for row in parsed]
-        rest = month_list[2:]
-        if rest:
-            with ThreadPoolExecutor(max_workers=8) as pool:
-                results = list(pool.map(
-                    lambda ym: _fetch_official_month(market, code, ym[0], ym[1]),
-                    rest,
-                ))
-            rows += [row for _, parsed in results for row in parsed]
-        suffix = ".TW" if market == "TWSE" else ".TWO"
-        return code + suffix, _rows_to_history(rows)
-
-
-    # =========================
-    # 法人 / 資券官方資料（證交所、櫃買中心公開端點，免費）
-    # =========================
-
-    def _fetch_json(url):
-        for attempt in range(2):
-            try:
-                req = Request(url, headers={"User-Agent": "Mozilla/5.0"})
-                with urlopen(req, timeout=12) as r:
-                    return json.loads(r.read().decode("utf-8"))
-            except Exception:
-                if attempt == 0:
-                    time.sleep(0.6)
-        return None
-
-
-    def _insti_one_day(market, code, day):
-        """單日三大法人買賣超（張）。查無資料回傳 None，不造假。"""
-        if market == "TWSE":
-            url = ("https://www.twse.com.tw/rwd/zh/fund/T86"
-                   f"?date={day:%Y%m%d}&selectType=ALLBUT0999&response=json")
-            obj = _fetch_json(url)
-            if not obj or obj.get("stat") != "OK":
-                return None
-            for item in obj.get("data") or []:
-                if item and str(item[0]).strip() == code:
-                    n = [_num(v) / 1000 for v in item[2:19]]  # 股 -> 張
-                    return {
-                        "日期": day,
-                        "外資買進": n[0] + n[3], "外資賣出": n[1] + n[4],
-                        "外資買賣超": n[2] + n[5],
-                        "投信買進": n[6], "投信賣出": n[7], "投信買賣超": n[8],
-                        "自營商買進": n[10] + n[13], "自營商賣出": n[11] + n[14],
-                        "自營商買賣超": n[9],
-                        "合計買賣超": n[16],
-                    }
-            return None
-        url = ("https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade"
-               f"?date={day:%Y/%m/%d}&type=Daily&sect=AL&response=json")
-        obj = _fetch_json(url)
-        tables = (obj or {}).get("tables") or []
-        if not tables:
-            return None
-        for item in tables[0].get("data") or []:
-            if item and str(item[0]).strip() == code and len(item) >= 24:
-                n = [_num(v) / 1000 for v in item[2:24]]
-                # 欄位分組：外資(不含自營)/外資自營/外資合計/投信/
-                # 自營自行/自營避險/自營合計/三大法人合計
-                return {
-                    "日期": day,
-                    "外資買進": n[6], "外資賣出": n[7], "外資買賣超": n[8],
-                    "投信買進": n[9], "投信賣出": n[10], "投信買賣超": n[11],
-                    "自營商買進": n[18], "自營商賣出": n[19],
-                    "自營商買賣超": n[20],
-                    "合計買賣超": n[21],
-                }
-        return None
-
-
-    @st.cache_data(ttl=3600, show_spinner=False)
-    def get_insti_history(market, code, days):
-        """days: tuple of 'YYYY-MM-DD'。回傳 DataFrame（可能為空）。"""
-        parsed = [pd.Timestamp(d) for d in days]
-        with ThreadPoolExecutor(max_workers=5) as pool:
-            rows = list(pool.map(lambda d: _insti_one_day(market, code, d), parsed))
-        rows = [r for r in rows if r]
-        if not rows:
-            return pd.DataFrame()
-        out = pd.DataFrame(rows).sort_values("日期").reset_index(drop=True)
-        for _c in out.columns:
-            if _c != "日期":
-                out[_c] = out[_c].round(0)
-        return out
-
-
-    def _margin_one_day(market, code, day):
-        """單日融資融券（張）。查無資料回傳 None。"""
-        if market == "TWSE":
-            url = ("https://www.twse.com.tw/exchangeReport/MI_MARGN"
-                   f"?response=json&date={day:%Y%m%d}&selectType=ALL")
-            obj = _fetch_json(url)
-            tables = (obj or {}).get("tables") or []
-            if len(tables) < 2:
-                return None
-            for item in tables[1].get("data") or []:
-                if item and str(item[0]).strip() == code and len(item) >= 14:
-                    n = [_num(v) for v in item[2:14]]
-                    return {
-                        "日期": day,
-                        "融資買進": n[0], "融資賣出": n[1], "融資餘額": n[4],
-                        "融資使用率": (n[4] / n[5] * 100) if n[5] else float("nan"),
-                        "融券賣出": n[7], "融券買進": n[6], "融券餘額": n[10],
-                        "融券使用率": (n[10] / n[11] * 100) if n[11] else float("nan"),
-                    }
-            return None
-        url = ("https://www.tpex.org.tw/www/zh-tw/margin/balance"
-               f"?date={day:%Y/%m/%d}&response=json")
-        obj = _fetch_json(url)
-        tables = (obj or {}).get("tables") or []
-        if not tables:
-            return None
-        for item in tables[0].get("data") or []:
-            if item and str(item[0]).strip() == code and len(item) >= 18:
-                return {
-                    "日期": day,
-                    "融資買進": _num(item[3]), "融資賣出": _num(item[4]),
-                    "融資餘額": _num(item[6]), "融資使用率": _num(item[8]),
-                    "融券賣出": _num(item[11]), "融券買進": _num(item[12]),
-                    "融券餘額": _num(item[14]), "融券使用率": _num(item[16]),
-                }
-        return None
-
-
-    @st.cache_data(ttl=3600, show_spinner=False)
-    def get_margin_history(market, code, days):
-        parsed = [pd.Timestamp(d) for d in days]
-        with ThreadPoolExecutor(max_workers=5) as pool:
-            rows = list(pool.map(lambda d: _margin_one_day(market, code, d), parsed))
-        rows = [r for r in rows if r]
-        if not rows:
-            return pd.DataFrame()
-        return pd.DataFrame(rows).sort_values("日期").reset_index(drop=True)
-
-
-    def _kd_series(df, period=9):
-        """KD：RSV 以 1/3 平滑，K/D 起始值 50；區間為 0 時 RSV=50。"""
-        low_n = df["Low"].rolling(period).min()
-        high_n = df["High"].rolling(period).max()
-        span = high_n - low_n
-        rsv = ((df["Close"] - low_n) / span.replace(0, float("nan")) * 100)
-        rsv = rsv.fillna(50.0)
-        k_vals, d_vals = [], []
-        k = d = 50.0
-        for value in rsv:
-            k = k * 2 / 3 + float(value) / 3
-            d = d * 2 / 3 + k / 3
-            k_vals.append(k)
-            d_vals.append(d)
-        return pd.Series(k_vals, index=df.index), pd.Series(d_vals, index=df.index)
-
-
-    def _rsi_series(close, period=14):
-        delta = close.diff()
-        gain = delta.clip(lower=0).ewm(alpha=1 / period, adjust=False).mean()
-        loss = (-delta.clip(upper=0)).ewm(alpha=1 / period, adjust=False).mean()
-        rs = gain / loss.replace(0, float("nan"))
-        rsi = (100 - 100 / (1 + rs)).fillna(50.0)
-        rsi = rsi.mask((loss == 0) & (gain > 0), 100.0)
-        return rsi
-
-
-    def _support_resistance_levels(df, current, bins=20):
-        """近 60 根以成交量加權的價格區間估支撐/壓力各兩檔（自有算法）。
-        把價格範圍切成 bins 格，依每格成交量排序，現價上方取量大者為壓力、
-        下方為支撐；不足時以近 60 根高低點補齊。"""
-        recent = df.tail(60)
-        lo, hi = float(recent["Low"].min()), float(recent["High"].max())
-        if not (hi > lo > 0):
-            return [], []
-        edges = [lo + (hi - lo) * i / bins for i in range(bins + 1)]
-        volume_by_bin = [0.0] * bins
-        for close, volume in zip(recent["Close"], recent["Volume"]):
-            idx = min(int((float(close) - lo) / (hi - lo) * bins), bins - 1)
-            if idx >= 0 and pd.notna(volume):
-                volume_by_bin[idx] += float(volume)
-        centers = [(edges[i] + edges[i + 1]) / 2 for i in range(bins)]
-        above = sorted(
-            [(volume_by_bin[i], centers[i]) for i in range(bins)
-             if centers[i] > current * 1.005],
-            reverse=True)[:2]
-        below = sorted(
-            [(volume_by_bin[i], centers[i]) for i in range(bins)
-             if centers[i] < current * 0.995],
-            reverse=True)[:2]
-        resistance = sorted([c for _, c in above], reverse=True)
-        support = sorted([c for _, c in below], reverse=True)
-        if len(resistance) < 2 and hi > current:
-            resistance = sorted(set(resistance + [hi]), reverse=True)[:2]
-        if len(support) < 2 and lo < current:
-            support = sorted(set(support + [lo]), reverse=True)[:2]
-        return support, resistance
-
-
-    def _highlight_risk(df, current, support_levels, resistance_levels,
-                        insti_net_5d=None):
-        """財報狗式亮點/風險：只用公開資料的規則判讀，附數字，不給買賣建議。"""
-        highlights, risks = [], []
-        last = df.iloc[-1]
-        ma20 = float(df["Close"].rolling(20).mean().iloc[-1])
-        ma60 = float(df["Close"].rolling(60).mean().iloc[-1])
-        if pd.notna(ma20) and pd.notna(ma60):
-            if current > ma20 > ma60:
-                highlights.append(
-                    f"股價 {current:,.2f} 在月線 {ma20:,.2f} 與季線 {ma60:,.2f} 之上，"
-                    "均線多頭排列")
-            elif current < ma20 < ma60:
-                risks.append(
-                    f"股價 {current:,.2f} 在月線 {ma20:,.2f} 與季線 {ma60:,.2f} 之下，"
-                    "均線空頭排列")
-        k_series, _ = _kd_series(df)
-        k_now = float(k_series.iloc[-1])
-        if k_now >= 80:
-            risks.append(f"KD 的 K 值 {k_now:.0f}，處於 80 以上高檔區")
-        elif k_now <= 20:
-            highlights.append(f"KD 的 K 值 {k_now:.0f}，處於 20 以下低檔區")
-        rsi_now = float(_rsi_series(df["Close"]).iloc[-1])
-        if rsi_now >= 70:
-            risks.append(f"RSI {rsi_now:.0f}，處於 70 以上過熱區")
-        elif rsi_now <= 30:
-            highlights.append(f"RSI {rsi_now:.0f}，處於 30 以下超賣區")
-        avg_volume = float(df["Volume"].tail(21).iloc[:-1].mean())
-        today_volume = float(last["Volume"])
-        if avg_volume > 0 and today_volume > avg_volume * 1.5:
-            ratio = today_volume / avg_volume
-            if float(last["Close"]) >= float(last["Open"]):
-                highlights.append(f"成交量為近 20 日均量的 {ratio:.1f} 倍且收紅")
-            else:
-                risks.append(f"成交量為近 20 日均量的 {ratio:.1f} 倍且收黑")
-        if resistance_levels:
-            nearest = min(resistance_levels)
-            if current > 0 and (nearest - current) / current <= 0.03:
-                risks.append(f"股價距壓力區 {nearest:,.2f} 僅 "
-                             f"{(nearest - current) / current * 100:.1f}%")
-        if support_levels:
-            nearest = max(support_levels)
-            if current > 0 and (current - nearest) / current <= 0.03:
-                highlights.append(f"股價距支撐區 {nearest:,.2f} 僅 "
-                                  f"{(current - nearest) / current * 100:.1f}%")
-        if insti_net_5d is not None and pd.notna(insti_net_5d):
-            if insti_net_5d > 0:
-                highlights.append(f"三大法人近 5 日合計買超 {insti_net_5d:,.0f} 張")
-            elif insti_net_5d < 0:
-                risks.append(f"三大法人近 5 日合計賣超 {abs(insti_net_5d):,.0f} 張")
-        return highlights, risks
-
-
-    @st.cache_data(ttl=1800, show_spinner=False)
-    def _stock_news(code, name):
-        """個股新聞：Google News RSS 標題+連結（不轉載內文），快取 30 分鐘。"""
-        import xml.etree.ElementTree as _ET
-        from urllib.parse import quote as _quote
-        _q = _quote(f"{code} {name}" if code.isalpha() else f"{code} {name} 股票")
-        _url = (f"https://news.google.com/rss/search?q={_q}"
-                "&hl=zh-TW&gl=TW&ceid=TW:zh-Hant")
-        try:
-            _req = Request(_url, headers={"User-Agent": "Mozilla/5.0"})
-            with urlopen(_req, timeout=10) as _r:
-                _root = _ET.fromstring(_r.read())
         except Exception:
-            return []
-        _items = []
-        for _item in _root.iter("item"):
-            _title = (_item.findtext("title") or "").strip()
-            _link = (_item.findtext("link") or "").strip()
-            _date = (_item.findtext("pubDate") or "").strip()
-            _src_el = _item.find("source")
-            _src = (_src_el.text or "").strip() if _src_el is not None else ""
-            if _title and _link and (code in _title or name in _title):
-                try:
-                    from email.utils import parsedate_to_datetime as _pdt
-                    _dt = _pdt(_date)
-                    _date = _dt.strftime("%Y-%m-%d %H:%M")
-                except Exception:
-                    _dt = None
-                _items.append({"title": _title, "link": _link,
-                               "date": _date, "source": _src, "_dt": _dt})
-        _items.sort(key=lambda x: x["_dt"] or pd.Timestamp.min.tz_localize("UTC"),
-                    reverse=True)
-        for _it in _items:
-            _it.pop("_dt", None)
-        return _items[:8]
+            continue
+
+    return None, None, pd.DataFrame()
+def _num(value):
+    """櫃買/證交所無成交日價格為 '--'，另有 ''、'-'、千分位逗號；一律轉 NaN 不崩潰。"""
+    if value is None:
+        return float("nan")
+    text = str(value).strip().replace(",", "")
+    if text in ("", "-", "--", "---"):
+        return float("nan")
+    try:
+        return float(text)
+    except ValueError:
+        return float("nan")
 
 
-    @st.cache_data(ttl=86400, show_spinner=False)
-    def _fundamentals(symbol):
-        """基本資料+近年財報（Yahoo 公開資料，快取 1 天）。抓不到回空 dict。"""
-        out = {"info": {}, "annual": pd.DataFrame(), "cashflow": pd.DataFrame(),
-               "balance": pd.DataFrame()}
+def _parse_official_rows(data, volume_scale=1):
+    """把證交所/櫃買中心月資料轉成 OHLCV 列；無成交（價格為 --）整列略過。"""
+    rows = []
+    for item in data or []:
+        if not item or len(item) < 7:
+            continue
         try:
-            _t = yf.Ticker(symbol)
-            try:
-                out["info"] = _t.info or {}
-            except Exception:
-                pass
-            try:
-                _inc = _t.income_stmt
-                if _inc is not None and not _inc.empty:
-                    out["annual"] = _inc
-            except Exception:
-                pass
-            try:
-                _bs = _t.balance_sheet
-                if _bs is not None and not _bs.empty:
-                    out["balance"] = _bs
-            except Exception:
-                pass
-            try:
-                _cf = _t.cashflow
-                if _cf is not None and not _cf.empty:
-                    out["cashflow"] = _cf
-            except Exception:
-                pass
+            y, m, d = str(item[0]).split("/")
+            date = pd.Timestamp(int(y) + 1911, int(m), int(d))
+        except (ValueError, TypeError):
+            continue
+        open_, high, low, close = (_num(item[i]) for i in (3, 4, 5, 6))
+        if any(math.isnan(v) for v in (open_, high, low, close)):
+            continue  # 無成交日，不畫假 K 棒
+        volume = _num(item[1])
+        rows.append({
+            "日期": date, "Open": open_, "High": high, "Low": low,
+            "Close": close,
+            "Volume": 0.0 if math.isnan(volume) else volume * volume_scale,
+        })
+    return rows
+
+
+def _month_list(months):
+    today = pd.Timestamp.today().normalize()
+    year, month, out = today.year, today.month, []
+    for _ in range(months):
+        out.append((year, month))
+        month -= 1
+        if month == 0:
+            month, year = 12, year - 1
+    return out
+
+
+def _fetch_official_month(market, code, year, month):
+    """回傳 (原始列數, 解析後列)。原始列數用來判斷股票屬於哪個市場，
+    即使整月都無成交（價格 --）也算該市場有這檔股票。"""
+    if market == "TWSE":
+        url = ("https://www.twse.com.tw/exchangeReport/STOCK_DAY"
+               f"?response=json&date={year}{month:02d}01&stockNo={code}")
+    else:
+        url = ("https://www.tpex.org.tw/www/zh-tw/afterTrading/tradingStock"
+               f"?code={code}&date={year}/{month:02d}/01&response=json")
+    obj = None
+    for attempt in range(2):  # 櫃買中心偶爾斷線，重試一次
+        try:
+            req = Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urlopen(req, timeout=10) as r:
+                obj = json.loads(r.read().decode("utf-8"))
+            break
+        except Exception:
+            if attempt == 0:
+                time.sleep(0.6)
+    if obj is None:
+        return 0, []
+    if market == "TWSE":
+        data = obj.get("data") or [] if obj.get("stat") == "OK" else []
+        return len(data), _parse_official_rows(data)
+    tables = obj.get("tables") or []
+    data = (tables[0].get("data") or []) if tables else []
+    return len(data), _parse_official_rows(data, volume_scale=1000)
+
+
+def _rows_to_history(rows):
+    if not rows:
+        return pd.DataFrame()
+    history = pd.DataFrame(rows).drop_duplicates("日期").sort_values("日期")
+    history = history.set_index("日期")
+    history.index = history.index.tz_localize("Asia/Taipei")
+    return history
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def get_daily_history(code, months=14):  # 14個月≈285交易日，足夠MA240+顯示60根
+    """日K：先平行探測上市/上櫃（最近 2 個月），確定市場後只平行抓該市場。
+    舊版上櫃股先白打證交所 24 次，再循序抓櫃買 24 個月（每個月數秒）。"""
+    # 速度優先：Yahoo 一次請求拿 18 個月日K（官方要逐月抓 14 次且常逾時）；
+    # Yahoo 抓不到才退回證交所/櫃買中心官方逐月資料。法人/資券仍用官方。
+    if code.isalpha() or code.upper() in ("BTC", "ETH", "SOL", "XRP", "DOGE", "PEPE"):  # 美股/加密貨幣
+        try:
+            _df = yf.Ticker(code + "-USD" if code.upper() in ("BTC", "ETH", "SOL", "XRP", "DOGE", "PEPE") else code).history(period="18mo", interval="1d",
+                                            auto_adjust=False)
+            _df = _df.dropna(subset=["Close"])
+            if len(_df) >= 20:
+                return code, _df
         except Exception:
             pass
-        return out
-
-
-    @st.cache_data(ttl=900, show_spinner=False)
-    def _index_history(symbol):
-        _candidates = [symbol]
-        if symbol == "^TWOII":
-            _candidates += ["^TPEx", "TWOII", "^OTC"]
-        for _sym in _candidates:
+        if code.upper() in ("BTC", "ETH", "SOL", "XRP", "DOGE", "PEPE"):
             try:
-                _df = yf.Ticker(_sym).history(period="6mo", interval="1d",
-                                                auto_adjust=False)
-                _df = _df.dropna(subset=["Close"])
-                if len(_df) >= 2:
-                    return _df
+                _r = requests.get("https://www.okx.com/api/v5/market/history-candles",
+                                  params={"instId": f"{code.upper()}-USDT", "bar": "1D", "limit": "300"}, timeout=10)
+                _rows = _r.json().get("data", [])
+                if len(_rows) >= 20:
+                    _df = pd.DataFrame(_rows, columns=["ts","Open","High","Low","Close","Volume","volCcy","volCcyQuote","confirm"])
+                    _df["Date"] = pd.to_datetime(pd.to_numeric(_df["ts"]), unit="ms", utc=True).dt.tz_convert("Asia/Taipei")
+                    for _c in ["Open","High","Low","Close","Volume"]:
+                        _df[_c] = pd.to_numeric(_df[_c], errors="coerce")
+                    return code, _df.dropna(subset=["Close"]).set_index("Date").sort_index()
             except Exception:
-                continue
+                pass
+        return None, pd.DataFrame()
+    for _suffix in (".TW", ".TWO"):
+        try:
+            _df = yf.Ticker(code + _suffix).history(
+                period="18mo", interval="1d", auto_adjust=False)
+            _df = _df.dropna(subset=["Close"])
+            if len(_df) >= 60:
+                return code + _suffix, _df
+        except Exception:
+            continue
+    month_list = _month_list(months)
+    probe_months = month_list[:2]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        probes = list(pool.map(
+            lambda a: _fetch_official_month(a[0], code, a[1], a[2]),
+            [(mkt, y, mo) for mkt in ("TWSE", "TPEX") for (y, mo) in probe_months],
+        ))
+    twse_probe, tpex_probe = probes[:2], probes[2:]
+    if any(n for n, _ in twse_probe):
+        market, seed = "TWSE", twse_probe
+    elif any(n for n, _ in tpex_probe):
+        market, seed = "TPEX", tpex_probe
+    else:
+        return None, pd.DataFrame()
+    rows = [row for _, parsed in seed for row in parsed]
+    rest = month_list[2:]
+    if rest:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(
+                lambda ym: _fetch_official_month(market, code, ym[0], ym[1]),
+                rest,
+            ))
+        rows += [row for _, parsed in results for row in parsed]
+    suffix = ".TW" if market == "TWSE" else ".TWO"
+    return code + suffix, _rows_to_history(rows)
+
+
+# =========================
+# 法人 / 資券官方資料（證交所、櫃買中心公開端點，免費）
+# =========================
+
+def _fetch_json(url):
+    for attempt in range(2):
+        try:
+            req = Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urlopen(req, timeout=12) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except Exception:
+            if attempt == 0:
+                time.sleep(0.6)
+    return None
+
+
+def _insti_one_day(market, code, day):
+    """單日三大法人買賣超（張）。查無資料回傳 None，不造假。"""
+    if market == "TWSE":
+        url = ("https://www.twse.com.tw/rwd/zh/fund/T86"
+               f"?date={day:%Y%m%d}&selectType=ALLBUT0999&response=json")
+        obj = _fetch_json(url)
+        if not obj or obj.get("stat") != "OK":
+            return None
+        for item in obj.get("data") or []:
+            if item and str(item[0]).strip() == code:
+                n = [_num(v) / 1000 for v in item[2:19]]  # 股 -> 張
+                return {
+                    "日期": day,
+                    "外資買進": n[0] + n[3], "外資賣出": n[1] + n[4],
+                    "外資買賣超": n[2] + n[5],
+                    "投信買進": n[6], "投信賣出": n[7], "投信買賣超": n[8],
+                    "自營商買進": n[10] + n[13], "自營商賣出": n[11] + n[14],
+                    "自營商買賣超": n[9],
+                    "合計買賣超": n[16],
+                }
+        return None
+    url = ("https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade"
+           f"?date={day:%Y/%m/%d}&type=Daily&sect=AL&response=json")
+    obj = _fetch_json(url)
+    tables = (obj or {}).get("tables") or []
+    if not tables:
+        return None
+    for item in tables[0].get("data") or []:
+        if item and str(item[0]).strip() == code and len(item) >= 24:
+            n = [_num(v) / 1000 for v in item[2:24]]
+            # 欄位分組：外資(不含自營)/外資自營/外資合計/投信/
+            # 自營自行/自營避險/自營合計/三大法人合計
+            return {
+                "日期": day,
+                "外資買進": n[6], "外資賣出": n[7], "外資買賣超": n[8],
+                "投信買進": n[9], "投信賣出": n[10], "投信買賣超": n[11],
+                "自營商買進": n[18], "自營商賣出": n[19],
+                "自營商買賣超": n[20],
+                "合計買賣超": n[21],
+            }
+    return None
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def get_insti_history(market, code, days):
+    """days: tuple of 'YYYY-MM-DD'。回傳 DataFrame（可能為空）。"""
+    parsed = [pd.Timestamp(d) for d in days]
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        rows = list(pool.map(lambda d: _insti_one_day(market, code, d), parsed))
+    rows = [r for r in rows if r]
+    if not rows:
         return pd.DataFrame()
+    out = pd.DataFrame(rows).sort_values("日期").reset_index(drop=True)
+    for _c in out.columns:
+        if _c != "日期":
+            out[_c] = out[_c].round(0)
+    return out
 
 
-    @st.cache_data(ttl=900, show_spinner=False)
-    def _tpex_index_history():
-        """櫃買指數：櫃買中心 open data 備援（Yahoo 無此指數代號時）。"""
-        for _url in ("https://www.tpex.org.tw/openapi/v1/tpex_index",
-                     "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_index"):
-            _obj = _fetch_json(_url)
-            if not isinstance(_obj, list) or not _obj:
-                continue
-            _rows = []
-            for _r in _obj:
-                _date = _r.get("Date") or _r.get("日期")
-                _close = _num(_r.get("Close") or _r.get("收盤指數")
-                              or _r.get("Index") or _r.get("指數"))
-                if _date and pd.notna(_close):
-                    _rows.append({"Date": _date,
-                                  "Open": _num(_r.get("Open")) if pd.notna(_num(_r.get("Open"))) else _close,
-                                  "High": _num(_r.get("High")) if pd.notna(_num(_r.get("High"))) else _close,
-                                  "Low": _num(_r.get("Low")) if pd.notna(_num(_r.get("Low"))) else _close,
-                                  "Close": _close})
-            if len(_rows) >= 2:
-                _df = pd.DataFrame(_rows)
-                _df["Date"] = pd.to_datetime(_df["Date"], errors="coerce")
-                return _df.dropna(subset=["Date"]).set_index("Date").sort_index()
+def _margin_one_day(market, code, day):
+    """單日融資融券（張）。查無資料回傳 None。"""
+    if market == "TWSE":
+        url = ("https://www.twse.com.tw/exchangeReport/MI_MARGN"
+               f"?response=json&date={day:%Y%m%d}&selectType=ALL")
+        obj = _fetch_json(url)
+        tables = (obj or {}).get("tables") or []
+        if len(tables) < 2:
+            return None
+        for item in tables[1].get("data") or []:
+            if item and str(item[0]).strip() == code and len(item) >= 14:
+                n = [_num(v) for v in item[2:14]]
+                return {
+                    "日期": day,
+                    "融資買進": n[0], "融資賣出": n[1], "融資餘額": n[4],
+                    "融資使用率": (n[4] / n[5] * 100) if n[5] else float("nan"),
+                    "融券賣出": n[7], "融券買進": n[6], "融券餘額": n[10],
+                    "融券使用率": (n[10] / n[11] * 100) if n[11] else float("nan"),
+                }
+        return None
+    url = ("https://www.tpex.org.tw/www/zh-tw/margin/balance"
+           f"?date={day:%Y/%m/%d}&response=json")
+    obj = _fetch_json(url)
+    tables = (obj or {}).get("tables") or []
+    if not tables:
+        return None
+    for item in tables[0].get("data") or []:
+        if item and str(item[0]).strip() == code and len(item) >= 18:
+            return {
+                "日期": day,
+                "融資買進": _num(item[3]), "融資賣出": _num(item[4]),
+                "融資餘額": _num(item[6]), "融資使用率": _num(item[8]),
+                "融券賣出": _num(item[11]), "融券買進": _num(item[12]),
+                "融券餘額": _num(item[14]), "融券使用率": _num(item[16]),
+            }
+    return None
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def get_margin_history(market, code, days):
+    parsed = [pd.Timestamp(d) for d in days]
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        rows = list(pool.map(lambda d: _margin_one_day(market, code, d), parsed))
+    rows = [r for r in rows if r]
+    if not rows:
         return pd.DataFrame()
+    return pd.DataFrame(rows).sort_values("日期").reset_index(drop=True)
 
 
-    @st.cache_data(ttl=86400, show_spinner=False)
-    def _industry_map():
-        _obj = _fetch_json(
-            "https://openapi.twse.com.tw/v1/opendata/t187ap03_L")
-        _names = {"01": "水泥", "02": "食品", "03": "塑膠", "04": "紡織",
-                  "05": "電機", "06": "電器電纜", "08": "玻璃陶瓷",
-                  "09": "造紙", "10": "鋼鐵", "11": "橡膠", "12": "汽車",
-                  "14": "建材營造", "15": "航運", "16": "觀光餐旅",
-                  "17": "金融保險", "18": "貿易百貨", "19": "綜合",
-                  "20": "其他", "21": "化學", "22": "生技醫療",
-                  "23": "油電燃氣", "24": "半導體", "25": "電腦及週邊",
-                  "26": "光電", "27": "通信網路", "28": "電子零組件",
-                  "29": "電子通路", "30": "資訊服務", "31": "其他電子",
-                  "32": "文化創意", "33": "農業科技", "34": "電子商務",
-                  "35": "綠能環保", "36": "數位雲端", "37": "運動休閒",
-                  "38": "居家生活"}
-        if not isinstance(_obj, list):
-            return {}
-        return {str(r.get("公司代號", "")).strip():
-                _names.get(str(r.get("產業別", "")).strip(), "其他")
-                for r in _obj}
+def _kd_series(df, period=9):
+    """KD：RSV 以 1/3 平滑，K/D 起始值 50；區間為 0 時 RSV=50。"""
+    low_n = df["Low"].rolling(period).min()
+    high_n = df["High"].rolling(period).max()
+    span = high_n - low_n
+    rsv = ((df["Close"] - low_n) / span.replace(0, float("nan")) * 100)
+    rsv = rsv.fillna(50.0)
+    k_vals, d_vals = [], []
+    k = d = 50.0
+    for value in rsv:
+        k = k * 2 / 3 + float(value) / 3
+        d = d * 2 / 3 + k / 3
+        k_vals.append(k)
+        d_vals.append(d)
+    return pd.Series(k_vals, index=df.index), pd.Series(d_vals, index=df.index)
 
 
-    @st.cache_data(ttl=3600, show_spinner=False)
-    def _daily_ranking():
-        """上市漲跌幅排行（證交所 open data STOCK_DAY_ALL）。"""
-        _obj = _fetch_json("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL")
-        if not isinstance(_obj, list):
-            return pd.DataFrame()
+def _rsi_series(close, period=14):
+    delta = close.diff()
+    gain = delta.clip(lower=0).ewm(alpha=1 / period, adjust=False).mean()
+    loss = (-delta.clip(upper=0)).ewm(alpha=1 / period, adjust=False).mean()
+    rs = gain / loss.replace(0, float("nan"))
+    rsi = (100 - 100 / (1 + rs)).fillna(50.0)
+    rsi = rsi.mask((loss == 0) & (gain > 0), 100.0)
+    return rsi
+
+
+def _support_resistance_levels(df, current, bins=20):
+    """近 60 根以成交量加權的價格區間估支撐/壓力各兩檔（自有算法）。
+    把價格範圍切成 bins 格，依每格成交量排序，現價上方取量大者為壓力、
+    下方為支撐；不足時以近 60 根高低點補齊。"""
+    recent = df.tail(60)
+    lo, hi = float(recent["Low"].min()), float(recent["High"].max())
+    if not (hi > lo > 0):
+        return [], []
+    edges = [lo + (hi - lo) * i / bins for i in range(bins + 1)]
+    volume_by_bin = [0.0] * bins
+    for close, volume in zip(recent["Close"], recent["Volume"]):
+        idx = min(int((float(close) - lo) / (hi - lo) * bins), bins - 1)
+        if idx >= 0 and pd.notna(volume):
+            volume_by_bin[idx] += float(volume)
+    centers = [(edges[i] + edges[i + 1]) / 2 for i in range(bins)]
+    above = sorted(
+        [(volume_by_bin[i], centers[i]) for i in range(bins)
+         if centers[i] > current * 1.005],
+        reverse=True)[:2]
+    below = sorted(
+        [(volume_by_bin[i], centers[i]) for i in range(bins)
+         if centers[i] < current * 0.995],
+        reverse=True)[:2]
+    resistance = sorted([c for _, c in above], reverse=True)
+    support = sorted([c for _, c in below], reverse=True)
+    if len(resistance) < 2 and hi > current:
+        resistance = sorted(set(resistance + [hi]), reverse=True)[:2]
+    if len(support) < 2 and lo < current:
+        support = sorted(set(support + [lo]), reverse=True)[:2]
+    return support, resistance
+
+
+def _highlight_risk(df, current, support_levels, resistance_levels,
+                    insti_net_5d=None):
+    """財報狗式亮點/風險：只用公開資料的規則判讀，附數字，不給買賣建議。"""
+    highlights, risks = [], []
+    last = df.iloc[-1]
+    ma20 = float(df["Close"].rolling(20).mean().iloc[-1])
+    ma60 = float(df["Close"].rolling(60).mean().iloc[-1])
+    if pd.notna(ma20) and pd.notna(ma60):
+        if current > ma20 > ma60:
+            highlights.append(
+                f"股價 {current:,.2f} 在月線 {ma20:,.2f} 與季線 {ma60:,.2f} 之上，"
+                "均線多頭排列")
+        elif current < ma20 < ma60:
+            risks.append(
+                f"股價 {current:,.2f} 在月線 {ma20:,.2f} 與季線 {ma60:,.2f} 之下，"
+                "均線空頭排列")
+    k_series, _ = _kd_series(df)
+    k_now = float(k_series.iloc[-1])
+    if k_now >= 80:
+        risks.append(f"KD 的 K 值 {k_now:.0f}，處於 80 以上高檔區")
+    elif k_now <= 20:
+        highlights.append(f"KD 的 K 值 {k_now:.0f}，處於 20 以下低檔區")
+    rsi_now = float(_rsi_series(df["Close"]).iloc[-1])
+    if rsi_now >= 70:
+        risks.append(f"RSI {rsi_now:.0f}，處於 70 以上過熱區")
+    elif rsi_now <= 30:
+        highlights.append(f"RSI {rsi_now:.0f}，處於 30 以下超賣區")
+    avg_volume = float(df["Volume"].tail(21).iloc[:-1].mean())
+    today_volume = float(last["Volume"])
+    if avg_volume > 0 and today_volume > avg_volume * 1.5:
+        ratio = today_volume / avg_volume
+        if float(last["Close"]) >= float(last["Open"]):
+            highlights.append(f"成交量為近 20 日均量的 {ratio:.1f} 倍且收紅")
+        else:
+            risks.append(f"成交量為近 20 日均量的 {ratio:.1f} 倍且收黑")
+    if resistance_levels:
+        nearest = min(resistance_levels)
+        if current > 0 and (nearest - current) / current <= 0.03:
+            risks.append(f"股價距壓力區 {nearest:,.2f} 僅 "
+                         f"{(nearest - current) / current * 100:.1f}%")
+    if support_levels:
+        nearest = max(support_levels)
+        if current > 0 and (current - nearest) / current <= 0.03:
+            highlights.append(f"股價距支撐區 {nearest:,.2f} 僅 "
+                              f"{(current - nearest) / current * 100:.1f}%")
+    if insti_net_5d is not None and pd.notna(insti_net_5d):
+        if insti_net_5d > 0:
+            highlights.append(f"三大法人近 5 日合計買超 {insti_net_5d:,.0f} 張")
+        elif insti_net_5d < 0:
+            risks.append(f"三大法人近 5 日合計賣超 {abs(insti_net_5d):,.0f} 張")
+    return highlights, risks
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def _stock_news(code, name):
+    """個股新聞：Google News RSS 標題+連結（不轉載內文），快取 30 分鐘。"""
+    import xml.etree.ElementTree as _ET
+    from urllib.parse import quote as _quote
+    _q = _quote(f"{code} {name}" if code.isalpha() else f"{code} {name} 股票")
+    _url = (f"https://news.google.com/rss/search?q={_q}"
+            "&hl=zh-TW&gl=TW&ceid=TW:zh-Hant")
+    try:
+        _req = Request(_url, headers={"User-Agent": "Mozilla/5.0"})
+        with urlopen(_req, timeout=10) as _r:
+            _root = _ET.fromstring(_r.read())
+    except Exception:
+        return []
+    _items = []
+    for _item in _root.iter("item"):
+        _title = (_item.findtext("title") or "").strip()
+        _link = (_item.findtext("link") or "").strip()
+        _date = (_item.findtext("pubDate") or "").strip()
+        _src_el = _item.find("source")
+        _src = (_src_el.text or "").strip() if _src_el is not None else ""
+        if _title and _link and (code in _title or name in _title):
+            try:
+                from email.utils import parsedate_to_datetime as _pdt
+                _dt = _pdt(_date)
+                _date = _dt.strftime("%Y-%m-%d %H:%M")
+            except Exception:
+                _dt = None
+            _items.append({"title": _title, "link": _link,
+                           "date": _date, "source": _src, "_dt": _dt})
+    _items.sort(key=lambda x: x["_dt"] or pd.Timestamp.min.tz_localize("UTC"),
+                reverse=True)
+    for _it in _items:
+        _it.pop("_dt", None)
+    return _items[:8]
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def _fundamentals(symbol):
+    """基本資料+近年財報（Yahoo 公開資料，快取 1 天）。抓不到回空 dict。"""
+    out = {"info": {}, "annual": pd.DataFrame(), "cashflow": pd.DataFrame(),
+           "balance": pd.DataFrame()}
+    try:
+        _t = yf.Ticker(symbol)
+        try:
+            out["info"] = _t.info or {}
+        except Exception:
+            pass
+        try:
+            _inc = _t.income_stmt
+            if _inc is not None and not _inc.empty:
+                out["annual"] = _inc
+        except Exception:
+            pass
+        try:
+            _bs = _t.balance_sheet
+            if _bs is not None and not _bs.empty:
+                out["balance"] = _bs
+        except Exception:
+            pass
+        try:
+            _cf = _t.cashflow
+            if _cf is not None and not _cf.empty:
+                out["cashflow"] = _cf
+        except Exception:
+            pass
+    except Exception:
+        pass
+    return out
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def _index_history(symbol):
+    _candidates = [symbol]
+    if symbol == "^TWOII":
+        _candidates += ["^TPEx", "TWOII", "^OTC"]
+    for _sym in _candidates:
+        try:
+            _df = yf.Ticker(_sym).history(period="6mo", interval="1d",
+                                            auto_adjust=False)
+            _df = _df.dropna(subset=["Close"])
+            if len(_df) >= 2:
+                return _df
+        except Exception:
+            continue
+    return pd.DataFrame()
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def _tpex_index_history():
+    """櫃買指數：櫃買中心 open data 備援（Yahoo 無此指數代號時）。"""
+    for _url in ("https://www.tpex.org.tw/openapi/v1/tpex_index",
+                 "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_index"):
+        _obj = _fetch_json(_url)
+        if not isinstance(_obj, list) or not _obj:
+            continue
         _rows = []
         for _r in _obj:
-            _close = _num(_r.get("ClosingPrice"))
-            _chg = _num(_r.get("Change"))
-            if pd.isna(_close) or pd.isna(_chg) or _close - _chg <= 0:
-                continue
-            _rows.append({"代號": str(_r.get("Code", "")).strip(),
-                          "名稱": str(_r.get("Name", "")).strip(),
-                          "收盤": _close, "漲跌": _chg,
-                          "漲跌幅%": round(_chg / (_close - _chg) * 100, 2),
-                          "成交量（張）": int((_num(_r.get("TradeVolume")) or 0) / 1000),
-                          "成交值（億）": round((_num(_r.get("TradeValue")) or 0) / 1e8, 2)})
-        return pd.DataFrame(_rows)
+            _date = _r.get("Date") or _r.get("日期")
+            _close = _num(_r.get("Close") or _r.get("收盤指數")
+                          or _r.get("Index") or _r.get("指數"))
+            if _date and pd.notna(_close):
+                _rows.append({"Date": _date,
+                              "Open": _num(_r.get("Open")) if pd.notna(_num(_r.get("Open"))) else _close,
+                              "High": _num(_r.get("High")) if pd.notna(_num(_r.get("High"))) else _close,
+                              "Low": _num(_r.get("Low")) if pd.notna(_num(_r.get("Low"))) else _close,
+                              "Close": _close})
+        if len(_rows) >= 2:
+            _df = pd.DataFrame(_rows)
+            _df["Date"] = pd.to_datetime(_df["Date"], errors="coerce")
+            return _df.dropna(subset=["Date"]).set_index("Date").sort_index()
+    return pd.DataFrame()
 
 
-    @st.cache_data(ttl=60, show_spinner=False)
-    def _five_levels(code, market):
-        """五檔報價（證交所 MIS 公開資料，可能延遲）。回 dict 或 None。"""
-        _prefix = "tse" if market == "TWSE" else "otc"
-        _url = ("https://mis.twse.com.tw/stock/api/getStockInfo.jsp"
-                f"?ex_ch={_prefix}_{code}.tw&json=1&delay=0")
+@st.cache_data(ttl=86400, show_spinner=False)
+def _industry_map():
+    _obj = _fetch_json(
+        "https://openapi.twse.com.tw/v1/opendata/t187ap03_L")
+    _names = {"01": "水泥", "02": "食品", "03": "塑膠", "04": "紡織",
+              "05": "電機", "06": "電器電纜", "08": "玻璃陶瓷",
+              "09": "造紙", "10": "鋼鐵", "11": "橡膠", "12": "汽車",
+              "14": "建材營造", "15": "航運", "16": "觀光餐旅",
+              "17": "金融保險", "18": "貿易百貨", "19": "綜合",
+              "20": "其他", "21": "化學", "22": "生技醫療",
+              "23": "油電燃氣", "24": "半導體", "25": "電腦及週邊",
+              "26": "光電", "27": "通信網路", "28": "電子零組件",
+              "29": "電子通路", "30": "資訊服務", "31": "其他電子",
+              "32": "文化創意", "33": "農業科技", "34": "電子商務",
+              "35": "綠能環保", "36": "數位雲端", "37": "運動休閒",
+              "38": "居家生活"}
+    if not isinstance(_obj, list):
+        return {}
+    return {str(r.get("公司代號", "")).strip():
+            _names.get(str(r.get("產業別", "")).strip(), "其他")
+            for r in _obj}
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _daily_ranking():
+    """上市漲跌幅排行（證交所 open data STOCK_DAY_ALL）。"""
+    _obj = _fetch_json("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL")
+    if not isinstance(_obj, list):
+        return pd.DataFrame()
+    _rows = []
+    for _r in _obj:
+        _close = _num(_r.get("ClosingPrice"))
+        _chg = _num(_r.get("Change"))
+        if pd.isna(_close) or pd.isna(_chg) or _close - _chg <= 0:
+            continue
+        _rows.append({"代號": str(_r.get("Code", "")).strip(),
+                      "名稱": str(_r.get("Name", "")).strip(),
+                      "收盤": _close, "漲跌": _chg,
+                      "漲跌幅%": round(_chg / (_close - _chg) * 100, 2),
+                      "成交量（張）": int((_num(_r.get("TradeVolume")) or 0) / 1000),
+                      "成交值（億）": round((_num(_r.get("TradeValue")) or 0) / 1e8, 2)})
+    return pd.DataFrame(_rows)
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _five_levels(code, market):
+    """五檔報價（證交所 MIS 公開資料，可能延遲）。回 dict 或 None。"""
+    _prefix = "tse" if market == "TWSE" else "otc"
+    _url = ("https://mis.twse.com.tw/stock/api/getStockInfo.jsp"
+            f"?ex_ch={_prefix}_{code}.tw&json=1&delay=0")
+    _obj = _fetch_json(_url)
+    try:
+        _row = _obj["msgArray"][0]
+    except Exception:
+        return None
+    def _pairs(prices, vols):
+        _ps = [p for p in str(prices or "").split("_") if p != ""]
+        _vs = [v for v in str(vols or "").split("_") if v != ""]
+        return list(zip(_ps, _vs))
+    _bid = _pairs(_row.get("b"), _row.get("g"))
+    _ask = _pairs(_row.get("a"), _row.get("f"))
+    if not _bid and not _ask:
+        return None
+    return {"bid": _bid, "ask": _ask, "time": _row.get("t", "")}
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _intraday(symbol):
+    """盤中走勢（Yahoo 1分K，可能延遲）。"""
+    try:
+        _df = yf.Ticker(symbol).history(period="1d", interval="1m",
+                                        auto_adjust=False)
+        return _df.dropna(subset=["Close"])
+    except Exception:
+        return pd.DataFrame()
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def _long_history(symbol):
+    try:
+        _df = yf.Ticker(symbol).history(period="5y", interval="1d",
+                                        auto_adjust=False)
+        return _df.dropna(subset=["Close"])
+    except Exception:
+        return pd.DataFrame()
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _market_insti(day_str):
+    """三大法人全市場合計（證交所 T86 加總，張）。"""
+    _day = pd.Timestamp(day_str)
+    _url = ("https://www.twse.com.tw/rwd/zh/fund/T86"
+            f"?date={_day:%Y%m%d}&selectType=ALLBUT0999&response=json")
+    _obj = _fetch_json(_url)
+    if not _obj or _obj.get("stat") != "OK":
+        return None
+    _tot = {"外資": 0.0, "投信": 0.0, "自營商": 0.0, "合計": 0.0}
+    for _item in _obj.get("data") or []:
+        _n = [_num(v) / 1000 for v in _item[2:19]]
+        if len(_n) < 17:
+            continue
+        _tot["外資"] += _n[2] + _n[5]
+        _tot["投信"] += _n[8]
+        _tot["自營商"] += _n[9]
+        _tot["合計"] += _n[16]
+    return {k: round(v) for k, v in _tot.items()}
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def _monthly_revenue(code, market):
+    """月營收（公開資訊觀測站 open data）。回 dict 或 None。"""
+    _urls = []
+    if market == "TWSE":
+        _urls.append("https://openapi.twse.com.tw/v1/opendata/t187ap05_L")
+    else:
+        _urls.append("https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap05_O")
+        _urls.append("https://openapi.twse.com.tw/v1/opendata/t187ap05_O")
+    for _url in _urls:
         _obj = _fetch_json(_url)
+        if not isinstance(_obj, list):
+            continue
+        for _row in _obj:
+            if str(_row.get("公司代號", "")).strip() == code:
+                return _row
+    return None
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def _tdcc_holders(code, _v=2):
+    """集保戶股權分散（集保結算所官方開放資料，每週更新）。"""
+    try:
+        import io as _io
+        _resp = requests.get(
+            "https://opendata.tdcc.com.tw/getOD.ashx?id=1-5",
+            timeout=60, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
+        _resp.raise_for_status()
         try:
-            _row = _obj["msgArray"][0]
-        except Exception:
+            _text = _resp.content.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            _text = _resp.content.decode("big5", errors="ignore")
+        _df = pd.read_csv(_io.StringIO(_text), dtype=str)
+        _df.columns = [c.strip() for c in _df.columns]
+        _sub = _df[_df.iloc[:, 1].astype(str).str.strip() == code]
+        if _sub.empty:
             return None
-        def _pairs(prices, vols):
-            _ps = [p for p in str(prices or "").split("_") if p != ""]
-            _vs = [v for v in str(vols or "").split("_") if v != ""]
-            return list(zip(_ps, _vs))
-        _bid = _pairs(_row.get("b"), _row.get("g"))
-        _ask = _pairs(_row.get("a"), _row.get("f"))
-        if not _bid and not _ask:
-            return None
-        return {"bid": _bid, "ask": _ask, "time": _row.get("t", "")}
-
-
-    @st.cache_data(ttl=300, show_spinner=False)
-    def _intraday(symbol):
-        """盤中走勢（Yahoo 1分K，可能延遲）。"""
-        try:
-            _df = yf.Ticker(symbol).history(period="1d", interval="1m",
-                                            auto_adjust=False)
-            return _df.dropna(subset=["Close"])
-        except Exception:
-            return pd.DataFrame()
-
-
-    @st.cache_data(ttl=86400, show_spinner=False)
-    def _long_history(symbol):
-        try:
-            _df = yf.Ticker(symbol).history(period="5y", interval="1d",
-                                            auto_adjust=False)
-            return _df.dropna(subset=["Close"])
-        except Exception:
-            return pd.DataFrame()
-
-
-    @st.cache_data(ttl=3600, show_spinner=False)
-    def _market_insti(day_str):
-        """三大法人全市場合計（證交所 T86 加總，張）。"""
-        _day = pd.Timestamp(day_str)
-        _url = ("https://www.twse.com.tw/rwd/zh/fund/T86"
-                f"?date={_day:%Y%m%d}&selectType=ALLBUT0999&response=json")
-        _obj = _fetch_json(_url)
-        if not _obj or _obj.get("stat") != "OK":
-            return None
-        _tot = {"外資": 0.0, "投信": 0.0, "自營商": 0.0, "合計": 0.0}
-        for _item in _obj.get("data") or []:
-            _n = [_num(v) / 1000 for v in _item[2:19]]
-            if len(_n) < 17:
+        _levels = {}
+        _date = str(_sub.iloc[0, 0]).strip()
+        for _, _r in _sub.iterrows():
+            try:
+                _levels[int(float(_r.iloc[2]))] = (
+                    float(str(_r.iloc[3]).replace(",", "")),
+                    float(str(_r.iloc[5]).replace(",", "")))
+            except (ValueError, IndexError):
                 continue
-            _tot["外資"] += _n[2] + _n[5]
-            _tot["投信"] += _n[8]
-            _tot["自營商"] += _n[9]
-            _tot["合計"] += _n[16]
-        return {k: round(v) for k, v in _tot.items()}
-
-
-    @st.cache_data(ttl=86400, show_spinner=False)
-    def _monthly_revenue(code, market):
-        """月營收（公開資訊觀測站 open data）。回 dict 或 None。"""
-        _urls = []
-        if market == "TWSE":
-            _urls.append("https://openapi.twse.com.tw/v1/opendata/t187ap05_L")
-        else:
-            _urls.append("https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap05_O")
-            _urls.append("https://openapi.twse.com.tw/v1/opendata/t187ap05_O")
-        for _url in _urls:
-            _obj = _fetch_json(_url)
-            if not isinstance(_obj, list):
-                continue
-            for _row in _obj:
-                if str(_row.get("公司代號", "")).strip() == code:
-                    return _row
+        _big = sum(v[1] for k, v in _levels.items() if 12 <= k <= 15)
+        _retail = sum(v[1] for k, v in _levels.items() if 1 <= k <= 9)
+        _total = _levels.get(17, (0, 0))[0]
+        return {"date": _date, "big_pct": _big, "retail_pct": _retail,
+                "holders": _total}
+    except Exception:
         return None
 
 
-    @st.cache_data(ttl=86400, show_spinner=False)
-    def _tdcc_holders(code, _v=2):
-        """集保戶股權分散（集保結算所官方開放資料，每週更新）。"""
-        try:
-            import io as _io
-            _resp = requests.get(
-                "https://opendata.tdcc.com.tw/getOD.ashx?id=1-5",
-                timeout=60, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
-            _resp.raise_for_status()
-            try:
-                _text = _resp.content.decode("utf-8-sig")
-            except UnicodeDecodeError:
-                _text = _resp.content.decode("big5", errors="ignore")
-            _df = pd.read_csv(_io.StringIO(_text), dtype=str)
-            _df.columns = [c.strip() for c in _df.columns]
-            _sub = _df[_df.iloc[:, 1].astype(str).str.strip() == code]
-            if _sub.empty:
-                return None
-            _levels = {}
-            _date = str(_sub.iloc[0, 0]).strip()
-            for _, _r in _sub.iterrows():
-                try:
-                    _levels[int(float(_r.iloc[2]))] = (
-                        float(str(_r.iloc[3]).replace(",", "")),
-                        float(str(_r.iloc[5]).replace(",", "")))
-                except (ValueError, IndexError):
-                    continue
-            _big = sum(v[1] for k, v in _levels.items() if 12 <= k <= 15)
-            _retail = sum(v[1] for k, v in _levels.items() if 1 <= k <= 9)
-            _total = _levels.get(17, (0, 0))[0]
-            return {"date": _date, "big_pct": _big, "retail_pct": _retail,
-                    "holders": _total}
-        except Exception:
-            return None
+@st.cache_data(ttl=3600, show_spinner=False)
+def _screener_data(day_str):
+    """選股器資料（上市）：本益比/殖利率/淨值比 + 月營收年增 + 法人買賣超。
+    來源：證交所 open data 與 T86，皆為官方公開資料。"""
+    _val = _fetch_json(
+        "https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL")
+    if not isinstance(_val, list) or not _val:
+        return pd.DataFrame()
+    _rows = {}
+    for _r in _val:
+        _code = str(_r.get("Code", "")).strip()
+        if not _code:
+            continue
+        _rows[_code] = {
+            "代號": _code,
+            "名稱": str(_r.get("Name", "")).strip(),
+            "本益比": _num(_r.get("PEratio")),
+            "殖利率%": _num(_r.get("DividendYield")),
+            "股價淨值比": _num(_r.get("PBratio")),
+            "月營收年增%": float("nan"),
+            "法人買賣超（張）": float("nan"),
+        }
+    _rev = _fetch_json(
+        "https://openapi.twse.com.tw/v1/opendata/t187ap05_L")
+    if isinstance(_rev, list):
+        for _r in _rev:
+            _code = str(_r.get("公司代號", "")).strip()
+            if _code in _rows:
+                _rows[_code]["月營收年增%"] = _num(
+                    _r.get("營業收入-去年同月增減(%)"))
+    _day = pd.Timestamp(day_str)
+    _insti = _fetch_json(
+        "https://www.twse.com.tw/rwd/zh/fund/T86"
+        f"?date={_day:%Y%m%d}&selectType=ALLBUT0999&response=json")
+    if _insti and _insti.get("stat") == "OK":
+        for _item in _insti.get("data") or []:
+            _code = str(_item[0]).strip()
+            if _code in _rows and len(_item) >= 19:
+                _rows[_code]["法人買賣超（張）"] = round(
+                    _num(_item[18]) / 1000)
+    _rev_o = _fetch_json("https://openapi.twse.com.tw/v1/opendata/t187ap05_O")
+    _otc = _fetch_json(
+        "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_peratio_analysis")
+    if isinstance(_otc, list):
+        for _r in _otc:
+            _code = str(_r.get("SecuritiesCompanyCode", "")).strip()
+            if _code and _code not in _rows:
+                _rows[_code] = {
+                    "代號": _code,
+                    "名稱": str(_r.get("CompanyName", "")).strip(),
+                    "本益比": _num(_r.get("PriceEarningRatio")),
+                    "殖利率%": _num(_r.get("YieldRatio") or _r.get("DividendYield")),
+                    "股價淨值比": _num(_r.get("PriceBookRatio")),
+                    "月營收年增%": float("nan"),
+                    "法人買賣超（張）": float("nan"),
+                }
+    _insti_o = _fetch_json("https://www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading")
+    if isinstance(_insti_o, list):
+        for _r in _insti_o:
+            _code = str(_r.get("SecuritiesCompanyCode", "")).strip()
+            if _code in _rows:
+                for _k, _v in _r.items():
+                    if "Total" in _k and "Difference" in _k:
+                        _rows[_code]["法人買賣超（張）"] = round(_num(_v) / 1000)
+    if isinstance(_rev_o, list):
+        for _r in _rev_o:
+            _code = str(_r.get("公司代號", "")).strip()
+            if _code in _rows:
+                _rows[_code]["月營收年增%"] = _num(_r.get("營業收入-去年同月增減(%)"))
+    return pd.DataFrame(list(_rows.values()))
 
 
-    @st.cache_data(ttl=3600, show_spinner=False)
-    def _screener_data(day_str):
-        """選股器資料（上市）：本益比/殖利率/淨值比 + 月營收年增 + 法人買賣超。
-        來源：證交所 open data 與 T86，皆為官方公開資料。"""
-        _val = _fetch_json(
-            "https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL")
-        if not isinstance(_val, list) or not _val:
-            return pd.DataFrame()
-        _rows = {}
-        for _r in _val:
-            _code = str(_r.get("Code", "")).strip()
-            if not _code:
-                continue
-            _rows[_code] = {
-                "代號": _code,
-                "名稱": str(_r.get("Name", "")).strip(),
-                "本益比": _num(_r.get("PEratio")),
-                "殖利率%": _num(_r.get("DividendYield")),
-                "股價淨值比": _num(_r.get("PBratio")),
-                "月營收年增%": float("nan"),
-                "法人買賣超（張）": float("nan"),
-            }
-        _rev = _fetch_json(
-            "https://openapi.twse.com.tw/v1/opendata/t187ap05_L")
-        if isinstance(_rev, list):
-            for _r in _rev:
-                _code = str(_r.get("公司代號", "")).strip()
-                if _code in _rows:
-                    _rows[_code]["月營收年增%"] = _num(
-                        _r.get("營業收入-去年同月增減(%)"))
-        _day = pd.Timestamp(day_str)
-        _insti = _fetch_json(
-            "https://www.twse.com.tw/rwd/zh/fund/T86"
-            f"?date={_day:%Y%m%d}&selectType=ALLBUT0999&response=json")
-        if _insti and _insti.get("stat") == "OK":
-            for _item in _insti.get("data") or []:
-                _code = str(_item[0]).strip()
-                if _code in _rows and len(_item) >= 19:
-                    _rows[_code]["法人買賣超（張）"] = round(
-                        _num(_item[18]) / 1000)
-        _rev_o = _fetch_json("https://openapi.twse.com.tw/v1/opendata/t187ap05_O")
-        _otc = _fetch_json(
-            "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_peratio_analysis")
-        if isinstance(_otc, list):
-            for _r in _otc:
-                _code = str(_r.get("SecuritiesCompanyCode", "")).strip()
-                if _code and _code not in _rows:
-                    _rows[_code] = {
-                        "代號": _code,
-                        "名稱": str(_r.get("CompanyName", "")).strip(),
-                        "本益比": _num(_r.get("PriceEarningRatio")),
-                        "殖利率%": _num(_r.get("YieldRatio") or _r.get("DividendYield")),
-                        "股價淨值比": _num(_r.get("PriceBookRatio")),
-                        "月營收年增%": float("nan"),
-                        "法人買賣超（張）": float("nan"),
-                    }
-        _insti_o = _fetch_json("https://www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading")
-        if isinstance(_insti_o, list):
-            for _r in _insti_o:
-                _code = str(_r.get("SecuritiesCompanyCode", "")).strip()
-                if _code in _rows:
-                    for _k, _v in _r.items():
-                        if "Total" in _k and "Difference" in _k:
-                            _rows[_code]["法人買賣超（張）"] = round(_num(_v) / 1000)
-        if isinstance(_rev_o, list):
-            for _r in _rev_o:
-                _code = str(_r.get("公司代號", "")).strip()
-                if _code in _rows:
-                    _rows[_code]["月營收年增%"] = _num(_r.get("營業收入-去年同月增減(%)"))
-        return pd.DataFrame(list(_rows.values()))
+@st.cache_data(ttl=86400, show_spinner=False)
+def _eps_table(symbol):
+    try:
+        _t = yf.Ticker(symbol).earnings_dates
+        return _t.dropna(subset=["Reported EPS"])
+    except Exception:
+        return pd.DataFrame()
 
 
-    @st.cache_data(ttl=86400, show_spinner=False)
-    def _eps_table(symbol):
-        try:
-            _t = yf.Ticker(symbol).earnings_dates
-            return _t.dropna(subset=["Reported EPS"])
-        except Exception:
-            return pd.DataFrame()
+@st.cache_data(ttl=3600, show_spinner=False)
+def _dividend_table():
+    return pd.DataFrame(requests.get("https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL", timeout=15).json())
+
+def _heatmap():
+    with st.expander("台股熱力圖（成交值前 60）（點選開合）", expanded=False):
+        _hm = _daily_ranking()
+        if _hm.empty:
+            st.info("熱力圖資料暫時無法取得，請稍後再試。")
+        else:
+            _hm = _hm[~_hm["代號"].str.startswith("00")].nlargest(60, "成交值（億）")
+            _imap = _industry_map()
+            _hm["產業"] = _hm["代號"].map(_imap).fillna("其他")
+            _sec = st.selectbox("產業分類（點選）",
+                                ["全部"] + sorted(_hm["產業"].unique()),
+                                key="hm_sector")
+            if _sec != "全部":
+                _hm = _hm[_hm["產業"] == _sec]
+            _sectors = sorted(_hm["產業"].unique())
+            _fig_hm = go.Figure(go.Treemap(
+                labels=_sectors + [f"{r['名稱']}<br>{r['代號']}<br>{r['漲跌幅%']:+.2f}%"
+                        for _, r in _hm.iterrows()],
+                parents=[""] * len(_sectors) + list(_hm["產業"]),
+                values=[0] * len(_sectors) + list(_hm["成交值（億）"].clip(lower=0.1)),
+                marker=dict(colors=[0] * len(_sectors) + list(_hm["漲跌幅%"]),
+                            colorscale=[[0, "#2e7d32"], [0.5, "#616161"],
+                                        [1, "#d32f2f"]],
+                            cmid=0, cmin=-5, cmax=5),
+                textfont=dict(size=13, color="white")))
+            _fig_hm.update_layout(height=520, margin=dict(l=2, r=2, t=2, b=2))
+            st.plotly_chart(_fig_hm, width="stretch",
+                            config={"displayModeBar": False})
+            st.caption(f"顯示 {len(_hm)} 檔。方塊大小＝成交值，紅漲綠跌（台股習慣），顏色越深漲跌越大。"
+                       "來源：證交所公開資料，僅供參考。")
+
+stock_names = {
+    "2330": "台積電",
+    "2317": "鴻海",
+    "2454": "聯發科",
+    "6140": "訊達",
+    "0050": "元大台灣50",
+    "00662": "富邦NASDAQ",
+    "00626": "元大上證50",
+    "2337": "旺宏",
+    "3711": "日月光投控",
+    "6488": "環球晶",
+    "4174": "浩鼎",
+    "6812": "梭特",
+    "00878": "國泰永續高股息",
+    "0056": "元大高股息",
+    "00919": "群益台灣精選高息",
+    "00929": "復華台灣科技優息",
+    "006208": "富邦台50",
+    "00881": "國泰台灣5G+",
+    "00713": "元大台灣高息低波",
+}
 
 
-    @st.cache_data(ttl=3600, show_spinner=False)
-    def _dividend_table():
-        return pd.DataFrame(requests.get("https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL", timeout=15).json())
+if "stock_code" not in st.session_state:
+    st.session_state["stock_code"] = "2330"
 
-    def _heatmap():
-        with st.expander("台股熱力圖（成交值前 60）（點選開合）", expanded=False):
-            _hm = _daily_ranking()
-            if _hm.empty:
-                st.info("熱力圖資料暫時無法取得，請稍後再試。")
-            else:
-                _hm = _hm[~_hm["代號"].str.startswith("00")].nlargest(60, "成交值（億）")
-                _imap = _industry_map()
-                _hm["產業"] = _hm["代號"].map(_imap).fillna("其他")
-                _sec = st.selectbox("產業分類（點選）",
-                                    ["全部"] + sorted(_hm["產業"].unique()),
-                                    key="hm_sector")
-                if _sec != "全部":
-                    _hm = _hm[_hm["產業"] == _sec]
-                _sectors = sorted(_hm["產業"].unique())
-                _fig_hm = go.Figure(go.Treemap(
-                    labels=_sectors + [f"{r['名稱']}<br>{r['代號']}<br>{r['漲跌幅%']:+.2f}%"
-                            for _, r in _hm.iterrows()],
-                    parents=[""] * len(_sectors) + list(_hm["產業"]),
-                    values=[0] * len(_sectors) + list(_hm["成交值（億）"].clip(lower=0.1)),
-                    marker=dict(colors=[0] * len(_sectors) + list(_hm["漲跌幅%"]),
-                                colorscale=[[0, "#2e7d32"], [0.5, "#616161"],
-                                            [1, "#d32f2f"]],
-                                cmid=0, cmin=-5, cmax=5),
-                    textfont=dict(size=13, color="white")))
-                _fig_hm.update_layout(height=520, margin=dict(l=2, r=2, t=2, b=2))
-                st.plotly_chart(_fig_hm, width="stretch",
-                                config={"displayModeBar": False})
-                st.caption(f"顯示 {len(_hm)} 檔。方塊大小＝成交值，紅漲綠跌（台股習慣），顏色越深漲跌越大。"
-                           "來源：證交所公開資料，僅供參考。")
+if st.session_state.get("page_choice") == "個股概況":
+    _heatmap()
+with st.form("stock_search", clear_on_submit=True, border=False):
+    search_col, button_col = st.columns([4, 1])
+    typed = search_col.text_input(
+        "輸入股票代號",
+        value="",
+        placeholder=f"代號（目前 {st.session_state['stock_code']}）",
+        label_visibility="collapsed",
+        icon=":material/search:",
+    )
+    submitted = button_col.form_submit_button("查詢", width="stretch")
 
-    stock_names = {
-        "2330": "台積電",
-        "2317": "鴻海",
-        "2454": "聯發科",
-        "6140": "訊達",
-        "0050": "元大台灣50",
-        "00662": "富邦NASDAQ",
-        "00626": "元大上證50",
-        "2337": "旺宏",
-        "3711": "日月光投控",
-        "6488": "環球晶",
-        "4174": "浩鼎",
-        "6812": "梭特",
-        "00878": "國泰永續高股息",
-        "0056": "元大高股息",
-        "00919": "群益台灣精選高息",
-        "00929": "復華台灣科技優息",
-        "006208": "富邦台50",
-        "00881": "國泰台灣5G+",
-        "00713": "元大台灣高息低波",
-    }
+if submitted and typed.strip():
+    st.session_state["stock_code"] = typed.strip().upper()
+    st.session_state["fav_pills"] = (
+        typed.strip().upper()
+        if typed.strip().upper() in st.session_state.get("watchlist", [])
+        else None)
+    st.rerun()  # 讓搜尋框提示的「目前：代號」跟上剛查的股票
 
+code = st.session_state["stock_code"]
 
-    if "stock_code" not in st.session_state:
-        st.session_state["stock_code"] = "2330"
+timeframe = st.session_state.get("timeframe_pills") or "日K"
 
-    if st.session_state.get("page_choice") == "個股概況":
-        _heatmap()
-    with st.form("stock_search", clear_on_submit=True, border=False):
-        search_col, button_col = st.columns([4, 1])
-        typed = search_col.text_input(
-            "輸入股票代號",
-            value="",
-            placeholder=f"代號（目前 {st.session_state['stock_code']}）",
-            label_visibility="collapsed",
-            icon=":material/search:",
-        )
-        submitted = button_col.form_submit_button("查詢", width="stretch")
+settings = {
+    "5分": ("5d", "5m"),
+    "15分": ("5d", "15m"),
+    "30分": ("1mo", "30m"),
+    "60分": ("1mo", "60m"),
+    "日K": ("2y", "1d"),
+    "週K": ("5y", "1wk"),
+    "月K": ("10y", "1mo")
+}
 
-    if submitted and typed.strip():
-        st.session_state["stock_code"] = typed.strip().upper()
-        st.session_state["fav_pills"] = (
-            typed.strip().upper()
-            if typed.strip().upper() in st.session_state.get("watchlist", [])
-            else None)
-        st.rerun()  # 讓搜尋框提示的「目前：代號」跟上剛查的股票
+period, interval = settings[timeframe]
 
-    code = st.session_state["stock_code"]
-
-    timeframe = st.session_state.get("timeframe_pills") or "日K"
-
-    settings = {
-        "5分": ("5d", "5m"),
-        "15分": ("5d", "15m"),
-        "30分": ("1mo", "30m"),
-        "60分": ("1mo", "60m"),
-        "日K": ("2y", "1d"),
-        "週K": ("5y", "1wk"),
-        "月K": ("10y", "1mo")
-    }
-
-    period, interval = settings[timeframe]
-
-    if timeframe == "日K":
-        stock_code = code.split(".")[0]
-        name = stock_code
-        with st.spinner("查詢中…"):
-            symbol, df = get_daily_history(stock_code)
-        if df.empty:
-            symbol, name, df = get_stock(code, period, interval)
-    else:
-        symbol, name, df = get_stock(
-            code, period, interval
-        )       
+if timeframe == "日K":
+    stock_code = code.split(".")[0]
+    name = stock_code
+    with st.spinner("查詢中…"):
+        symbol, df = get_daily_history(stock_code)
     if df.empty:
-        st.error("無法取得股票資料，請確認代號或稍後再試。")
-        st.stop()
+        symbol, name, df = get_stock(code, period, interval)
+else:
+    symbol, name, df = get_stock(
+        code, period, interval
+    )       
+if df.empty:
+    st.error("無法取得股票資料，請確認代號或稍後再試。")
+    st.stop()
 
-    shown_code = code.strip().upper().split(".")[0]
-    display_name = stock_names.get(shown_code)
-    if not display_name:
-        try:
-            _rk = _daily_ranking()
-            _m = _rk[_rk["代號"] == shown_code]
-            display_name = str(_m["名稱"].iloc[0]) if not _m.empty else shown_code
-        except Exception:
-            display_name = shown_code
+shown_code = code.strip().upper().split(".")[0]
+display_name = stock_names.get(shown_code)
+if not display_name:
+    try:
+        _rk = _daily_ranking()
+        _m = _rk[_rk["代號"] == shown_code]
+        display_name = str(_m["名稱"].iloc[0]) if not _m.empty else shown_code
+    except Exception:
+        display_name = shown_code
 
-    latest_price = float(df["Close"].iloc[-1])
-    prev_price = float(df["Close"].iloc[-2]) if len(df) >= 2 else latest_price
-    change = latest_price - prev_price
-    change_pct = change / prev_price * 100 if prev_price else 0.0
-    volume = float(df["Volume"].iloc[-1])
-    open_price = float(df["Open"].iloc[-1])
-    high_price = float(df["High"].iloc[-1])
-    low_price = float(df["Low"].iloc[-1])
-    direction_color = "#d32f2f" if change > 0 else "#2e7d32" if change < 0 else "inherit"
+latest_price = float(df["Close"].iloc[-1])
+prev_price = float(df["Close"].iloc[-2]) if len(df) >= 2 else latest_price
+change = latest_price - prev_price
+change_pct = change / prev_price * 100 if prev_price else 0.0
+volume = float(df["Volume"].iloc[-1])
+open_price = float(df["Open"].iloc[-1])
+high_price = float(df["High"].iloc[-1])
+low_price = float(df["Low"].iloc[-1])
+direction_color = "#d32f2f" if change > 0 else "#2e7d32" if change < 0 else "inherit"
 
-    _ma60_now = float(df["Close"].rolling(60).mean().iloc[-1])
-    _amplitude = (high_price - low_price) / prev_price * 100 if prev_price else 0.0
-    _vs_ma60 = ((latest_price - _ma60_now) / _ma60_now * 100
-                if pd.notna(_ma60_now) and _ma60_now else float("nan"))
-    _vs_ma60_text = f"{_vs_ma60:+.2f}%" if pd.notna(_vs_ma60) else "—"
-    _is_crypto = shown_code in ("BTC", "ETH", "SOL", "XRP", "DOGE", "PEPE")
-    _is_us = bool(symbol) and not str(symbol).endswith((".TW", ".TWO"))
-    _market_label = ("加密貨幣（USD）" if _is_crypto else "美股（USD）" if _is_us else
-                     "上市" if str(symbol).endswith(".TW") else "上櫃")
-    _fp = lambda v: f"{v:,.10f}".rstrip("0").rstrip(".") if abs(v) < 1 else f"{v:,.2f}"
+_ma60_now = float(df["Close"].rolling(60).mean().iloc[-1])
+_amplitude = (high_price - low_price) / prev_price * 100 if prev_price else 0.0
+_vs_ma60 = ((latest_price - _ma60_now) / _ma60_now * 100
+            if pd.notna(_ma60_now) and _ma60_now else float("nan"))
+_vs_ma60_text = f"{_vs_ma60:+.2f}%" if pd.notna(_vs_ma60) else "—"
+_is_crypto = shown_code in ("BTC", "ETH", "SOL", "XRP", "DOGE", "PEPE")
+_is_us = bool(symbol) and not str(symbol).endswith((".TW", ".TWO"))
+_market_label = ("加密貨幣（USD）" if _is_crypto else "美股（USD）" if _is_us else
+                 "上市" if str(symbol).endswith(".TW") else "上櫃")
+_fp = lambda v: f"{v:,.10f}".rstrip("0").rstrip(".") if abs(v) < 1 else f"{v:,.2f}"
+if st.session_state.get("page_choice") == "個股概況":
     st.html(
         f"""
         <div class="quote-head" aria-label="最後資料報價">
