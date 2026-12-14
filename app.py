@@ -3523,7 +3523,7 @@ if page == "遊戲區":
             _pre=_d.iloc[:60]; _ma5=_pre["Close"].rolling(5).mean().iloc[-1]; _ma20=_pre["Close"].rolling(20).mean().iloc[-1]; _ma60=_pre["Close"].rolling(60).mean().iloc[-1]
             _vol=_pre["Volume"].tail(5).mean()/max(_pre["Volume"].tail(20).mean(),1)
             st.write(f"講解（只看遮蔽當下）：MA5 {_ma5:.1f}、MA20 {_ma20:.1f}、MA60 {_ma60:.1f}，均線{'多頭排列偏強' if _ma5>_ma20>_ma60 else '空頭排列偏弱' if _ma5<_ma20<_ma60 else '糾結方向不明'}；近5日量能約為20日均量 {_vol:.2f} 倍。歷史練習不保證未來，非投資建議。")
-            _t=st.session_state["blind_total"]; _pts=st.session_state["blind_score"]*10+st.session_state["blind_streak"]*5; _title="漲停王" if _pts>=100 else "飆股獵人" if _pts>=50 else "散戶高手" if _pts>=20 else "新手"; st.write(f"積分 {_pts}（{_title}），分數 {st.session_state['blind_score']}／{_t}，連勝 {st.session_state['blind_streak']}，正確率 {st.session_state['blind_score']/_t*100:.0f}%"); st.info("小知識：均線往上代表趨勢偏強，量比放大代表今天比平常熱鬧。")
+            _t=st.session_state["blind_total"]; _pts=st.session_state["blind_score"]*10+st.session_state["blind_streak"]*5; _title="漲停王" if _pts>=100 else "飆股獵人" if _pts>=50 else "散戶高手" if _pts>=20 else "新手"; st.write(f"積分 {_pts}（{_title}），分數 {st.session_state['blind_score']}／{_t}，連勝 {st.session_state['blind_streak']}，正確率 {st.session_state['blind_score']/_t*100:.0f}%"); st.caption("排行榜：登入後積分會上榜。"); st.info("小知識：均線往上代表趨勢偏強，量比放大代表今天比平常熱鬧。")
             if st.button("下一題",width="stretch",type="primary"):
                 st.session_state["blind_counted"]=False
                 if _new_q(): st.rerun()
