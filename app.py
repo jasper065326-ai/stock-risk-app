@@ -2663,7 +2663,7 @@ if page == "ETF分類":
             if _cat=="REIT不動產": return any(k in n for k in ["REIT","不動產"])
             if _cat=="商品原物料": return any(k in n for k in ["黃金","原油","石油","銅","銀"])
             return any(k in n for k in ["台灣50","台股","加權"])
-        _rows=[x for x in _rows if _match(x.get("Name",""))]
+        _rows=sorted([x for x in _rows if _match(x.get("Name",""))],key=lambda x:x.get("Code",""))
         st.write(f"{_cat}：{len(_rows)}檔")
         with st.expander("ETF熱力圖（成交值前 40）（點選開合）", expanded=False):
             _top=sorted(_rows,key=lambda x:_num(x.get("TradeValue")) or 0,reverse=True)[:40]
