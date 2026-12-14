@@ -2545,6 +2545,22 @@ if page == "ETF分類":
             _fig.update_layout(height=480,margin=dict(l=2,r=2,t=2,b=2)); st.plotly_chart(_fig,width="stretch",config={"displayModeBar":False})
             st.caption(f"方塊大小＝成交值，紅漲綠跌。來源：證交所公開資料，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M} 台北時間，僅供參考，非投資建議。")
         st.dataframe(pd.DataFrame([{"代號":x["Code"],"名稱":x["Name"],"收盤":x.get("ClosingPrice"),"成交量":x.get("TradeVolume")} for x in _rows]), hide_index=True, width="stretch")
+        _pick=st.selectbox("點選 ETF 看成分股佔比",[f"{x['Code']} {x['Name']}" for x in _rows],key="etf_pick")
+        if _pick:
+            _code=_pick.split()[0]
+            try:
+                _hold=yf.Ticker(_code+".TW").funds_data.top_holdings
+            except Exception:
+                _hold=None
+            if _hold is not None and len(_hold):
+                _h=_hold.reset_index(); _h.columns=["代號","名稱","佔比"][:len(_h.columns)]
+                _fig=go.Figure(go.Bar(x=_h["佔比"]*100,y=_h["名稱"],orientation="h",marker_color="#e53935"))
+                _fig.update_layout(height=420,margin=dict(l=4,r=4,t=10,b=4),xaxis_title="佔比 %",yaxis=dict(autorange="reversed"))
+                st.plotly_chart(_fig,width="stretch",config={"displayModeBar":False})
+                st.dataframe(_h,hide_index=True,width="stretch")
+                st.caption(f"成分股佔比來源：Yahoo Finance公開資料，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M} 台北時間，僅供參考，非投資建議。")
+            else:
+                st.info("這檔 ETF 目前抓不到公開成分股佔比資料，不編造。")
     except Exception:
         st.info("資料暫時無法取得")
 
