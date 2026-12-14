@@ -2086,7 +2086,7 @@ if page == "法人動態":
             if _sd3.empty:
                 st.info("排行資料暫時無法取得。")
             else:
-                _cat = st.selectbox("分類", ["個股", "ETF"], key="insti_cat")
+                _q=st.text_input("搜尋 ETF 代號或名稱"); _cat = st.selectbox("分類", ["個股", "ETF"], key="insti_cat")
                 _sd3 = _sd3.dropna(subset=["法人買賣超（張）"])
                 _f = _sd3[_sd3["代號"].str.startswith("00")] if _cat == "ETF" else _sd3[~_sd3["代號"].str.startswith("00")]
                 st.markdown("**買超前 10**")
@@ -2663,7 +2663,7 @@ if page == "ETF分類":
             if _cat=="REIT不動產": return any(k in n for k in ["REIT","不動產"])
             if _cat=="商品原物料": return any(k in n for k in ["黃金","原油","石油","銅","銀"])
             return any(k in n for k in ["台灣50","台股","加權"])
-        _rows=sorted([x for x in _rows if _match(x.get("Name",""))],key=lambda x:x.get("Code",""))
+        _rows=sorted([x for x in _rows if _match(x.get("Name","")) and (not _q or _q in x.get("Code","") or _q in x.get("Name",""))],key=lambda x:x.get("Code",""))
         st.write(f"{_cat}：{len(_rows)}檔")
         with st.expander("ETF熱力圖（成交值前 40）（點選開合）", expanded=False):
             _top=sorted(_rows,key=lambda x:_num(x.get("TradeValue")) or 0,reverse=True)[:40]
