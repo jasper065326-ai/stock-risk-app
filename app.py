@@ -2674,7 +2674,7 @@ if page == "ETF分類":
                 st.caption(f"方塊大小＝成交值，紅漲綠跌。來源：證交所公開資料，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M} 台北時間，僅供參考，非投資建議。")
         _etf_df=pd.DataFrame([{"代號":x["Code"],"名稱":x["Name"],"收盤":x.get("ClosingPrice"),"成交量":x.get("TradeVolume")} for x in _rows]); st.caption("點上面任一列代號，直接看成分股佔比"); _sel=st.dataframe(_etf_df, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key="etf_table")
         with st.expander("ETF X光（點選開合）", expanded=False):
-            st.caption("選2到4檔ETF，看重複持股與集中度。以前十大成分股估算，非完整持股。僅供參考，非投資建議。")
+            st.caption("選2到4檔ETF，看有沒有重複買到同一家公司。以前十大成分股估算，非完整持股。僅供參考，非投資建議。")
             _opts=[f"{x['Code']} {x['Name']}" for x in _rows]
             _xsel=st.multiselect("選 ETF",_opts,default=[o for o in _opts if o.startswith(("0050 ","0056 "))][:2],max_selections=4,key="etf_x")
             if len(_xsel)>=2 and st.button("開始 X光",width="stretch"):
