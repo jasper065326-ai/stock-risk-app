@@ -2560,8 +2560,8 @@ if page == "ETF分類":
             except Exception:
                 _hold=None
             if _hold is not None and len(_hold):
-                _h=_hold.reset_index(); _h.columns=["代號","名稱","佔比"][:len(_h.columns)]
-                _fig=go.Figure(go.Bar(x=_h["佔比"]*100,y=_h["名稱"],orientation="h",marker_color="#e53935"))
+                _h=_hold.reset_index(); _h.columns=["代號","名稱","佔比"][:len(_h.columns)]; _rk=_daily_ranking(); _nm=dict(zip(_rk["代號"],_rk["名稱"])) if not _rk.empty else {}; _h["英文名稱"]=_h["名稱"]; _h["名稱"]=_h["代號"].astype(str).str.split(".").str[0].map(_nm).fillna(_h["名稱"]); _h["佔比 %"]=(_h["佔比"]*100).round(2); _h=_h[["代號","名稱","英文名稱","佔比 %"]]
+                _fig=go.Figure(go.Bar(x=_h["佔比 %"],y=_h["名稱"],orientation="h",marker_color="#e53935"))
                 _fig.update_layout(height=420,margin=dict(l=4,r=4,t=10,b=4),xaxis_title="佔比 %",yaxis=dict(autorange="reversed"))
                 st.plotly_chart(_fig,width="stretch",config={"displayModeBar":False})
                 st.dataframe(_h,hide_index=True,width="stretch")
