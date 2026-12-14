@@ -105,7 +105,7 @@ _tc.title("J台股看盤")
 if _rc.button("🔄 重新整理"):
     st.cache_data.clear()
     st.rerun()
-_NAV_PAGES = ["大盤總覽", "加密貨幣", "個股概況", "ETF分類", "技術分析", "飆股挑戰", "法人動態", "資券變化", "基本財報", "選股器", "資金管理", "模擬交易"]
+_NAV_PAGES = ["大盤總覽", "加密貨幣", "個股概況", "ETF分類", "技術分析", "遊戲區", "法人動態", "資券變化", "基本財報", "選股器", "資金管理", "模擬交易"]
 _OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報"}
 if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
     st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
@@ -3476,9 +3476,9 @@ if page == "個股概況":
             _db_save(_user_email)
             st.session_state["cloud_last_sync"] = _sync_state
 
-if page == "飆股挑戰":
+if page == "遊戲區":
     import random as _rnd
-    st.header("飆股挑戰")
+    st.header("遊戲區")
     _mode=st.radio("模式",["弱：猜漲跌","中：飆股挑戰","強：漲停生死戰"],horizontal=True,key="blind_mode")
     st.caption("看前60根日K，猜5個交易日後走勢。歷史練習，非投資建議。")
     _pool=["2330","2317","2454","2308","2382","2881","2891","1301","2002","2603","3008","3711","2303","2412","1216"]
