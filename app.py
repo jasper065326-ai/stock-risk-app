@@ -1186,7 +1186,7 @@ if st.session_state.get("page_choice") == "個股概況":
                 f"🔔 投資鬧鈴：{display_name}（{shown_code}）最後資料價 {_fp(latest_price)}，"
                 f"已{_alarm['direction']}你設定的 {_alarm['price']:,.2f}")
     if timeframe == "日K":
-        with st.expander("日成交，最後5筆"):
+        with st.expander("圖表設定（日成交、工具、均線）"):
             recent_official = df.tail(5)[["Open", "High", "Low", "Close", "Volume"]].copy()
             recent_official.columns = ["開盤價", "最高價", "最低價", "收盤價", "成交股數"]
             st.dataframe(recent_official)
