@@ -6,8 +6,6 @@ import math
 import time
 from plotly.subplots import make_subplots
 import json
-import re
-import html as _html
 import requests
 from urllib.request import Request, urlopen
 from concurrent.futures import ThreadPoolExecutor
@@ -107,8 +105,8 @@ _tc.title("J台股看盤")
 if _rc.button("🔄 重新整理"):
     st.cache_data.clear()
     st.rerun()
-_NAV_PAGES = ["大盤總覽", "加密貨幣", "個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "選股器", "ETF", "資金管理", "模擬交易"]
-_OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報", "ETF分類": "ETF"}
+_NAV_PAGES = ["大盤總覽", "加密貨幣", "個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "選股器", "ETF分類", "資金管理", "模擬交易"]
+_OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報"}
 if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
     st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
 if st.session_state.get("page_choice") not in _NAV_PAGES:
@@ -254,8 +252,7 @@ def get_stock(code, period, interval):
                 auto_adjust=False
             )
 
-            df = _drop_nontrading(df)  # Yahoo 休市日會給成交量 0 的平棒，不畫假 K 棒
-            if df is not None and not df.empty:
+            if not df.empty:
                 # stock.info 是額外一次慢請求，且畫面顯示名稱不使用它，直接略過
                 return symbol, symbol, df
 
@@ -263,24 +260,6 @@ def get_stock(code, period, interval):
             continue
 
     return None, None, pd.DataFrame()
-def _drop_nontrading(frame):
-    """無成交日（休市、價格 '--'、成交量 0 的平棒）不畫進 K 線，也不留空檔。
-    有成交的一字漲跌停（開高低收相同但成交量 > 0）要保留。"""
-    if frame is None or len(frame) == 0:
-        return frame
-    out = frame.copy()
-    for col in ("Open", "High", "Low", "Close", "Volume"):
-        if col in out.columns:
-            out[col] = pd.to_numeric(out[col], errors="coerce")
-    need = [c for c in ("Open", "High", "Low", "Close") if c in out.columns]
-    out = out.dropna(subset=need)
-    if "Volume" in out.columns:
-        out = out.loc[out["Volume"].fillna(0) > 0]
-    if hasattr(out.index, "duplicated"):
-        out = out.loc[~out.index.duplicated(keep="last")]
-    return out
-
-
 def _num(value):
     """櫃買/證交所無成交日價格為 '--'，另有 ''、'-'、千分位逗號；一律轉 NaN 不崩潰。"""
     if value is None:
@@ -399,7 +378,7 @@ def get_daily_history(code, months=14):  # 14個月≈285交易日，足夠MA240
         try:
             _df = yf.Ticker(code + _suffix).history(
                 period="18mo", interval="1d", auto_adjust=False)
-            _df = _drop_nontrading(_df.dropna(subset=["Close"]))
+            _df = _df.dropna(subset=["Close"])
             if len(_df) >= 60:
                 return code + _suffix, _df
         except Exception:
@@ -1086,40 +1065,19 @@ stock_names = {
 if "stock_code" not in st.session_state:
     st.session_state["stock_code"] = "2330"
 
-_page_now = st.session_state.get("page_choice")
-# 報價卡與日成交只在個股概況。技術分析沒有別的選股方式，只留搜尋框。
-_show_search = _page_now in ("個股概況", "技術分析")
-_show_quote = _page_now == "個股概況"
-if _show_quote:
+if st.session_state.get("page_choice") == "個股概況":
     _heatmap()
-typed = ""
-submitted = False
-if _show_search:
-    with st.form("stock_search", clear_on_submit=True, border=False):
-        search_col, button_col = st.columns([4, 1])
-        typed = search_col.text_input(
-            "輸入股票代號",
-            value="",
-            placeholder=f"代號（目前 {st.session_state['stock_code']}）",
-            label_visibility="collapsed",
-            icon=":material/search:",
-            max_chars=12,
-        )
-        submitted = button_col.form_submit_button("查詢", width="stretch")
+with st.form("stock_search", clear_on_submit=True, border=False):
+    search_col, button_col = st.columns([4, 1])
+    typed = search_col.text_input(
+        "輸入股票代號",
+        value="",
+        placeholder=f"代號（目前 {st.session_state['stock_code']}）",
+        label_visibility="collapsed",
+        icon=":material/search:",
+    )
+    submitted = button_col.form_submit_button("查詢", width="stretch")
 
-# 安全：代號只允許英數與 . - ^，長度 1~12；同一瀏覽每分鐘最多查 30 次，避免被拿來大量打官方 API
-_CODE_RE = re.compile(r"^[A-Z0-9.^-]{1,12}$")
-if submitted and typed.strip():
-    _now = time.time()
-    _hits = [t for t in st.session_state.get("_search_hits", []) if _now - t < 60]
-    if not _CODE_RE.match(typed.strip().upper()):
-        st.warning("代號格式不正確，只能輸入英文字母、數字、. - ^（最多 12 字）。")
-        submitted = False
-    elif len(_hits) >= 30:
-        st.warning("查詢太頻繁，請稍等一分鐘再試。")
-        submitted = False
-    else:
-        st.session_state["_search_hits"] = _hits + [_now]
 if submitted and typed.strip():
     st.session_state["stock_code"] = typed.strip().upper()
     st.session_state["fav_pills"] = (
@@ -1189,11 +1147,10 @@ _is_us = bool(symbol) and not str(symbol).endswith((".TW", ".TWO"))
 _market_label = ("加密貨幣（USD）" if _is_crypto else "美股（USD）" if _is_us else
                  "上市" if str(symbol).endswith(".TW") else "上櫃")
 _fp = lambda v: f"{v:,.10f}".rstrip("0").rstrip(".") if abs(v) < 1 else f"{v:,.2f}"
-if _show_quote:
-    st.html(
+st.html(
     f"""
     <div class="quote-head" aria-label="最後資料報價">
-      <span class="stock-name">{_html.escape(str(display_name)) if display_name != shown_code else ""} {_html.escape(str(shown_code))}</span>
+      <span class="stock-name">{display_name if display_name != shown_code else ""} {shown_code}</span>
       <span class="big-price" style="color:{direction_color}">{_fp(latest_price)}</span>
       <span class="chg" style="color:{direction_color}">{_fp(change)}　{change_pct:+.2f}%</span>
     </div>
@@ -1209,7 +1166,7 @@ if _show_quote:
         <div class="val">{df.index[-1].strftime('%Y-%m-%d')}</div></div>
     </div>
     """
-    )
+)
 
 # 投資鬧鈴（中信亮點式到價提醒；僅開啟本頁時檢查，不推播）
 _alarms = st.session_state.setdefault("price_alarms", {})
@@ -1221,7 +1178,7 @@ if _alarm:
         st.warning(
             f"🔔 投資鬧鈴：{display_name}（{shown_code}）最後資料價 {_fp(latest_price)}，"
             f"已{_alarm['direction']}你設定的 {_alarm['price']:,.2f}")
-if timeframe == "日K" and _show_quote:
+if timeframe == "日K":
     with st.expander("日成交，最後5筆"):
         recent_official = df.tail(5)[["Open", "High", "Low", "Close", "Volume"]].copy()
         recent_official.columns = ["開盤價", "最高價", "最低價", "收盤價", "成交股數"]
@@ -1302,7 +1259,7 @@ if page == "大盤總覽":
         _l_v = "—" if _close_only else f"{float(_idx['Low'].iloc[-1]):,.2f}"
         st.html(f"""
         <div class="quote-head">
-          <span class="stock-name">{_html.escape(str(_idx_name))}</span>
+          <span class="stock-name">{_idx_name}</span>
           <span class="big-price" style="color:{_color}">{_last:,.2f}</span>
           <span class="chg" style="color:{_color}">{_chg:+,.2f}　{_pct:+.2f}%</span>
         </div>
@@ -1446,17 +1403,7 @@ if page in ["個股概況", "技術分析"]:
                             fillcolor="#d32f2f"),
             decreasing=dict(line=dict(color="#2e7d32", width=1.4),
                             fillcolor="#2e7d32"),
-            name="K線",
-            customdata=list(zip(
-                chart_data["Open"], chart_data["High"], chart_data["Low"],
-                chart_data["Close"],
-                ((chart_data["Close"] / chart_data["Close"].shift(1) - 1) * 100).fillna(0),
-                chart_data["Volume"])),
-            hovertemplate=(
-                "日期 %{x}<br>開盤 %{customdata[0]:,.2f}<br>最高 %{customdata[1]:,.2f}"
-                "<br>最低 %{customdata[2]:,.2f}<br>收盤 %{customdata[3]:,.2f}"
-                "<br>漲跌 %{customdata[4]:+.2f}%"
-                "<br>成交量 %{customdata[5]:,.0f}<extra></extra>")
+            name="K線"
         ),
         row=1,
         col=1
@@ -1477,8 +1424,7 @@ if page in ["個股概況", "技術分析"]:
                 x=chart_data.index,
                 y=chart_data[ma],
                 name=ma,
-                line=dict(color=ma_colors[ma], width=1.1),
-                hovertemplate=ma + " %{y:.2f}<extra></extra>"
+                line=dict(color=ma_colors[ma], width=1.1)
             ),
             row=1,
             col=1
@@ -1498,8 +1444,7 @@ if page in ["個股概況", "技術分析"]:
             y=chart_data["Volume"],
             marker_color=volume_colors,
             name="成交量",
-            showlegend=False,
-            hovertemplate="成交量 %{y:,.0f}<extra></extra>"
+            showlegend=False
         ),
         row=2,
         col=1
@@ -1633,13 +1578,7 @@ if page in ["個股概況", "技術分析"]:
     if _is_tech:
         fig.update_yaxes(nticks=5, row=_macd_row, col=1)
     # Panel labels inside the plot instead of subplot titles.
-    _mv5_now = df["Volume"].rolling(5).mean()
-    _mv20_now = df["Volume"].rolling(20).mean()
-    _vol_now = float(chart_data["Volume"].iloc[-1])
-    _mv5_txt = f"{float(_mv5_now.iloc[-1]):,.0f}" if pd.notna(_mv5_now.iloc[-1]) else "—"
-    _mv20_txt = f"{float(_mv20_now.iloc[-1]):,.0f}" if pd.notna(_mv20_now.iloc[-1]) else "—"
-    _vol_legend = f"成交量 {_vol_now:,.0f}　MV5 {_mv5_txt}　MV20 {_mv20_txt}"
-    _panel_labels = [(2, _vol_legend)] + ([(3, "KD"), (4, "MACD")] if _is_tech else [])
+    _panel_labels = [(2, "成交量")] + ([(3, "KD"), (4, "MACD")] if _is_tech else [])
     for row, label in _panel_labels:
         axis = "y" if row == 1 else f"y{row}"
         fig.add_annotation(text=label, xref="x domain", yref=f"{axis} domain",
@@ -1764,38 +1703,6 @@ if page in ["個股概況", "技術分析"]:
         fig.update_layout(dragmode=False)
         _chart_config = {"displayModeBar": True, "scrollZoom": True,
                          "doubleClick": "reset"}
-    _hi_y = float(chart_data["High"].max())
-    _lo_y = float(chart_data["Low"].min())
-    fig.add_annotation(x=chart_data["High"].idxmax(), y=_hi_y,
-                       text=f"高 {_hi_y:,.2f}", showarrow=False,
-                       font=dict(size=11, color="#d32f2f"), yshift=10,
-                       row=1, col=1)
-    fig.add_annotation(x=chart_data["Low"].idxmin(), y=_lo_y,
-                       text=f"低 {_lo_y:,.2f}", showarrow=False,
-                       font=dict(size=11, color="#2e7d32"), yshift=-10,
-                       row=1, col=1)
-    _ma_bits = []
-    for _ma in show_ma:
-        if _ma not in chart_data.columns:
-            continue
-        _s = chart_data[_ma].dropna()
-        if _s.empty:
-            continue
-        _last_ma = float(_s.iloc[-1])
-        _prev_ma = float(_s.iloc[-2]) if len(_s) > 1 else _last_ma
-        if _last_ma > _prev_ma:
-            _arrow, _ac = "↑", "#d32f2f"
-        elif _last_ma < _prev_ma:
-            _arrow, _ac = "↓", "#2e7d32"
-        else:
-            _arrow, _ac = "→", "#616161"
-        _ma_bits.append(
-            f'<span style="color:{ma_colors[_ma]};font-weight:700">{_ma} {_last_ma:,.2f}'
-            f'<span style="color:{_ac}">{_arrow}</span></span>')
-    st.html(
-        '<div style="display:flex;flex-wrap:wrap;gap:0.35rem 0.75rem;font-size:0.92rem">'
-        + "".join(_ma_bits) + "</div>"
-        + f'<div style="font-size:0.88rem;margin-top:0.15rem">{_vol_legend}</div>')
     st.plotly_chart(fig, width="stretch", config=_chart_config)
 
 
@@ -2606,291 +2513,9 @@ if page == "選股器":
 # =========================
 # 4. 技術分析判讀
 # =========================
-_POPULAR_ETFS = (
-    ("0050", "元大台灣50"),
-    ("0056", "元大高股息"),
-    ("00646", "元大標普500"),
-    ("00662", "富邦NASDAQ"),
-    ("006208", "富邦台50"),
-    ("00878", "國泰永續高股息"),
-    ("00891", "中信關鍵半導體"),
-    ("00919", "群益台灣精選高息"),
-    ("00927", "群益半導體收益"),
-    ("00929", "復華台灣科技優息"),
-)
-
-
-@st.cache_data(ttl=300, show_spinner=False)
-def _etf_quote(code):
-    """最近價與前一日收盤。先上市再上櫃。"""
-    for suffix in (".TW", ".TWO"):
-        try:
-            frame = yf.Ticker(code + suffix).history(period="10d", interval="1d", auto_adjust=False)
-            frame = frame.dropna(subset=["Close"])
-            if len(frame) >= 1:
-                last = float(frame["Close"].iloc[-1])
-                prev = float(frame["Close"].iloc[-2]) if len(frame) >= 2 else last
-                return last, prev, code + suffix
-        except Exception:
-            continue
-    return None
-
-
-@st.cache_data(ttl=86400, show_spinner=False)
-def _etf_holdings(code):
-    """Yahoo Finance 成分股佔比。抓不到就回空清單，不中斷頁面。"""
-    for suffix in (".TW", ".TWO"):
-        try:
-            hold = yf.Ticker(code + suffix).funds_data.top_holdings
-            if hold is None or len(hold) == 0:
-                continue
-            frame = hold.reset_index()
-            sym_col, name_col = frame.columns[0], frame.columns[1]
-            pct_col = "Holding Percent" if "Holding Percent" in frame.columns else frame.columns[-1]
-            rows = []
-            for _, row in frame.iterrows():
-                symbol = str(row[sym_col]).split(".")[0]
-                weight = float(row[pct_col])
-                if weight <= 1.5:
-                    weight *= 100.0
-                rows.append((symbol, str(row[name_col]), weight))
-            if rows:
-                return rows
-        except Exception:
-            continue
-    return []
-
-
-@st.cache_data(ttl=300, show_spinner=False)
-def _etf_ohlc(code, interval):
-    """ETF 日／週／月 K。Yahoo 上市、上櫃都試，再退回官方日K。"""
-    period = {"1d": "2y", "1wk": "5y", "1mo": "10y"}.get(interval, "2y")
-    best_symbol, best = None, None
-    for suffix in (".TW", ".TWO"):
-        try:
-            frame = yf.Ticker(code + suffix).history(
-                period=period, interval=interval, auto_adjust=False)
-            frame = frame.dropna(subset=["Close"])
-            if len(frame) >= 20 and (best is None or len(frame) > len(best)):
-                best_symbol, best = code + suffix, frame
-        except Exception:
-            continue
-    if best is not None:
-        return best_symbol, best
-    if interval == "1d":
-        symbol, frame = get_daily_history(code)
-        if frame is not None and not frame.empty:
-            return symbol, frame
-    return None, pd.DataFrame()
-
-
-def _open_etf(code):
-    st.session_state["etf_code"] = code
-    st.session_state["_etf_q_seen"] = code
-    st.query_params["etf"] = code
-    st.rerun()
-
-
-def _render_etf_detail(code):
-    names = dict(_POPULAR_ETFS)
-    title = names.get(code, code)
-    period_label = st.pills(
-        "週期", ["日K", "週K", "月K"], default="日K", key="etf_tf") or "日K"
-    interval = {"日K": "1d", "週K": "1wk", "月K": "1mo"}[period_label]
-    symbol, frame = _etf_ohlc(code, interval)
-    if frame is None or frame.empty:
-        st.error("這檔 ETF 的行情暫時無法取得。")
-        return
-    view = frame.copy()
-    colors = {
-        "MA5": "#e8a33d", "MA10": "#5aa9c9", "MA20": "#7a8fc7",
-        "MA60": "#9a7bb8", "MA120": "brown", "MA240": "gray",
-    }
-    for name, span in ((k, int(k[2:])) for k in colors):
-        view[name] = view["Close"].rolling(span).mean()
-    enabled = st.pills(
-        "均線", list(colors), default=["MA5", "MA10", "MA20", "MA60"],
-        selection_mode="multi", key="etf_mas",
-        format_func=lambda m: f":{colors[m]}[{m}]") or []
-    last = float(view["Close"].iloc[-1])
-    prev = float(view["Close"].iloc[-2]) if len(view) >= 2 else last
-    change = last - prev
-    pct = change / prev * 100 if prev else 0.0
-    color = "#d32f2f" if change > 0 else "#2e7d32" if change < 0 else "inherit"
-    market = "上市" if str(symbol).endswith(".TW") else "上櫃" if str(symbol).endswith(".TWO") else ""
-    high = float(view["High"].iloc[-1])
-    low = float(view["Low"].iloc[-1])
-    opened = float(view["Open"].iloc[-1])
-    volume = float(view["Volume"].iloc[-1])
-    st.html(
-        f"""
-        <div class="quote-head" aria-label="ETF報價">
-          <span class="stock-name">{_html.escape(str(title))} {_html.escape(str(code))}</span>
-          <span class="big-price" style="color:{color}">{last:,.2f}</span>
-          <span class="chg" style="color:{color}">{change:+,.2f}　{pct:+.2f}%</span>
-        </div>
-        <div class="field-grid">
-          <div><div class="lab">開盤</div><div class="val">{opened:,.2f}</div></div>
-          <div><div class="lab">昨收</div><div class="val">{prev:,.2f}</div></div>
-          <div><div class="lab">最高</div><div class="val">{high:,.2f}</div></div>
-          <div><div class="lab">最低</div><div class="val">{low:,.2f}</div></div>
-          <div><div class="lab">成交量（張）</div><div class="val">{volume / 1000:,.0f}</div></div>
-          <div><div class="lab">{market}・資料日期</div>
-            <div class="val">{view.index[-1].strftime('%Y-%m-%d')}</div></div>
-        </div>
-        """)
-    chart = view.tail(120).copy()
-    chart.index = [str(day)[:10] for day in chart.index]
-    bits = []
-    for ma in enabled:
-        series = chart[ma].dropna()
-        if series.empty:
-            continue
-        ma_last = float(series.iloc[-1])
-        ma_prev = float(series.iloc[-2]) if len(series) > 1 else ma_last
-        if ma_last > ma_prev:
-            arrow, arrow_color = "↑", "#d32f2f"
-        elif ma_last < ma_prev:
-            arrow, arrow_color = "↓", "#2e7d32"
-        else:
-            arrow, arrow_color = "→", "#616161"
-        bits.append(
-            f'<span style="color:{colors[ma]};font-weight:700">{ma} {ma_last:,.2f}'
-            f'<span style="color:{arrow_color}">{arrow}</span></span>')
-    vol_last = float(chart["Volume"].iloc[-1])
-    mv5 = view["Volume"].rolling(5).mean()
-    mv20 = view["Volume"].rolling(20).mean()
-    mv5_txt = f"{float(mv5.iloc[-1]):,.0f}" if pd.notna(mv5.iloc[-1]) else "—"
-    mv20_txt = f"{float(mv20.iloc[-1]):,.0f}" if pd.notna(mv20.iloc[-1]) else "—"
-    vol_legend = f"成交量 {vol_last:,.0f}　MV5 {mv5_txt}　MV20 {mv20_txt}"
-    st.html(
-        '<div style="display:flex;flex-wrap:wrap;gap:0.35rem 0.75rem;font-size:0.92rem">'
-        + "".join(bits) + "</div>"
-        + f'<div style="font-size:0.88rem;margin-top:0.15rem">{vol_legend}</div>')
-    change_pct = (chart["Close"] / chart["Close"].shift(1) - 1) * 100
-    fig = make_subplots(rows=3, cols=1, shared_xaxes=True, vertical_spacing=0.04,
-                        row_heights=[0.62, 0.2, 0.18])
-    fig.add_trace(go.Candlestick(
-        x=chart.index, open=chart["Open"], high=chart["High"],
-        low=chart["Low"], close=chart["Close"], name="K線",
-        increasing=dict(line=dict(color="#d32f2f", width=1.4), fillcolor="#d32f2f"),
-        decreasing=dict(line=dict(color="#2e7d32", width=1.4), fillcolor="#2e7d32"),
-        customdata=list(zip(
-            chart["Open"], chart["High"], chart["Low"], chart["Close"],
-            change_pct.fillna(0), chart["Volume"])),
-        hovertemplate=(
-            "日期 %{x}<br>開盤 %{customdata[0]:,.2f}<br>最高 %{customdata[1]:,.2f}"
-            "<br>最低 %{customdata[2]:,.2f}<br>收盤 %{customdata[3]:,.2f}"
-            "<br>漲跌 %{customdata[4]:+.2f}%"
-            "<br>成交量 %{customdata[5]:,.0f}<extra></extra>")), row=1, col=1)
-    for ma in enabled:
-        fig.add_trace(go.Scatter(
-            x=chart.index, y=chart[ma], name=ma,
-            line=dict(color=colors[ma], width=1.1),
-            hovertemplate=ma + " %{y:.2f}<extra></extra>"), row=1, col=1)
-    vol_colors = ["#d32f2f" if c >= o else "#2e7d32"
-                  for o, c in zip(chart["Open"], chart["Close"])]
-    fig.add_trace(go.Bar(
-        x=chart.index, y=chart["Volume"], marker_color=vol_colors, name="成交量",
-        showlegend=False, hovertemplate="成交量 %{y:,.0f}<extra></extra>"), row=2, col=1)
-    fig.add_trace(go.Scatter(
-        x=chart.index, y=mv5.tail(len(chart)).values, name="MV5",
-        line=dict(color="#5aa9c9", width=1.6), showlegend=False), row=2, col=1)
-    fig.add_trace(go.Scatter(
-        x=chart.index, y=mv20.tail(len(chart)).values, name="MV20",
-        line=dict(color="#e8a33d", width=1.6), showlegend=False), row=2, col=1)
-    dif = view["Close"].ewm(span=12, adjust=False).mean() - view["Close"].ewm(span=26, adjust=False).mean()
-    signal = dif.ewm(span=9, adjust=False).mean()
-    hist = (dif - signal).tail(len(chart))
-    fig.add_trace(go.Bar(
-        x=chart.index, y=hist.values, name="MACD",
-        marker_color=["#d32f2f" if v >= 0 else "#2e7d32" for v in hist],
-        showlegend=False), row=3, col=1)
-    fig.add_trace(go.Scatter(
-        x=chart.index, y=dif.tail(len(chart)).values, name="DIF",
-        line=dict(color="#ffb300", width=1)), row=3, col=1)
-    fig.add_trace(go.Scatter(
-        x=chart.index, y=signal.tail(len(chart)).values, name="訊號線",
-        line=dict(color="#64b5f6", width=1)), row=3, col=1)
-    hi_y, lo_y = float(chart["High"].max()), float(chart["Low"].min())
-    fig.add_annotation(x=chart["High"].idxmax(), y=hi_y, text=f"高 {hi_y:,.2f}",
-                       showarrow=False, font=dict(size=11, color="#d32f2f"),
-                       yshift=10, row=1, col=1)
-    fig.add_annotation(x=chart["Low"].idxmin(), y=lo_y, text=f"低 {lo_y:,.2f}",
-                       showarrow=False, font=dict(size=11, color="#2e7d32"),
-                       yshift=-10, row=1, col=1)
-    fig.add_annotation(text=vol_legend, xref="x domain", yref="y2 domain",
-                       x=0.01, y=0.98, showarrow=False, font=dict(size=11),
-                       xanchor="left")
-    price_pad = max((hi_y - lo_y) * 0.08, hi_y * 0.01)
-    fig.update_layout(
-        height=720, margin=dict(l=4, r=4, t=28, b=4),
-        xaxis_rangeslider_visible=False, hovermode="x unified",
-        legend=dict(orientation="h", y=1.02, x=0, font=dict(size=11)))
-    fig.update_yaxes(range=[lo_y - price_pad, hi_y + price_pad], row=1, col=1)
-    vol_max = float(chart["Volume"].max()) if len(chart) else 1.0
-    fig.update_yaxes(range=[0, vol_max * 1.15 if vol_max else 1], row=2, col=1)
-    fig.update_xaxes(type="category", nticks=5)
-    st.plotly_chart(fig, width="stretch", config={"displayModeBar": False, "scrollZoom": True})
-    st.subheader("成分股佔比")
-    holdings = _etf_holdings(code)
-    if not holdings:
-        st.info("暫時無法取得成分股資料")
-        return
-    labels, weights = [], []
-    table = []
-    for symbol, hold_name, weight in holdings:
-        label = f"{symbol} {hold_name}"
-        labels.append(label)
-        weights.append(weight)
-        table.append({"代號": symbol, "名稱": hold_name, "權重%": round(weight, 2)})
-    pie = go.Figure(go.Pie(labels=labels, values=weights, hole=0.55,
-                           textinfo="label+percent", sort=False))
-    pie.update_layout(height=420, margin=dict(l=4, r=4, t=10, b=4), showlegend=False)
-    st.plotly_chart(pie, width="stretch", config={"displayModeBar": False})
-    st.dataframe(pd.DataFrame(table), hide_index=True, width="stretch")
-    st.caption(
-        f"成分股佔比來源：Yahoo Finance 公開資料，"
-        f"抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M} 台北時間，僅供參考。")
-
-
-if page == "ETF":
-    st.header("ETF")
-    _etf_q = str(st.query_params.get("etf") or "")
-    if _etf_q.isdigit() and st.session_state.get("_etf_q_seen") != _etf_q:
-        st.session_state["etf_code"] = _etf_q
-        st.session_state["_etf_q_seen"] = _etf_q
-    with st.form("etf_search", clear_on_submit=False, border=False):
-        _etf_col, _etf_btn = st.columns([4, 1])
-        _etf_typed = _etf_col.text_input(
-            "ETF 代號",
-            value="",
-            placeholder=f"ETF 代號（目前 {st.session_state.get('etf_code') or '未選'}）",
-            label_visibility="collapsed",
-            icon=":material/search:",
-        )
-        _etf_go = _etf_btn.form_submit_button("查詢", width="stretch")
-    if _etf_go and _etf_typed.strip():
-        _open_etf("".join(ch for ch in _etf_typed if ch.isdigit()) or _etf_typed.strip())
-    st.markdown("**熱門 ETF**")
-    for _code, _name in _POPULAR_ETFS:
-        _q = _etf_quote(_code)
-        _left, _right = st.columns([1, 3])
-        if _left.button(_code, key=f"etf_go_{_code}", width="stretch"):
-            _open_etf(_code)
-        if _q:
-            _last, _prev, _ = _q
-            _pct = (_last / _prev - 1) * 100 if _prev else 0.0
-            _c = "#d32f2f" if _pct > 0 else "#2e7d32" if _pct < 0 else "inherit"
-            _right.html(
-                f"<div><b>{_name}</b>　{_last:,.2f}　"
-                f"<span style='color:{_c}'>{_pct:+.2f}%</span></div>")
-        else:
-            _right.write(_name)
-    if st.session_state.get("etf_code"):
-        st.divider()
-        _render_etf_detail(st.session_state["etf_code"])
-    st.caption("上市ETF依名稱分類。點代號看報價、技術分析與成分股佔比。一檔可能同時出現在多個分類。官方公開資料，僅供參考。")
+if page == "ETF分類":
+    st.header("ETF分類")
+    st.caption("上市ETF依名稱關鍵字分類，一檔可能同時出現在多個分類，分類檔數加總會超過全部。官方公開資料，抓取時間見頁面重新整理，僅供參考。")
     _cat = st.selectbox("分類", ["全部","高股息","台股大盤","美股","債券","槓桿反向","半導體科技","主動式","日本","中國港股","印度","ESG永續","REIT不動產","商品原物料"])
     try:
         _r = _fetch_json("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL") or []
@@ -2920,11 +2545,22 @@ if page == "ETF":
                 _fig.update_layout(height=480,margin=dict(l=2,r=2,t=2,b=2)); st.plotly_chart(_fig,width="stretch",config={"displayModeBar":False})
                 st.caption(f"方塊大小＝成交值，紅漲綠跌。來源：證交所公開資料，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M} 台北時間，僅供參考，非投資建議。")
         st.dataframe(pd.DataFrame([{"代號":x["Code"],"名稱":x["Name"],"收盤":x.get("ClosingPrice"),"成交量":x.get("TradeVolume")} for x in _rows]), hide_index=True, width="stretch")
-        if _rows:
-            _pick = st.selectbox(
-                "分類裡的 ETF", [f"{x['Code']} {x['Name']}" for x in _rows], key="etf_pick")
-            if _pick and st.button("看這檔", key="etf_open_listed", width="stretch"):
-                _open_etf(_pick.split()[0])
+        _pick=st.selectbox("點選 ETF 看成分股佔比",[f"{x['Code']} {x['Name']}" for x in _rows],key="etf_pick")
+        if _pick:
+            _code=_pick.split()[0]
+            try:
+                _hold=yf.Ticker(_code+".TW").funds_data.top_holdings
+            except Exception:
+                _hold=None
+            if _hold is not None and len(_hold):
+                _h=_hold.reset_index(); _h.columns=["代號","名稱","佔比"][:len(_h.columns)]
+                _fig=go.Figure(go.Bar(x=_h["佔比"]*100,y=_h["名稱"],orientation="h",marker_color="#e53935"))
+                _fig.update_layout(height=420,margin=dict(l=4,r=4,t=10,b=4),xaxis_title="佔比 %",yaxis=dict(autorange="reversed"))
+                st.plotly_chart(_fig,width="stretch",config={"displayModeBar":False})
+                st.dataframe(_h,hide_index=True,width="stretch")
+                st.caption(f"成分股佔比來源：Yahoo Finance公開資料，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M} 台北時間，僅供參考，非投資建議。")
+            else:
+                st.info("這檔 ETF 目前抓不到公開成分股佔比資料，不編造。")
     except Exception:
         st.info("資料暫時無法取得")
 
@@ -3525,7 +3161,7 @@ if page == "加密貨幣":
         st.session_state["stock_code"] = _sel; st.session_state["page_choice"] = "個股概況"; st.rerun()
     if _b[1].button("模擬交易", width="stretch"):
         st.session_state["stock_code"] = _sel; st.session_state["page_choice"] = "模擬交易"; st.rerun()
-    with st.expander("加密貨幣熱力圖（24小時）（點選開合）", expanded=False):
+    with st.expander("加密貨幣熱力圖（24小時）（點選開合）", expanded=True):
         if _tick:
             _labels=[];_vals=[];_cols=[]
             for _coin,_cname in _coins:
@@ -3548,7 +3184,7 @@ if page == "加密貨幣":
         if _cc[1].button("看K線", key=f"crypto_k_{_coin}", width="stretch"):
             st.session_state["stock_code"] = _coin; st.session_state["page_choice"] = "個股概況"; st.rerun()
     st.subheader("常用功能")
-    _funcs = [("現貨行情","加密貨幣"),("模擬交易","模擬交易"),("選股器","選股器"),("ETF","ETF"),("大盤總覽","大盤總覽"),("資金管理","資金管理")]
+    _funcs = [("現貨行情","加密貨幣"),("模擬交易","模擬交易"),("選股器","選股器"),("ETF分類","ETF分類"),("大盤總覽","大盤總覽"),("資金管理","資金管理")]
     _fc = st.columns(3)
     for _i, (_label, _target) in enumerate(_funcs):
         if _fc[_i % 3].button(_label, key=f"crypto_func_{_label}", width="stretch"):
@@ -3710,15 +3346,6 @@ if page == "個股概況":
             _lc1, _lc2 = st.columns(2)
             if _lc1.button("登出", width="stretch"):
                 st.logout()
-            _my_data = {"email": _user_email,
-                        "favorites": st.session_state.get("watchlist", []),
-                        "notes": {k[5:]: v for k, v in st.session_state.items()
-                                  if k.startswith("note_") and v},
-                        "alarms": st.session_state.get("price_alarms", {})}
-            st.download_button("下載我的資料（JSON）",
-                               data=json.dumps(_my_data, ensure_ascii=False, indent=2, default=str),
-                               file_name="my_data.json", mime="application/json",
-                               width="stretch")
             if _lc2.button("刪除我的全部資料", width="stretch"):
                 from urllib.parse import quote as _q
                 _del = _db_request("DELETE", f"user_data?email=eq.{_q(_user_email)}")
@@ -3736,95 +3363,69 @@ if page == "個股概況":
             st.caption("用 Google 帳號登入後，最愛、筆記、鬧鈴跨裝置同步。"
                        "只保存 email、最愛、筆記與鬧鈴，不保存密碼、不賣資料。"
                        "未滿 18 歲請在家長或監護人同意下使用。")
-            st.caption("蒐集者：J台股看盤（個人開發者）｜目的：跨裝置同步｜資料：Email、最愛、筆記、鬧鈴｜"
-                       "存放：Supabase（可能位於境外）｜你可隨時下載或刪除｜不登入不影響看盤功能。"
-                       "完整告知事項見頁尾「說明與政策」。")
-            _consent = st.checkbox("我已閱讀個人資料蒐集告知事項與隱私權政策，並同意保存上述資料")
+            _consent = st.checkbox("我同意隱私權政策（見頁尾）並同意保存上述資料")
             if st.button("使用 Google 登入", width="stretch", disabled=not _consent):
                 try:
                     st.login("google")
                 except Exception:
                     st.error("登入暫時無法開始，請稍後再試。")
 
+    with st.expander("說明與政策（資料來源・隱私・條款・Cookie）", expanded=False):
+        st.caption(
+            "本系統為財務金融與Python學習用途，"
+            "不構成投資建議。交易費率請依商品與券商調整。"
+            "實際費用取整、價格跳動單位、流動性及"
+            "成交結果可能與試算不同。"
+        )
+        st.caption(
+            "資料來源：日K優先使用 Yahoo Finance，無法取得時使用證交所／櫃買中心公開資料；"
+            "三大法人、融資融券、月營收與選股器為證交所／櫃買中心官方公開資料。"
+            "週K、月K與分K為 Yahoo Finance。"
+        )
 
-# =========================
-# 說明與政策：每一頁都顯示（免責・資料來源・隱私・條款・Cookie）
-# =========================
-_CONTACT_URL = "https://github.com/jasper065326-ai/stock-risk-app/issues"
-if page != "個股概況":
-    st.divider()
-st.caption("資料僅供參考，不構成投資建議，也不保證獲利。資料可能延遲或有誤，請以交易所公告為準。")
-with st.expander("說明與政策（資料來源・隱私・條款・Cookie）", expanded=False):
-    st.caption(
-        "本系統為財務金融與Python學習用途，"
-        "不構成投資建議，本站並非證券投資顧問事業，不提供個別買賣推介。"
-        "交易費率請依商品與券商調整。"
-        "實際費用取整、價格跳動單位、流動性及"
-        "成交結果可能與試算不同。"
-    )
-    st.caption(
-        "資料來源：日K優先使用 Yahoo Finance，無法取得時使用臺灣證券交易所／證券櫃檯買賣中心公開資料；"
-        "三大法人、融資融券、月營收、指數與選股器為證交所／櫃買中心官方公開資料（政府資料開放授權）。"
-        "週K、月K與分K為 Yahoo Finance；加密貨幣行情為 OKX 公開 API；新聞標題與連結來自 Google News，"
-        "內容著作權屬原媒體所有，本站只顯示標題並連回原文。"
-        "各資料之著作權與使用條款屬原提供者，本站為免費、非商業用途，不轉售資料。"
-    )
+        st.markdown("**隱私權政策**")
+        st.write(
+            "未登入使用時，本站不收集姓名、電話、Email 等個人資料；"
+            "我的最愛寫在網址參數中由你自行保存，筆記與鬧鈴只存在本次瀏覽。"
+            "若你使用 Google 登入，本站僅保存你的 Email、我的最愛、投資筆記與鬧鈴，"
+            "用於跨裝置同步，存放在 Supabase 資料庫，不保存密碼、不出售資料；"
+            "你可在「登入／我的帳號」隨時刪除全部保存資料。"
+            "行情資料來自臺灣證券交易所、證券櫃檯買賣中心公開資料與 Yahoo Finance，"
+            "新聞標題來自 Google News，登入服務由 Google 提供。"
+            "未滿 18 歲使用者請在家長或監護人同意下使用。"
+            "其他疑問請透過網站公告的聯絡方式提出（聯絡方式待填寫）。"
+        )
+        st.markdown("**服務條款與退款政策**")
+        st.write(
+            "本站為免費資訊工具，所有行情與分析僅供參考，不構成投資建議，"
+            "不保證獲利，投資決策與損益由使用者自行承擔。"
+            "資料可能延遲或有誤，請以證交所／櫃買中心公告為準。"
+            "本站目前完全免費、無付費方案、無隱藏費用，因此無退款事項；"
+            "未來若推出付費功能，將事先公告價格與退款方式，經你同意才收費。"
+            "本站沒有電子報或訂閱推播，因此無取消訂閱事項。"
+        )
+        st.markdown("**Cookie 政策**")
+        st.write(
+            "本站只使用維持網站運作的必要 Cookie（例如記住本次瀏覽狀態），"
+            "不使用廣告追蹤 Cookie。第三方服務僅有網站託管（Streamlit）"
+            "與行情資料來源（證交所、櫃買中心、Yahoo Finance），"
+            "已檢查其用途與本站功能直接相關。你可在瀏覽器設定中封鎖 Cookie，"
+            "但部分功能可能無法正常運作。"
+        )
+        st.caption("營運者資訊：待填寫（正式營運前補上名稱與聯絡方式）｜字型使用系統字型，標誌為本站自有圖檔")
 
-    st.markdown("**隱私權政策與個人資料蒐集告知事項（依個人資料保護法第 8 條）**")
-    st.markdown(f"""
-未登入使用時，本站不收集姓名、電話、Email 等個人資料；我的最愛寫在網址參數中由你自行保存，筆記與鬧鈴只存在本次瀏覽。
-以下為你選擇用 Google 登入時的告知事項：
 
-1. **蒐集者名稱**：J台股看盤（個人開發者，非營利、非證券業者）。
-2. **蒐集目的**：跨裝置同步你的設定（法定特定目的：○九○ 消費者、客戶管理與服務；一三五 資（通）訊服務；一三六 資（通）訊與資料庫管理）。不做行銷、不出售、不做個人化廣告。
-3. **個人資料類別**：C001 辨識個人者（Google 帳號 Email），以及你自行輸入的我的最愛、投資筆記與價格鬧鈴。不保存密碼、姓名、電話或身分證字號。
-4. **利用期間、地區、對象及方式**：
-   - 期間：保存到你刪除資料或停止使用為止。
-   - 地區：資料存放在 Supabase 雲端資料庫，伺服器可能位於臺灣境外；登入驗證由 Google 提供。
-   - 對象：僅限本站營運者，以及受託處理的服務商（Supabase、Google、Streamlit）。
-   - 方式：以加密連線傳輸，只用於載入與同步你的設定。
-5. **你的權利與行使方式（個資法第 3 條）**：
-   - 查詢、閱覽、製給複製本：在「個股概況」頁的「登入／我的帳號」按「下載我的資料」。
-   - 刪除、停止蒐集處理利用：在同一處按「刪除我的全部資料」，或直接登出不再使用。
-   - 補充或更正：直接在網站修改最愛、筆記與鬧鈴，資料會自動更新。
-   - 其他請求：請到 [GitHub Issues]({_CONTACT_URL}) 提出。
-6. **不提供的影響**：你可以自由選擇不登入，所有看盤與試算功能都照常可用，只是無法跨裝置同步最愛、筆記與鬧鈴。
 
-**資料安全**：資料庫金鑰只放在伺服器端設定，不寫在程式碼中；每個帳號只能讀寫自己的資料。若發生資料外洩等事故，將在查明後以網站公告通知。
 
-未滿 18 歲使用者請在家長或監護人同意下使用。本政策如有修改，將於本頁更新公告。
-""")
-    st.markdown("**服務條款與退款政策**")
-    st.write(
-        "本站為免費資訊工具，所有行情與分析僅供參考，不構成投資建議，"
-        "不保證獲利，投資決策與損益由使用者自行承擔。"
-        "資料可能延遲或有誤，請以證交所／櫃買中心公告為準；本站不對資料錯誤、延遲或中斷造成的損失負責。"
-        "模擬交易與鬧鈴不會真的下單。"
-        "本站目前完全免費、無付費方案、無隱藏費用，因此無退款事項；"
-        "未來若推出付費功能，將事先公告價格與退款方式，經你同意才收費。"
-        "本站沒有電子報或訂閱推播，因此無取消訂閱事項。"
-        "請勿以自動程式大量存取本站。本站程式碼以 MIT 授權開源（見 GitHub 上的 LICENSE）；市場資料的權利屬各原提供者，不在 MIT 授權範圍內。"
-    )
-    st.markdown("**Cookie 政策**")
-    st.write(
-        "本站只使用維持網站運作的必要 Cookie（例如記住本次瀏覽狀態與登入狀態），"
-        "不使用廣告追蹤 Cookie。第三方服務包含網站託管（Streamlit）、"
-        "Google 登入、Supabase 資料庫，以及行情資料來源（證交所、櫃買中心、Yahoo Finance、OKX、Google News），"
-        "已檢查其用途與本站功能直接相關。你可在瀏覽器設定中封鎖 Cookie，"
-        "但部分功能（例如登入）可能無法正常運作。"
-    )
-    st.caption("營運者：J台股看盤 個人開發者（非商業、非證券業者）｜聯絡方式：GitHub Issues｜"
-               "字型使用系統字型，標誌為本站自有圖檔｜政策更新日期：2026-12-14")
-
-# 雲端同步：最愛/筆記/鬧鈴有變更時才寫入（每一頁都會同步，不只個股概況）
-if (_user_email and st.session_state.get("cloud_loaded_for") == _user_email
-        and st.session_state.get("cloud_deleted_for") != _user_email):
-    _sync_state = json.dumps({
-        "f": st.session_state.get("watchlist", []),
-        "n": {k: v for k, v in st.session_state.items()
-              if k.startswith("note_") and v},
-        "a": st.session_state.get("price_alarms", {}),
-    }, sort_keys=True, ensure_ascii=False)
-    if st.session_state.get("cloud_last_sync") != _sync_state:
-        _db_save(_user_email)
-        st.session_state["cloud_last_sync"] = _sync_state
+    # 雲端同步：最愛/筆記/鬧鈴有變更時才寫入
+    if (_user_email and st.session_state.get("cloud_loaded_for") == _user_email
+            and st.session_state.get("cloud_deleted_for") != _user_email):
+        _sync_state = json.dumps({
+            "f": st.session_state.get("watchlist", []),
+            "n": {k: v for k, v in st.session_state.items()
+                  if k.startswith("note_") and v},
+            "a": st.session_state.get("price_alarms", {}),
+        }, sort_keys=True, ensure_ascii=False)
+        if st.session_state.get("cloud_last_sync") != _sync_state:
+            _db_save(_user_email)
+            st.session_state["cloud_last_sync"] = _sync_state
