@@ -6,6 +6,8 @@ import math
 import time
 from plotly.subplots import make_subplots
 import json
+import re
+import html as _html
 import requests
 from urllib.request import Request, urlopen
 from concurrent.futures import ThreadPoolExecutor
@@ -1082,9 +1084,23 @@ if _show_search:
             placeholder=f"代號（目前 {st.session_state['stock_code']}）",
             label_visibility="collapsed",
             icon=":material/search:",
+            max_chars=12,
         )
         submitted = button_col.form_submit_button("查詢", width="stretch")
 
+# 安全：代號只允許英數與 . - ^，長度 1~12；同一瀏覽每分鐘最多查 30 次，避免被拿來大量打官方 API
+_CODE_RE = re.compile(r"^[A-Z0-9.^-]{1,12}$")
+if submitted and typed.strip():
+    _now = time.time()
+    _hits = [t for t in st.session_state.get("_search_hits", []) if _now - t < 60]
+    if not _CODE_RE.match(typed.strip().upper()):
+        st.warning("代號格式不正確，只能輸入英文字母、數字、. - ^（最多 12 字）。")
+        submitted = False
+    elif len(_hits) >= 30:
+        st.warning("查詢太頻繁，請稍等一分鐘再試。")
+        submitted = False
+    else:
+        st.session_state["_search_hits"] = _hits + [_now]
 if submitted and typed.strip():
     st.session_state["stock_code"] = typed.strip().upper()
     st.session_state["fav_pills"] = (
@@ -1158,7 +1174,7 @@ if _show_quote:
     st.html(
     f"""
     <div class="quote-head" aria-label="最後資料報價">
-      <span class="stock-name">{display_name if display_name != shown_code else ""} {shown_code}</span>
+      <span class="stock-name">{_html.escape(str(display_name)) if display_name != shown_code else ""} {_html.escape(str(shown_code))}</span>
       <span class="big-price" style="color:{direction_color}">{_fp(latest_price)}</span>
       <span class="chg" style="color:{direction_color}">{_fp(change)}　{change_pct:+.2f}%</span>
     </div>
@@ -1267,7 +1283,7 @@ if page == "大盤總覽":
         _l_v = "—" if _close_only else f"{float(_idx['Low'].iloc[-1]):,.2f}"
         st.html(f"""
         <div class="quote-head">
-          <span class="stock-name">{_idx_name}</span>
+          <span class="stock-name">{_html.escape(str(_idx_name))}</span>
           <span class="big-price" style="color:{_color}">{_last:,.2f}</span>
           <span class="chg" style="color:{_color}">{_chg:+,.2f}　{_pct:+.2f}%</span>
         </div>
@@ -2690,7 +2706,7 @@ def _render_etf_detail(code):
     st.html(
         f"""
         <div class="quote-head" aria-label="ETF報價">
-          <span class="stock-name">{title} {code}</span>
+          <span class="stock-name">{_html.escape(str(title))} {_html.escape(str(code))}</span>
           <span class="big-price" style="color:{color}">{last:,.2f}</span>
           <span class="chg" style="color:{color}">{change:+,.2f}　{pct:+.2f}%</span>
         </div>

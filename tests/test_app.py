@@ -117,3 +117,19 @@ def test_pdpa_article8_notice_items():
     for s_ in ["蒐集者名稱", "蒐集目的", "個人資料類別", "利用期間、地區、對象及方式",
                "你的權利與行使方式", "不提供的影響", "下載我的資料", "刪除我的全部資料"]:
         assert s_ in src, s_
+
+def test_security_input_check_and_escape():
+    assert "_CODE_RE = re.compile" in src
+    assert "max_chars=12" in src
+    assert "查詢太頻繁" in src
+    assert "_html.escape(str(display_name))" in src
+    import re as _re
+    rx = _re.compile(r"^[A-Z0-9.^-]{1,12}$")
+    for ok in ["2330", "0050", "AAPL", "BTC-USD", "^TWII", "2330.TW"]:
+        assert rx.match(ok), ok
+    for bad in ["<SCRIPT>", "A B", "2330\"", "X" * 13, ""]:
+        assert not rx.match(bad), bad
+
+def test_secrets_not_tracked():
+    import pathlib as _p
+    assert ".streamlit/secrets.toml" in _p.Path(".gitignore").read_text(encoding="utf-8")
