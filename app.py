@@ -2665,7 +2665,7 @@ if page == "ETF分類":
             return any(k in n for k in ["台灣50","台股","加權"])
         _rows=sorted([x for x in _rows if _match(x.get("Name","")) and (not _q or _q in x.get("Code","") or _q in x.get("Name",""))],key=lambda x:x.get("Code",""))
         st.write(f"{_cat}：{len(_rows)}檔")
-        with st.expander("ETF熱力圖（成交值前 40）（點選開合）", expanded=False):
+        with st.expander("ETF熱力圖（成交值前 40）（點選開合）", expanded=True):
             _top=sorted(_rows,key=lambda x:_num(x.get("TradeValue")) or 0,reverse=True)[:40]
             if _top:
                 _chg=[((_num(x.get("ClosingPrice")) or 0)/((_num(x.get("ClosingPrice")) or 0)-(_num(x.get("Change")) or 0))-1)*100 if ((_num(x.get("ClosingPrice")) or 0)-(_num(x.get("Change")) or 0)) else 0 for x in _top]
