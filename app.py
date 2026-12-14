@@ -105,8 +105,8 @@ _tc.title("J台股看盤")
 if _rc.button("🔄 重新整理"):
     st.cache_data.clear()
     st.rerun()
-_NAV_PAGES = ["大盤總覽", "加密貨幣", "個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "選股器", "ETF分類", "資金管理", "模擬交易"]
-_OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報"}
+_NAV_PAGES = ["大盤總覽", "加密貨幣", "個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "選股器", "ETF", "資金管理", "模擬交易"]
+_OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報", "ETF分類": "ETF"}
 if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
     st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
 if st.session_state.get("page_choice") not in _NAV_PAGES:
@@ -1411,7 +1411,17 @@ if page in ["個股概況", "技術分析"]:
                             fillcolor="#d32f2f"),
             decreasing=dict(line=dict(color="#2e7d32", width=1.4),
                             fillcolor="#2e7d32"),
-            name="K線"
+            name="K線",
+            customdata=list(zip(
+                chart_data["Open"], chart_data["High"], chart_data["Low"],
+                chart_data["Close"],
+                ((chart_data["Close"] / chart_data["Close"].shift(1) - 1) * 100).fillna(0),
+                chart_data["Volume"])),
+            hovertemplate=(
+                "日期 %{x}<br>開盤 %{customdata[0]:,.2f}<br>最高 %{customdata[1]:,.2f}"
+                "<br>最低 %{customdata[2]:,.2f}<br>收盤 %{customdata[3]:,.2f}"
+                "<br>漲跌 %{customdata[4]:+.2f}%"
+                "<br>成交量 %{customdata[5]:,.0f}<extra></extra>")
         ),
         row=1,
         col=1
@@ -1432,7 +1442,8 @@ if page in ["個股概況", "技術分析"]:
                 x=chart_data.index,
                 y=chart_data[ma],
                 name=ma,
-                line=dict(color=ma_colors[ma], width=1.1)
+                line=dict(color=ma_colors[ma], width=1.1),
+                hovertemplate=ma + " %{y:.2f}<extra></extra>"
             ),
             row=1,
             col=1
@@ -1452,7 +1463,8 @@ if page in ["個股概況", "技術分析"]:
             y=chart_data["Volume"],
             marker_color=volume_colors,
             name="成交量",
-            showlegend=False
+            showlegend=False,
+            hovertemplate="成交量 %{y:,.0f}<extra></extra>"
         ),
         row=2,
         col=1
@@ -1586,7 +1598,13 @@ if page in ["個股概況", "技術分析"]:
     if _is_tech:
         fig.update_yaxes(nticks=5, row=_macd_row, col=1)
     # Panel labels inside the plot instead of subplot titles.
-    _panel_labels = [(2, "成交量")] + ([(3, "KD"), (4, "MACD")] if _is_tech else [])
+    _mv5_now = df["Volume"].rolling(5).mean()
+    _mv20_now = df["Volume"].rolling(20).mean()
+    _vol_now = float(chart_data["Volume"].iloc[-1])
+    _mv5_txt = f"{float(_mv5_now.iloc[-1]):,.0f}" if pd.notna(_mv5_now.iloc[-1]) else "—"
+    _mv20_txt = f"{float(_mv20_now.iloc[-1]):,.0f}" if pd.notna(_mv20_now.iloc[-1]) else "—"
+    _vol_legend = f"成交量 {_vol_now:,.0f}　MV5 {_mv5_txt}　MV20 {_mv20_txt}"
+    _panel_labels = [(2, _vol_legend)] + ([(3, "KD"), (4, "MACD")] if _is_tech else [])
     for row, label in _panel_labels:
         axis = "y" if row == 1 else f"y{row}"
         fig.add_annotation(text=label, xref="x domain", yref=f"{axis} domain",
@@ -1711,6 +1729,38 @@ if page in ["個股概況", "技術分析"]:
         fig.update_layout(dragmode=False)
         _chart_config = {"displayModeBar": True, "scrollZoom": True,
                          "doubleClick": "reset"}
+    _hi_y = float(chart_data["High"].max())
+    _lo_y = float(chart_data["Low"].min())
+    fig.add_annotation(x=chart_data["High"].idxmax(), y=_hi_y,
+                       text=f"高 {_hi_y:,.2f}", showarrow=False,
+                       font=dict(size=11, color="#d32f2f"), yshift=10,
+                       row=1, col=1)
+    fig.add_annotation(x=chart_data["Low"].idxmin(), y=_lo_y,
+                       text=f"低 {_lo_y:,.2f}", showarrow=False,
+                       font=dict(size=11, color="#2e7d32"), yshift=-10,
+                       row=1, col=1)
+    _ma_bits = []
+    for _ma in show_ma:
+        if _ma not in chart_data.columns:
+            continue
+        _s = chart_data[_ma].dropna()
+        if _s.empty:
+            continue
+        _last_ma = float(_s.iloc[-1])
+        _prev_ma = float(_s.iloc[-2]) if len(_s) > 1 else _last_ma
+        if _last_ma > _prev_ma:
+            _arrow, _ac = "↑", "#d32f2f"
+        elif _last_ma < _prev_ma:
+            _arrow, _ac = "↓", "#2e7d32"
+        else:
+            _arrow, _ac = "→", "#616161"
+        _ma_bits.append(
+            f'<span style="color:{ma_colors[_ma]};font-weight:700">{_ma} {_last_ma:,.2f}'
+            f'<span style="color:{_ac}">{_arrow}</span></span>')
+    st.html(
+        '<div style="display:flex;flex-wrap:wrap;gap:0.35rem 0.75rem;font-size:0.92rem">'
+        + "".join(_ma_bits) + "</div>"
+        + f'<div style="font-size:0.88rem;margin-top:0.15rem">{_vol_legend}</div>')
     st.plotly_chart(fig, width="stretch", config=_chart_config)
 
 
@@ -2521,9 +2571,291 @@ if page == "選股器":
 # =========================
 # 4. 技術分析判讀
 # =========================
-if page == "ETF分類":
-    st.header("ETF分類")
-    st.caption("上市ETF依名稱關鍵字分類，一檔可能同時出現在多個分類，分類檔數加總會超過全部。官方公開資料，抓取時間見頁面重新整理，僅供參考。")
+_POPULAR_ETFS = (
+    ("0050", "元大台灣50"),
+    ("0056", "元大高股息"),
+    ("00646", "元大標普500"),
+    ("00662", "富邦NASDAQ"),
+    ("006208", "富邦台50"),
+    ("00878", "國泰永續高股息"),
+    ("00891", "中信關鍵半導體"),
+    ("00919", "群益台灣精選高息"),
+    ("00927", "群益半導體收益"),
+    ("00929", "復華台灣科技優息"),
+)
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _etf_quote(code):
+    """最近價與前一日收盤。先上市再上櫃。"""
+    for suffix in (".TW", ".TWO"):
+        try:
+            frame = yf.Ticker(code + suffix).history(period="10d", interval="1d", auto_adjust=False)
+            frame = frame.dropna(subset=["Close"])
+            if len(frame) >= 1:
+                last = float(frame["Close"].iloc[-1])
+                prev = float(frame["Close"].iloc[-2]) if len(frame) >= 2 else last
+                return last, prev, code + suffix
+        except Exception:
+            continue
+    return None
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def _etf_holdings(code):
+    """Yahoo Finance 成分股佔比。抓不到就回空清單，不中斷頁面。"""
+    for suffix in (".TW", ".TWO"):
+        try:
+            hold = yf.Ticker(code + suffix).funds_data.top_holdings
+            if hold is None or len(hold) == 0:
+                continue
+            frame = hold.reset_index()
+            sym_col, name_col = frame.columns[0], frame.columns[1]
+            pct_col = "Holding Percent" if "Holding Percent" in frame.columns else frame.columns[-1]
+            rows = []
+            for _, row in frame.iterrows():
+                symbol = str(row[sym_col]).split(".")[0]
+                weight = float(row[pct_col])
+                if weight <= 1.5:
+                    weight *= 100.0
+                rows.append((symbol, str(row[name_col]), weight))
+            if rows:
+                return rows
+        except Exception:
+            continue
+    return []
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _etf_ohlc(code, interval):
+    """ETF 日／週／月 K。Yahoo 上市、上櫃都試，再退回官方日K。"""
+    period = {"1d": "2y", "1wk": "5y", "1mo": "10y"}.get(interval, "2y")
+    best_symbol, best = None, None
+    for suffix in (".TW", ".TWO"):
+        try:
+            frame = yf.Ticker(code + suffix).history(
+                period=period, interval=interval, auto_adjust=False)
+            frame = frame.dropna(subset=["Close"])
+            if len(frame) >= 20 and (best is None or len(frame) > len(best)):
+                best_symbol, best = code + suffix, frame
+        except Exception:
+            continue
+    if best is not None:
+        return best_symbol, best
+    if interval == "1d":
+        symbol, frame = get_daily_history(code)
+        if frame is not None and not frame.empty:
+            return symbol, frame
+    return None, pd.DataFrame()
+
+
+def _open_etf(code):
+    st.session_state["etf_code"] = code
+    st.session_state["_etf_q_seen"] = code
+    st.query_params["etf"] = code
+    st.rerun()
+
+
+def _render_etf_detail(code):
+    names = dict(_POPULAR_ETFS)
+    title = names.get(code, code)
+    period_label = st.pills(
+        "週期", ["日K", "週K", "月K"], default="日K", key="etf_tf") or "日K"
+    interval = {"日K": "1d", "週K": "1wk", "月K": "1mo"}[period_label]
+    symbol, frame = _etf_ohlc(code, interval)
+    if frame is None or frame.empty:
+        st.error("這檔 ETF 的行情暫時無法取得。")
+        return
+    view = frame.copy()
+    colors = {
+        "MA5": "#e8a33d", "MA10": "#5aa9c9", "MA20": "#7a8fc7",
+        "MA60": "#9a7bb8", "MA120": "brown", "MA240": "gray",
+    }
+    for name, span in ((k, int(k[2:])) for k in colors):
+        view[name] = view["Close"].rolling(span).mean()
+    enabled = st.pills(
+        "均線", list(colors), default=["MA5", "MA10", "MA20", "MA60"],
+        selection_mode="multi", key="etf_mas",
+        format_func=lambda m: f":{colors[m]}[{m}]") or []
+    last = float(view["Close"].iloc[-1])
+    prev = float(view["Close"].iloc[-2]) if len(view) >= 2 else last
+    change = last - prev
+    pct = change / prev * 100 if prev else 0.0
+    color = "#d32f2f" if change > 0 else "#2e7d32" if change < 0 else "inherit"
+    market = "上市" if str(symbol).endswith(".TW") else "上櫃" if str(symbol).endswith(".TWO") else ""
+    high = float(view["High"].iloc[-1])
+    low = float(view["Low"].iloc[-1])
+    opened = float(view["Open"].iloc[-1])
+    volume = float(view["Volume"].iloc[-1])
+    st.html(
+        f"""
+        <div class="quote-head" aria-label="ETF報價">
+          <span class="stock-name">{title} {code}</span>
+          <span class="big-price" style="color:{color}">{last:,.2f}</span>
+          <span class="chg" style="color:{color}">{change:+,.2f}　{pct:+.2f}%</span>
+        </div>
+        <div class="field-grid">
+          <div><div class="lab">開盤</div><div class="val">{opened:,.2f}</div></div>
+          <div><div class="lab">昨收</div><div class="val">{prev:,.2f}</div></div>
+          <div><div class="lab">最高</div><div class="val">{high:,.2f}</div></div>
+          <div><div class="lab">最低</div><div class="val">{low:,.2f}</div></div>
+          <div><div class="lab">成交量（張）</div><div class="val">{volume / 1000:,.0f}</div></div>
+          <div><div class="lab">{market}・資料日期</div>
+            <div class="val">{view.index[-1].strftime('%Y-%m-%d')}</div></div>
+        </div>
+        """)
+    chart = view.tail(120).copy()
+    chart.index = [str(day)[:10] for day in chart.index]
+    bits = []
+    for ma in enabled:
+        series = chart[ma].dropna()
+        if series.empty:
+            continue
+        ma_last = float(series.iloc[-1])
+        ma_prev = float(series.iloc[-2]) if len(series) > 1 else ma_last
+        if ma_last > ma_prev:
+            arrow, arrow_color = "↑", "#d32f2f"
+        elif ma_last < ma_prev:
+            arrow, arrow_color = "↓", "#2e7d32"
+        else:
+            arrow, arrow_color = "→", "#616161"
+        bits.append(
+            f'<span style="color:{colors[ma]};font-weight:700">{ma} {ma_last:,.2f}'
+            f'<span style="color:{arrow_color}">{arrow}</span></span>')
+    vol_last = float(chart["Volume"].iloc[-1])
+    mv5 = view["Volume"].rolling(5).mean()
+    mv20 = view["Volume"].rolling(20).mean()
+    mv5_txt = f"{float(mv5.iloc[-1]):,.0f}" if pd.notna(mv5.iloc[-1]) else "—"
+    mv20_txt = f"{float(mv20.iloc[-1]):,.0f}" if pd.notna(mv20.iloc[-1]) else "—"
+    vol_legend = f"成交量 {vol_last:,.0f}　MV5 {mv5_txt}　MV20 {mv20_txt}"
+    st.html(
+        '<div style="display:flex;flex-wrap:wrap;gap:0.35rem 0.75rem;font-size:0.92rem">'
+        + "".join(bits) + "</div>"
+        + f'<div style="font-size:0.88rem;margin-top:0.15rem">{vol_legend}</div>')
+    change_pct = (chart["Close"] / chart["Close"].shift(1) - 1) * 100
+    fig = make_subplots(rows=3, cols=1, shared_xaxes=True, vertical_spacing=0.04,
+                        row_heights=[0.62, 0.2, 0.18])
+    fig.add_trace(go.Candlestick(
+        x=chart.index, open=chart["Open"], high=chart["High"],
+        low=chart["Low"], close=chart["Close"], name="K線",
+        increasing=dict(line=dict(color="#d32f2f", width=1.4), fillcolor="#d32f2f"),
+        decreasing=dict(line=dict(color="#2e7d32", width=1.4), fillcolor="#2e7d32"),
+        customdata=list(zip(
+            chart["Open"], chart["High"], chart["Low"], chart["Close"],
+            change_pct.fillna(0), chart["Volume"])),
+        hovertemplate=(
+            "日期 %{x}<br>開盤 %{customdata[0]:,.2f}<br>最高 %{customdata[1]:,.2f}"
+            "<br>最低 %{customdata[2]:,.2f}<br>收盤 %{customdata[3]:,.2f}"
+            "<br>漲跌 %{customdata[4]:+.2f}%"
+            "<br>成交量 %{customdata[5]:,.0f}<extra></extra>")), row=1, col=1)
+    for ma in enabled:
+        fig.add_trace(go.Scatter(
+            x=chart.index, y=chart[ma], name=ma,
+            line=dict(color=colors[ma], width=1.1),
+            hovertemplate=ma + " %{y:.2f}<extra></extra>"), row=1, col=1)
+    vol_colors = ["#d32f2f" if c >= o else "#2e7d32"
+                  for o, c in zip(chart["Open"], chart["Close"])]
+    fig.add_trace(go.Bar(
+        x=chart.index, y=chart["Volume"], marker_color=vol_colors, name="成交量",
+        showlegend=False, hovertemplate="成交量 %{y:,.0f}<extra></extra>"), row=2, col=1)
+    fig.add_trace(go.Scatter(
+        x=chart.index, y=mv5.tail(len(chart)).values, name="MV5",
+        line=dict(color="#5aa9c9", width=1.6), showlegend=False), row=2, col=1)
+    fig.add_trace(go.Scatter(
+        x=chart.index, y=mv20.tail(len(chart)).values, name="MV20",
+        line=dict(color="#e8a33d", width=1.6), showlegend=False), row=2, col=1)
+    dif = view["Close"].ewm(span=12, adjust=False).mean() - view["Close"].ewm(span=26, adjust=False).mean()
+    signal = dif.ewm(span=9, adjust=False).mean()
+    hist = (dif - signal).tail(len(chart))
+    fig.add_trace(go.Bar(
+        x=chart.index, y=hist.values, name="MACD",
+        marker_color=["#d32f2f" if v >= 0 else "#2e7d32" for v in hist],
+        showlegend=False), row=3, col=1)
+    fig.add_trace(go.Scatter(
+        x=chart.index, y=dif.tail(len(chart)).values, name="DIF",
+        line=dict(color="#ffb300", width=1)), row=3, col=1)
+    fig.add_trace(go.Scatter(
+        x=chart.index, y=signal.tail(len(chart)).values, name="訊號線",
+        line=dict(color="#64b5f6", width=1)), row=3, col=1)
+    hi_y, lo_y = float(chart["High"].max()), float(chart["Low"].min())
+    fig.add_annotation(x=chart["High"].idxmax(), y=hi_y, text=f"高 {hi_y:,.2f}",
+                       showarrow=False, font=dict(size=11, color="#d32f2f"),
+                       yshift=10, row=1, col=1)
+    fig.add_annotation(x=chart["Low"].idxmin(), y=lo_y, text=f"低 {lo_y:,.2f}",
+                       showarrow=False, font=dict(size=11, color="#2e7d32"),
+                       yshift=-10, row=1, col=1)
+    fig.add_annotation(text=vol_legend, xref="x domain", yref="y2 domain",
+                       x=0.01, y=0.98, showarrow=False, font=dict(size=11),
+                       xanchor="left")
+    price_pad = max((hi_y - lo_y) * 0.08, hi_y * 0.01)
+    fig.update_layout(
+        height=720, margin=dict(l=4, r=4, t=28, b=4),
+        xaxis_rangeslider_visible=False, hovermode="x unified",
+        legend=dict(orientation="h", y=1.02, x=0, font=dict(size=11)))
+    fig.update_yaxes(range=[lo_y - price_pad, hi_y + price_pad], row=1, col=1)
+    vol_max = float(chart["Volume"].max()) if len(chart) else 1.0
+    fig.update_yaxes(range=[0, vol_max * 1.15 if vol_max else 1], row=2, col=1)
+    fig.update_xaxes(type="category", nticks=5)
+    st.plotly_chart(fig, width="stretch", config={"displayModeBar": False, "scrollZoom": True})
+    st.subheader("成分股佔比")
+    holdings = _etf_holdings(code)
+    if not holdings:
+        st.info("暫時無法取得成分股資料")
+        return
+    labels, weights = [], []
+    table = []
+    for symbol, hold_name, weight in holdings:
+        label = f"{symbol} {hold_name}"
+        labels.append(label)
+        weights.append(weight)
+        table.append({"代號": symbol, "名稱": hold_name, "權重%": round(weight, 2)})
+    pie = go.Figure(go.Pie(labels=labels, values=weights, hole=0.55,
+                           textinfo="label+percent", sort=False))
+    pie.update_layout(height=420, margin=dict(l=4, r=4, t=10, b=4), showlegend=False)
+    st.plotly_chart(pie, width="stretch", config={"displayModeBar": False})
+    st.dataframe(pd.DataFrame(table), hide_index=True, width="stretch")
+    st.caption(
+        f"成分股佔比來源：Yahoo Finance 公開資料，"
+        f"抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M} 台北時間，僅供參考。")
+
+
+if page == "ETF":
+    st.header("ETF")
+    _etf_q = str(st.query_params.get("etf") or "")
+    if _etf_q.isdigit() and st.session_state.get("_etf_q_seen") != _etf_q:
+        st.session_state["etf_code"] = _etf_q
+        st.session_state["_etf_q_seen"] = _etf_q
+    with st.form("etf_search", clear_on_submit=False, border=False):
+        _etf_col, _etf_btn = st.columns([4, 1])
+        _etf_typed = _etf_col.text_input(
+            "ETF 代號",
+            value="",
+            placeholder=f"ETF 代號（目前 {st.session_state.get('etf_code') or '未選'}）",
+            label_visibility="collapsed",
+            icon=":material/search:",
+        )
+        _etf_go = _etf_btn.form_submit_button("查詢", width="stretch")
+    if _etf_go and _etf_typed.strip():
+        _open_etf("".join(ch for ch in _etf_typed if ch.isdigit()) or _etf_typed.strip())
+    st.markdown("**熱門 ETF**")
+    for _code, _name in _POPULAR_ETFS:
+        _q = _etf_quote(_code)
+        _left, _right = st.columns([1, 3])
+        if _left.button(_code, key=f"etf_go_{_code}", width="stretch"):
+            _open_etf(_code)
+        if _q:
+            _last, _prev, _ = _q
+            _pct = (_last / _prev - 1) * 100 if _prev else 0.0
+            _c = "#d32f2f" if _pct > 0 else "#2e7d32" if _pct < 0 else "inherit"
+            _right.html(
+                f"<div><b>{_name}</b>　{_last:,.2f}　"
+                f"<span style='color:{_c}'>{_pct:+.2f}%</span></div>")
+        else:
+            _right.write(_name)
+    if st.session_state.get("etf_code"):
+        st.divider()
+        _render_etf_detail(st.session_state["etf_code"])
+    st.caption("上市ETF依名稱分類。點代號看報價、技術分析與成分股佔比。一檔可能同時出現在多個分類。官方公開資料，僅供參考。")
     _cat = st.selectbox("分類", ["全部","高股息","台股大盤","美股","債券","槓桿反向","半導體科技","主動式","日本","中國港股","印度","ESG永續","REIT不動產","商品原物料"])
     try:
         _r = _fetch_json("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL") or []
@@ -2553,22 +2885,11 @@ if page == "ETF分類":
                 _fig.update_layout(height=480,margin=dict(l=2,r=2,t=2,b=2)); st.plotly_chart(_fig,width="stretch",config={"displayModeBar":False})
                 st.caption(f"方塊大小＝成交值，紅漲綠跌。來源：證交所公開資料，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M} 台北時間，僅供參考，非投資建議。")
         st.dataframe(pd.DataFrame([{"代號":x["Code"],"名稱":x["Name"],"收盤":x.get("ClosingPrice"),"成交量":x.get("TradeVolume")} for x in _rows]), hide_index=True, width="stretch")
-        _pick=st.selectbox("點選 ETF 看成分股佔比",[f"{x['Code']} {x['Name']}" for x in _rows],key="etf_pick")
-        if _pick:
-            _code=_pick.split()[0]
-            try:
-                _hold=yf.Ticker(_code+".TW").funds_data.top_holdings
-            except Exception:
-                _hold=None
-            if _hold is not None and len(_hold):
-                _h=_hold.reset_index(); _h.columns=["代號","名稱","佔比"][:len(_h.columns)]
-                _fig=go.Figure(go.Bar(x=_h["佔比"]*100,y=_h["名稱"],orientation="h",marker_color="#e53935"))
-                _fig.update_layout(height=420,margin=dict(l=4,r=4,t=10,b=4),xaxis_title="佔比 %",yaxis=dict(autorange="reversed"))
-                st.plotly_chart(_fig,width="stretch",config={"displayModeBar":False})
-                st.dataframe(_h,hide_index=True,width="stretch")
-                st.caption(f"成分股佔比來源：Yahoo Finance公開資料，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M} 台北時間，僅供參考，非投資建議。")
-            else:
-                st.info("這檔 ETF 目前抓不到公開成分股佔比資料，不編造。")
+        if _rows:
+            _pick = st.selectbox(
+                "分類裡的 ETF", [f"{x['Code']} {x['Name']}" for x in _rows], key="etf_pick")
+            if _pick and st.button("看這檔", key="etf_open_listed", width="stretch"):
+                _open_etf(_pick.split()[0])
     except Exception:
         st.info("資料暫時無法取得")
 
@@ -3192,7 +3513,7 @@ if page == "加密貨幣":
         if _cc[1].button("看K線", key=f"crypto_k_{_coin}", width="stretch"):
             st.session_state["stock_code"] = _coin; st.session_state["page_choice"] = "個股概況"; st.rerun()
     st.subheader("常用功能")
-    _funcs = [("現貨行情","加密貨幣"),("模擬交易","模擬交易"),("選股器","選股器"),("ETF分類","ETF分類"),("大盤總覽","大盤總覽"),("資金管理","資金管理")]
+    _funcs = [("現貨行情","加密貨幣"),("模擬交易","模擬交易"),("選股器","選股器"),("ETF","ETF"),("大盤總覽","大盤總覽"),("資金管理","資金管理")]
     _fc = st.columns(3)
     for _i, (_label, _target) in enumerate(_funcs):
         if _fc[_i % 3].button(_label, key=f"crypto_func_{_label}", width="stretch"):
