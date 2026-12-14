@@ -105,7 +105,7 @@ _tc.title("J台股看盤")
 if _rc.button("🔄 重新整理"):
     st.cache_data.clear()
     st.rerun()
-_NAV_PAGES = ["大盤總覽", "加密貨幣", "個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "選股器", "ETF分類", "資金管理", "模擬交易"]
+_NAV_PAGES = ["大盤總覽", "加密貨幣", "個股概況", "技術分析", "法人動態", "資券變化", "基本財報", "選股器", "ETF分類", "資金管理", "模擬交易", "K線盲測"]
 _OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報"}
 if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
     st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
@@ -3441,3 +3441,55 @@ if page == "個股概況":
         if st.session_state.get("cloud_last_sync") != _sync_state:
             _db_save(_user_email)
             st.session_state["cloud_last_sync"] = _sync_state
+
+if page == "K線盲測":
+    import random as _rnd
+    st.header("K線盲測挑戰")
+    st.caption("看前60根日K，猜5個交易日後漲或跌。歷史練習，非投資建議。")
+    _pool=["2330","2317","2454","2308","2382","2881","2891","1301","2002","2603","3008","3711","2303","2412","1216"]
+    def _new_q():
+        for _try in range(8):
+            _c=_rnd.choice(_pool)
+            if _c==st.session_state.get("blind_code"): continue
+            _sym,_d=get_daily_history(_c)
+            if _d is None or len(_d)<120: continue
+            _end=_rnd.randint(80,len(_d)-6)
+            st.session_state.update(blind_code=_c,blind_df=_d.iloc[_end-60:_end+5].copy(),blind_ans=None)
+            return True
+        return False
+    if "blind_df" not in st.session_state:
+        if not _new_q(): st.error("資料暫時抓不到，請按下一題重抽。")
+    st.session_state.setdefault("blind_score",0); st.session_state.setdefault("blind_total",0); st.session_state.setdefault("blind_streak",0)
+    if "blind_df" in st.session_state:
+        _d=st.session_state["blind_df"].copy(); _base=float(_d["Close"].iloc[59])
+        for _col in ["Open","High","Low","Close"]: _d[_col]=_d[_col]/_base*100
+        _show=_d if st.session_state.get("blind_ans") else _d.iloc[:60]
+        _fig=go.Figure()
+        _fig.add_trace(go.Candlestick(x=list(range(len(_show))),open=_show["Open"],high=_show["High"],low=_show["Low"],close=_show["Close"],increasing_line_color="#d32f2f",decreasing_line_color="#2e7d32",name="K線"))
+        for _n,_c in [(5,"#f9a825"),(20,"#1e88e5"),(60,"#8e24aa")]:
+            _ma=_d["Close"].rolling(_n).mean().iloc[:len(_show)]
+            _fig.add_trace(go.Scatter(x=list(range(len(_show))),y=_ma,name=f"MA{_n}",line=dict(width=1,color=_c)))
+        _fig.add_trace(go.Bar(x=list(range(len(_show))),y=_show["Volume"],name="成交量",yaxis="y2",marker_color="#90a4ae",opacity=.6))
+        if st.session_state.get("blind_ans"):
+            _fig.add_vrect(x0=59.5,x1=64.5,fillcolor="orange",opacity=.18,line_width=0)
+        _fig.update_layout(height=520,xaxis_rangeslider_visible=False,yaxis_title="相對價格（遮蔽日=100）",yaxis2=dict(overlaying="y",side="right",showgrid=False),margin=dict(l=4,r=4,t=10,b=4),legend=dict(orientation="h"))
+        st.plotly_chart(_fig,width="stretch",config={"displayModeBar":False})
+        if not st.session_state.get("blind_ans"):
+            _bc=st.columns(2)
+            if _bc[0].button("📈 看漲",width="stretch",type="primary"): st.session_state["blind_ans"]="up"; st.rerun()
+            if _bc[1].button("📉 看跌",width="stretch"): st.session_state["blind_ans"]="down"; st.rerun()
+        else:
+            _chg=(float(_d["Close"].iloc[64])/100-1)*100; _up=_chg>0; _ok=(st.session_state["blind_ans"]=="up")==_up
+            if not st.session_state.get("blind_counted"):
+                st.session_state["blind_total"]+=1; st.session_state["blind_score"]+=1 if _ok else 0
+                st.session_state["blind_streak"]=st.session_state["blind_streak"]+1 if _ok else 0
+                st.session_state["blind_counted"]=True
+            st.subheader(("✅ 答對！" if _ok else "❌ 答錯") + f" 5日後 {_chg:+.2f}%")
+            _pre=_d.iloc[:60]; _ma5=_pre["Close"].rolling(5).mean().iloc[-1]; _ma20=_pre["Close"].rolling(20).mean().iloc[-1]; _ma60=_pre["Close"].rolling(60).mean().iloc[-1]
+            _vol=_pre["Volume"].tail(5).mean()/max(_pre["Volume"].tail(20).mean(),1)
+            st.write(f"講解（只看遮蔽當下）：MA5 {_ma5:.1f}、MA20 {_ma20:.1f}、MA60 {_ma60:.1f}，均線{'多頭排列偏強' if _ma5>_ma20>_ma60 else '空頭排列偏弱' if _ma5<_ma20<_ma60 else '糾結方向不明'}；近5日量能約為20日均量 {_vol:.2f} 倍。歷史練習不保證未來，非投資建議。")
+            _t=st.session_state["blind_total"]; st.write(f"分數 {st.session_state['blind_score']}／{_t}，連勝 {st.session_state['blind_streak']}，正確率 {st.session_state['blind_score']/_t*100:.0f}%")
+            if st.button("下一題",width="stretch",type="primary"):
+                st.session_state["blind_counted"]=False
+                if _new_q(): st.rerun()
+                else: st.error("資料暫時抓不到，請再按一次。")
