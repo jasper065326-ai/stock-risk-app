@@ -105,7 +105,7 @@ _tc.title("J台股看盤")
 if _rc.button("🔄 重新整理"):
     st.cache_data.clear()
     st.rerun()
-_NAV_PAGES = ["大盤總覽", "加密貨幣", "個股概況", "ETF專區", "技術分析", "遊戲區", "法人動態", "資券變化", "基本財報", "選股器", "資金管理", "模擬交易"]
+_NAV_PAGES = ["大盤總覽", "熱力圖", "加密貨幣", "個股概況", "ETF專區", "技術分析", "遊戲區", "法人動態", "資券變化", "基本財報", "選股器", "資金管理", "模擬交易"]
 _OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報"}
 if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
     st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
@@ -3286,6 +3286,19 @@ if page == "資金管理":
                     file_name=f"J台股看盤_資金管理_{shown_code}.xlsx",
                     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
+
+if page == "熱力圖":
+    _heatmap()
+    try:
+        _r=_daily_ranking()
+        if not _r.empty:
+            _up=int((_r["漲跌幅"]>=9.5).sum()); _dn=int((_r["漲跌幅"]<=-9.5).sum())
+            st.write(f"漲停家數 {_up}｜跌停家數 {_dn}")
+            st.subheader("漲幅排行"); st.dataframe(_r.sort_values("漲跌幅",ascending=False).head(10),hide_index=True,width="stretch")
+            st.subheader("跌幅排行"); st.dataframe(_r.sort_values("漲跌幅").head(10),hide_index=True,width="stretch")
+            st.subheader("成交值排行"); st.dataframe(_r.sort_values("成交值",ascending=False).head(10) if "成交值" in _r else _r.head(10),hide_index=True,width="stretch")
+    except Exception:
+        st.info("排行資料暫時無法取得")
 
 if page == "加密貨幣":
     st.header("加密貨幣")
