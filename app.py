@@ -105,7 +105,7 @@ _tc.title("J台股看盤")
 if _rc.button("🔄 重新整理"):
     st.cache_data.clear()
     st.rerun()
-_NAV_PAGES = ["大盤總覽", "加密貨幣", "個股概況", "ETF分類", "技術分析", "遊戲區", "法人動態", "資券變化", "基本財報", "選股器", "資金管理", "模擬交易"]
+_NAV_PAGES = ["大盤總覽", "加密貨幣", "個股概況", "ETF專區", "技術分析", "遊戲區", "法人動態", "資券變化", "基本財報", "選股器", "資金管理", "模擬交易"]
 _OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報"}
 if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
     st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
@@ -2641,8 +2641,8 @@ if page == "選股器":
 # =========================
 # 4. 技術分析判讀
 # =========================
-if page == "ETF分類":
-    st.header("ETF分類")
+if page == "ETF專區":
+    st.header("ETF專區")
     st.caption("上市ETF依名稱關鍵字分類，一檔可能同時出現在多個分類，分類檔數加總會超過全部。官方公開資料，抓取時間見頁面重新整理，僅供參考。")
     _cat = st.selectbox("分類", ["全部","高股息","台股大盤","美股","債券","槓桿反向","半導體科技","主動式","日本","中國港股","印度","ESG永續","REIT不動產","商品原物料"])
     try:
@@ -3337,7 +3337,7 @@ if page == "加密貨幣":
         if _cc[1].button("看K線", key=f"crypto_k_{_coin}", width="stretch"):
             st.session_state["stock_code"] = _coin; st.session_state["page_choice"] = "個股概況"; st.rerun()
     st.subheader("常用功能")
-    _funcs = [("現貨行情","加密貨幣"),("模擬交易","模擬交易"),("選股器","選股器"),("ETF分類","ETF分類"),("大盤總覽","大盤總覽"),("資金管理","資金管理")]
+    _funcs = [("現貨行情","加密貨幣"),("模擬交易","模擬交易"),("選股器","選股器"),("ETF專區","ETF專區"),("大盤總覽","大盤總覽"),("資金管理","資金管理")]
     _fc = st.columns(3)
     for _i, (_label, _target) in enumerate(_funcs):
         if _fc[_i % 3].button(_label, key=f"crypto_func_{_label}", width="stretch"):
