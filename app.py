@@ -1133,17 +1133,121 @@ if not display_name:
     except Exception:
         display_name = shown_code
 
-latest_price = float(df["Close"].iloc[-1])
-prev_price = float(df["Close"].iloc[-2]) if len(df) >= 2 else latest_price
+# 我的最愛（點一下加入/移除，點晶片切換）
+# 存檔方式（登入上線前）：寫進網址參數 ?fav=代號,代號，把連結加書籤/主畫面即可保留；
+# 不收集任何個人資料。注意：分享連結時對方會看到你的最愛清單。
+_fav_param = st.query_params.get("fav", "")
+_url_favs = [c.upper() for c in _fav_param.split(",")
+             if c.isalnum() and 3 <= len(c) <= 6][:30]
+_url_fav_str = ",".join(_url_favs)
+if "watchlist" not in st.session_state:
+    st.session_state["watchlist"] = _url_favs
+    st.session_state["_fav_url_seen"] = _url_fav_str
+elif _url_fav_str and st.session_state.get("_fav_url_seen") != _url_fav_str:
+    # 只在網址最愛變更時合併，刪除後才不會被舊網址加回來
+    st.session_state["watchlist"] = list(dict.fromkeys(
+        st.session_state["watchlist"] + _url_favs))[:30]
+    st.session_state["_fav_url_seen"] = _url_fav_str
+_watch = st.session_state["watchlist"]
+_fav_str = ",".join(_watch)
+if _fav_str and st.query_params.get("fav") != _fav_str:
+    st.query_params["fav"] = _fav_str
+    st.session_state["_fav_url_seen"] = _fav_str
+elif not _fav_str and "fav" in st.query_params:
+    del st.query_params["fav"]
+    st.session_state["_fav_url_seen"] = ""
+if st.session_state.get("page_choice") == "個股概況":
+    _current = code.split(".")[0]
+    _fav_cols = st.columns([2, 3])
+    _fav_cols[0].markdown("**⭐ 我的最愛**")
+    if _current in _watch:
+        if _fav_cols[1].button(f"★ 已加入 {_current}（點此移除）", width="stretch"):
+            st.session_state["watchlist"] = [c for c in _watch if c != _current]
+            st.rerun()
+    else:
+        if _fav_cols[1].button(f"☆ 加入最愛 {_current}", width="stretch", type="primary"):
+            _watch.append(_current)
+            st.rerun()
+    if _watch:
+        _fav_pick = st.pills(
+            "我的最愛（左右滑動選擇）",
+            _watch,
+            default=_current if _current in _watch else None,
+            format_func=lambda c: f"★ {stock_names.get(c, c)} {c}",
+            label_visibility="collapsed",
+            key="fav_pills",
+        )
+        if _fav_pick and _fav_pick != _current:
+            st.session_state["stock_code"] = _fav_pick
+            st.rerun()
+    with st.expander("我的最愛管理（點開展開）", expanded=False):
+        if not _watch:
+            st.caption("尚無最愛，點上方「加入最愛」。")
+        if _watch:
+            st.caption("點 ✕ 刪除最愛：")
+            _del_cols = st.columns(3)
+            for _i, _c in enumerate(list(_watch)):
+                if _del_cols[_i % 3].button(f"✕ {stock_names.get(_c, _c)} {_c}", key=f"fav_del_{_c}", width="stretch"):
+                    st.session_state["watchlist"] = [x for x in _watch if x != _c]
+                    st.rerun()
+if st.session_state.get("page_choice") == "個股概況":
+    with st.expander("👤 登入／我的帳號（點開展開）", expanded=False):
+        if not _login_ready:
+            st.caption("登入尚未設定完成。目前不收集個人資料。")
+        elif _user_email:
+            st.write(f"已登入：{_user_email}")
+            st.caption("最愛、投資筆記、鬧鈴會自動同步到你的帳號，換裝置登入即可使用。"
+                       "本站只保存 email、最愛、筆記與鬧鈴，不保存密碼。")
+            _lc1, _lc2 = st.columns(2)
+            if _lc1.button("登出", width="stretch"):
+                st.logout()
+            if _lc2.button("刪除我的全部資料", width="stretch"):
+                from urllib.parse import quote as _q
+                _del = _db_request("DELETE", f"user_data?email=eq.{_q(_user_email)}")
+                if _del is None:
+                    st.error("刪除失敗，請稍後再試。")
+                else:
+                    st.session_state["cloud_deleted_for"] = _user_email
+                    st.session_state["watchlist"] = []
+                    st.session_state["price_alarms"] = {}
+                    for _k in [k for k in st.session_state if k.startswith("note_")]:
+                        del st.session_state[_k]
+                    st.session_state.pop("cloud_last_sync", None)
+                    st.success("已刪除雲端保存的最愛、筆記與鬧鈴。")
+        else:
+            st.caption("用 Google 帳號登入後，最愛、筆記、鬧鈴跨裝置同步。"
+                       "只保存 email、最愛、筆記與鬧鈴，不保存密碼、不賣資料。"
+                       "未滿 18 歲請在家長或監護人同意下使用。")
+            _consent = st.checkbox("我同意隱私權政策（見頁尾）並同意保存上述資料")
+            if st.button("使用 Google 登入", width="stretch", disabled=not _consent):
+                try:
+                    st.login("google")
+                except Exception:
+                    st.error("登入暫時無法開始，請稍後再試。")
+
+# 表頭固定用日K最新一筆，不隨K線週期改變（週K/月K/分K曾污染表頭、出現 nan）
+_header_df = df
+if timeframe != "日K":
+    try:
+        _hs, _hdf = get_daily_history(shown_code)
+        if _hdf is not None and not _hdf.empty:
+            _header_df = _hdf
+    except Exception:
+        pass
+_header_df = _header_df.dropna(subset=["Close"])
+if _header_df.empty:
+    _header_df = df.dropna(subset=["Close"])
+latest_price = float(_header_df["Close"].iloc[-1])
+prev_price = float(_header_df["Close"].iloc[-2]) if len(_header_df) >= 2 else latest_price
 change = latest_price - prev_price
 change_pct = change / prev_price * 100 if prev_price else 0.0
-volume = float(df["Volume"].iloc[-1])
-open_price = float(df["Open"].iloc[-1])
-high_price = float(df["High"].iloc[-1])
-low_price = float(df["Low"].iloc[-1])
+volume = float(_header_df["Volume"].iloc[-1])
+open_price = float(_header_df["Open"].iloc[-1])
+high_price = float(_header_df["High"].iloc[-1])
+low_price = float(_header_df["Low"].iloc[-1])
 direction_color = "#d32f2f" if change > 0 else "#2e7d32" if change < 0 else "inherit"
 
-_ma60_now = float(df["Close"].rolling(60).mean().iloc[-1])
+_ma60_now = float(_header_df["Close"].rolling(60).mean().iloc[-1])
 _amplitude = (high_price - low_price) / prev_price * 100 if prev_price else 0.0
 _vs_ma60 = ((latest_price - _ma60_now) / _ma60_now * 100
             if pd.notna(_ma60_now) and _ma60_now else float("nan"))
@@ -1170,7 +1274,7 @@ if st.session_state.get("page_choice") == "個股概況":
           <div><div class="lab">振幅</div><div class="val">{_amplitude:.2f}%</div></div>
           <div><div class="lab">離季線</div><div class="val">{_vs_ma60_text}</div></div>
           <div><div class="lab">{_market_label}・資料日期</div>
-            <div class="val">{df.index[-1].strftime('%Y-%m-%d')}</div></div>
+            <div class="val">{_header_df.index[-1].strftime('%Y-%m-%d')}</div></div>
         </div>
         """
     )
@@ -1185,9 +1289,9 @@ if st.session_state.get("page_choice") == "個股概況":
             st.warning(
                 f"🔔 投資鬧鈴：{display_name}（{shown_code}）最後資料價 {_fp(latest_price)}，"
                 f"已{_alarm['direction']}你設定的 {_alarm['price']:,.2f}")
-    if timeframe == "日K":
+    if True:
         with st.expander("日成交，最後5筆"):
-            recent_official = df.tail(5)[["Open", "High", "Low", "Close", "Volume"]].copy()
+            recent_official = _header_df.tail(5)[["Open", "High", "Low", "Close", "Volume"]].copy()
             recent_official.columns = ["開盤價", "最高價", "最低價", "收盤價", "成交股數"]
             st.dataframe(recent_official)
 
@@ -1248,7 +1352,7 @@ if page == "大盤總覽":
     with st.expander("今日我的雷達（點選開合）", expanded=True):
         st.caption("每天一分鐘，看懂市場和你的股票。僅供參考，非投資建議。"); st.write("市場溫度：看大盤漲跌與月線，明日觀察量能。")
         _fav=st.session_state.get("watchlist") or ["2330","0050"]
-        if not st.session_state.get("watchlist"): st.caption("範例組合，加入最愛後會換成你的股票。登入和我的最愛在個股概況最下面。")
+        if not st.session_state.get("watchlist"): st.caption("範例組合，加入最愛後會換成你的股票。")
         for _c in _fav[:5]:
             try:
                 _sym,_d=get_daily_history(_c)
@@ -1397,8 +1501,11 @@ if page in ["個股概況", "技術分析"]:
         st.caption("在圖上拖曳作畫；橡皮擦點一下要刪的圖形。"
                    "切換股票或重新整理後畫的線會消失。")
 
-    chart_data = df.tail(120)
-    chart_data = chart_data.copy(); chart_data.index = [str(_d)[:10] for _d in chart_data.index]
+    chart_data = df.dropna(subset=["Open", "High", "Low", "Close"]).tail(120)
+    chart_data = chart_data.copy()
+    _intraday = timeframe in ("5分", "15分", "30分", "60分")
+    chart_data.index = [(_d.strftime("%m-%d %H:%M") if _intraday and hasattr(_d, "strftime")
+                         else str(_d)[:10]) for _d in chart_data.index]
     chart_data = chart_data[
         chart_data[["Open", "High", "Low", "Close"]].notna().all(axis=1)
     ]
@@ -3311,64 +3418,7 @@ if page == "資金管理":
         st.text_area(f"{display_name}（{shown_code}）投資筆記",
                      key=f"note_{shown_code}", height=90)
 
-# 我的最愛（點一下加入/移除，點晶片切換）
-# 存檔方式（登入上線前）：寫進網址參數 ?fav=代號,代號，把連結加書籤/主畫面即可保留；
-# 不收集任何個人資料。注意：分享連結時對方會看到你的最愛清單。
-_fav_param = st.query_params.get("fav", "")
-_url_favs = [c.upper() for c in _fav_param.split(",")
-             if c.isalnum() and 3 <= len(c) <= 6][:30]
-_url_fav_str = ",".join(_url_favs)
-if "watchlist" not in st.session_state:
-    st.session_state["watchlist"] = _url_favs
-    st.session_state["_fav_url_seen"] = _url_fav_str
-elif _url_fav_str and st.session_state.get("_fav_url_seen") != _url_fav_str:
-    # 只在網址最愛變更時合併，刪除後才不會被舊網址加回來
-    st.session_state["watchlist"] = list(dict.fromkeys(
-        st.session_state["watchlist"] + _url_favs))[:30]
-    st.session_state["_fav_url_seen"] = _url_fav_str
-_watch = st.session_state["watchlist"]
-_fav_str = ",".join(_watch)
-if _fav_str and st.query_params.get("fav") != _fav_str:
-    st.query_params["fav"] = _fav_str
-    st.session_state["_fav_url_seen"] = _fav_str
-elif not _fav_str and "fav" in st.query_params:
-    del st.query_params["fav"]
-    st.session_state["_fav_url_seen"] = ""
 if page == "個股概況":
-    _current = code.split(".")[0]
-    _fav_cols = st.columns([2, 3])
-    _fav_cols[0].markdown("**⭐ 我的最愛**")
-    if _current in _watch:
-        if _fav_cols[1].button(f"★ 已加入 {_current}（點此移除）", width="stretch"):
-            st.session_state["watchlist"] = [c for c in _watch if c != _current]
-            st.rerun()
-    else:
-        if _fav_cols[1].button(f"☆ 加入最愛 {_current}", width="stretch", type="primary"):
-            _watch.append(_current)
-            st.rerun()
-    if _watch:
-        _fav_pick = st.pills(
-            "我的最愛（左右滑動選擇）",
-            _watch,
-            default=_current if _current in _watch else None,
-            format_func=lambda c: f"★ {stock_names.get(c, c)} {c}",
-            label_visibility="collapsed",
-            key="fav_pills",
-        )
-        if _fav_pick and _fav_pick != _current:
-            st.session_state["stock_code"] = _fav_pick
-            st.rerun()
-    with st.expander("我的最愛管理（點開展開）", expanded=False):
-        if not _watch:
-            st.caption("尚無最愛，點上方「加入最愛」。")
-        if _watch:
-            st.caption("點 ✕ 刪除最愛：")
-            _del_cols = st.columns(3)
-            for _i, _c in enumerate(list(_watch)):
-                if _del_cols[_i % 3].button(f"✕ {stock_names.get(_c, _c)} {_c}", key=f"fav_del_{_c}", width="stretch"):
-                    st.session_state["watchlist"] = [x for x in _watch if x != _c]
-                    st.rerun()
-
     # Cookie 同意（20 項合規基本要求）：只用維持運作的必要 Cookie，不放追蹤/廣告
     if "cookie_choice" not in st.session_state and not st.query_params.get("cookie"):
         st.info("本站只使用維持網站運作的必要 Cookie，不放廣告追蹤。詳見頁尾 Cookie 政策。")
@@ -3382,40 +3432,6 @@ if page == "個股概況":
 
 if page == "個股概況":
     st.divider()
-    with st.expander("👤 登入／我的帳號（點開展開）", expanded=False):
-        if not _login_ready:
-            st.caption("登入尚未設定完成。目前不收集個人資料。")
-        elif _user_email:
-            st.write(f"已登入：{_user_email}")
-            st.caption("最愛、投資筆記、鬧鈴會自動同步到你的帳號，換裝置登入即可使用。"
-                       "本站只保存 email、最愛、筆記與鬧鈴，不保存密碼。")
-            _lc1, _lc2 = st.columns(2)
-            if _lc1.button("登出", width="stretch"):
-                st.logout()
-            if _lc2.button("刪除我的全部資料", width="stretch"):
-                from urllib.parse import quote as _q
-                _del = _db_request("DELETE", f"user_data?email=eq.{_q(_user_email)}")
-                if _del is None:
-                    st.error("刪除失敗，請稍後再試。")
-                else:
-                    st.session_state["cloud_deleted_for"] = _user_email
-                    st.session_state["watchlist"] = []
-                    st.session_state["price_alarms"] = {}
-                    for _k in [k for k in st.session_state if k.startswith("note_")]:
-                        del st.session_state[_k]
-                    st.session_state.pop("cloud_last_sync", None)
-                    st.success("已刪除雲端保存的最愛、筆記與鬧鈴。")
-        else:
-            st.caption("用 Google 帳號登入後，最愛、筆記、鬧鈴跨裝置同步。"
-                       "只保存 email、最愛、筆記與鬧鈴，不保存密碼、不賣資料。"
-                       "未滿 18 歲請在家長或監護人同意下使用。")
-            _consent = st.checkbox("我同意隱私權政策（見頁尾）並同意保存上述資料")
-            if st.button("使用 Google 登入", width="stretch", disabled=not _consent):
-                try:
-                    st.login("google")
-                except Exception:
-                    st.error("登入暫時無法開始，請稍後再試。")
-
     with st.expander("說明與政策（資料來源・隱私・條款・Cookie）", expanded=False):
         st.caption(
             "本系統為財務金融與Python學習用途，"
