@@ -3479,7 +3479,8 @@ if page == "個股概況":
 if page == "飆股挑戰":
     import random as _rnd
     st.header("飆股挑戰")
-    st.caption("看前60根日K，猜5個交易日後會不會飆漲超過10%。歷史練習，非投資建議。")
+    _mode=st.radio("模式",["弱：猜漲跌","中：飆股挑戰","強：漲停生死戰"],horizontal=True,key="blind_mode")
+    st.caption("看前60根日K，猜5個交易日後走勢。歷史練習，非投資建議。")
     _pool=["2330","2317","2454","2308","2382","2881","2891","1301","2002","2603","3008","3711","2303","2412","1216"]
     def _new_q():
         for _try in range(8):
@@ -3510,10 +3511,10 @@ if page == "飆股挑戰":
         st.plotly_chart(_fig,width="stretch",config={"displayModeBar":False})
         if not st.session_state.get("blind_ans"):
             _bc=st.columns(2)
-            if _bc[0].button("🚀 會飆",width="stretch",type="primary"): st.session_state["blind_ans"]="up"; st.rerun()
-            if _bc[1].button("🐢 不會飆",width="stretch"): st.session_state["blind_ans"]="down"; st.rerun()
+            if _bc[0].button("🚀 看漲／會飆",width="stretch",type="primary"): st.session_state["blind_ans"]="up"; st.rerun()
+            if _bc[1].button("🐢 看跌／不會飆",width="stretch"): st.session_state["blind_ans"]="down"; st.rerun()
         else:
-            _chg=(float(_d["Close"].iloc[64])/100-1)*100; _up=_chg>0; _ok=(st.session_state["blind_ans"]=="up")==(_chg>10)
+            _chg=(float(_d["Close"].iloc[64])/100-1)*100; _up=_chg>0; _thr=0 if st.session_state.get("blind_mode","").startswith("弱") else 9.5 if st.session_state.get("blind_mode","").startswith("強") else 10; _ok=(st.session_state["blind_ans"]=="up")==(_chg>_thr)
             if not st.session_state.get("blind_counted"):
                 st.session_state["blind_total"]+=1; st.session_state["blind_score"]+=1 if _ok else 0
                 st.session_state["blind_streak"]=st.session_state["blind_streak"]+1 if _ok else 0
