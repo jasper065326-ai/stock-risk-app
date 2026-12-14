@@ -1358,8 +1358,6 @@ if page in ["個股概況", "技術分析"]:
 
     _draw_tool = st.session_state.get("draw_tool", "✖ 關閉")
     _draw_mode = _draw_tool not in (None, "✖ 關閉")
-    st.selectbox("畫筆選單", ["✖ 關閉", "╱ 直線", "▭ 方框", "○ 圓形",
-                          "🖊 自由畫", "🧽 橡皮擦"], key="draw_tool")
     _ov = st.pills("圖表工具",
                    ["趨勢線", "20日高點", "費波那契", "SMC"],
                    selection_mode="multi", key="overlay_pills") or []
@@ -1752,6 +1750,8 @@ def _render_insti_summary():
 
 
 if page == "個股概況":
+    st.selectbox("畫筆選單", ["✖ 關閉", "╱ 直線", "▭ 方框", "○ 圓形",
+                      "🖊 自由畫", "🧽 橡皮擦"], key="draw_tool")
     with st.expander("三大法人摘要（點選展開）", expanded=True):
         if _is_us:
             st.info("三大法人為台股專屬資料，美股不適用。")
