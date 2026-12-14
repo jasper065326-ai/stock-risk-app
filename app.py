@@ -2673,10 +2673,14 @@ def _render_etf_detail(code):
     }
     for name, span in ((k, int(k[2:])) for k in colors):
         view[name] = view["Close"].rolling(span).mean()
+    pill_colors = {
+        "MA5": "orange", "MA10": "blue", "MA20": "violet",
+        "MA60": "green", "MA120": "gray", "MA240": "red",
+    }
     enabled = st.pills(
         "均線", list(colors), default=["MA5", "MA10", "MA20", "MA60"],
         selection_mode="multi", key="etf_mas",
-        format_func=lambda m: f":{colors[m]}[{m}]") or []
+        format_func=lambda m: f":{pill_colors[m]}[{m}]") or []
     last = float(view["Close"].iloc[-1])
     prev = float(view["Close"].iloc[-2]) if len(view) >= 2 else last
     change = last - prev
@@ -2808,9 +2812,14 @@ def _render_etf_detail(code):
         label = f"{symbol} {hold_name}"
         labels.append(label)
         weights.append(weight)
-        table.append({"代號": symbol, "名稱": hold_name, "權重%": round(weight, 2)})
-    pie = go.Figure(go.Pie(labels=labels, values=weights, hole=0.55,
-                           textinfo="label+percent", sort=False))
+        table.append({"代號": symbol, "名稱": hold_name, "權重%": f"{weight:.2f}%"})
+    other = max(0.0, 100.0 - sum(weights))
+    if other >= 0.01:
+        labels.append("其他")
+        weights.append(other)
+    pie = go.Figure(go.Pie(
+        labels=labels, values=weights, hole=0.55, sort=False,
+        texttemplate="%{label}<br>%{value:.2f}%", textinfo="text"))
     pie.update_layout(height=420, margin=dict(l=4, r=4, t=10, b=4), showlegend=False)
     st.plotly_chart(pie, width="stretch", config={"displayModeBar": False})
     st.dataframe(pd.DataFrame(table), hide_index=True, width="stretch")
