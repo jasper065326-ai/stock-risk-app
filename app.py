@@ -3523,7 +3523,7 @@ if page == "遊戲區":
         _fig.add_trace(go.Bar(x=list(range(len(_show))),y=_show["Volume"],name="成交量",yaxis="y2",marker_color="#90a4ae",opacity=.6))
         if st.session_state.get("blind_ans"):
             _fig.add_vrect(x0=59.5,x1=64.5,fillcolor="orange",opacity=.18,line_width=0)
-        _fig.update_layout(height=520,xaxis_rangeslider_visible=False,yaxis_title="相對價格（遮蔽日=100）",yaxis2=dict(overlaying="y",side="right",showgrid=False),margin=dict(l=4,r=4,t=10,b=4),legend=dict(orientation="h"))
+        _fig.update_layout(height=520,dragmode=False,xaxis_rangeslider_visible=False,xaxis=dict(fixedrange=True),yaxis=dict(fixedrange=True),yaxis_title="相對價格（遮蔽日=100）",yaxis2=dict(overlaying="y",side="right",showgrid=False),margin=dict(l=4,r=4,t=10,b=4),legend=dict(orientation="h"))
         st.plotly_chart(_fig,width="stretch",config={"displayModeBar":False})
         if not st.session_state.get("blind_ans"):
             _bc=st.columns(2)
