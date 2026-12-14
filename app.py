@@ -105,7 +105,7 @@ _tc.title("J台股看盤")
 if _rc.button("🔄 重新整理"):
     st.cache_data.clear()
     st.rerun()
-_NAV_PAGES = ["大盤總覽", "加密貨幣", "個股概況", "ETF分類", "技術分析", "K線盲測", "法人動態", "資券變化", "基本財報", "選股器", "資金管理", "模擬交易"]
+_NAV_PAGES = ["大盤總覽", "加密貨幣", "個股概況", "ETF分類", "技術分析", "飆股挑戰", "法人動態", "資券變化", "基本財報", "選股器", "資金管理", "模擬交易"]
 _OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報"}
 if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
     st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
@@ -3476,10 +3476,10 @@ if page == "個股概況":
             _db_save(_user_email)
             st.session_state["cloud_last_sync"] = _sync_state
 
-if page == "K線盲測":
+if page == "飆股挑戰":
     import random as _rnd
-    st.header("K線盲測挑戰")
-    st.caption("看前60根日K，猜5個交易日後漲或跌。歷史練習，非投資建議。")
+    st.header("飆股挑戰")
+    st.caption("看前60根日K，猜5個交易日後會不會飆漲超過10%。歷史練習，非投資建議。")
     _pool=["2330","2317","2454","2308","2382","2881","2891","1301","2002","2603","3008","3711","2303","2412","1216"]
     def _new_q():
         for _try in range(8):
@@ -3510,10 +3510,10 @@ if page == "K線盲測":
         st.plotly_chart(_fig,width="stretch",config={"displayModeBar":False})
         if not st.session_state.get("blind_ans"):
             _bc=st.columns(2)
-            if _bc[0].button("📈 看漲",width="stretch",type="primary"): st.session_state["blind_ans"]="up"; st.rerun()
-            if _bc[1].button("📉 看跌",width="stretch"): st.session_state["blind_ans"]="down"; st.rerun()
+            if _bc[0].button("🚀 會飆",width="stretch",type="primary"): st.session_state["blind_ans"]="up"; st.rerun()
+            if _bc[1].button("🐢 不會飆",width="stretch"): st.session_state["blind_ans"]="down"; st.rerun()
         else:
-            _chg=(float(_d["Close"].iloc[64])/100-1)*100; _up=_chg>0; _ok=(st.session_state["blind_ans"]=="up")==_up
+            _chg=(float(_d["Close"].iloc[64])/100-1)*100; _up=_chg>0; _ok=(st.session_state["blind_ans"]=="up")==(_chg>10)
             if not st.session_state.get("blind_counted"):
                 st.session_state["blind_total"]+=1; st.session_state["blind_score"]+=1 if _ok else 0
                 st.session_state["blind_streak"]=st.session_state["blind_streak"]+1 if _ok else 0
