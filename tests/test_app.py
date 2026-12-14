@@ -102,3 +102,18 @@ def test_paper_multiplier_logic():
     assert (1000 if "2330"[:1].isdigit() else 1) == 1000
     assert (1000 if "AAPL"[:1].isdigit() else 1) == 1
     assert (1000 if "BTC"[:1].isdigit() else 1) == 1
+
+def test_policy_and_disclaimer_on_every_page():
+    start = src.index('# 說明與政策：每一頁都顯示')
+    block = src[start:]
+    # 政策區塊不在任何 page 條件之內（頂層程式）
+    assert '\nwith st.expander("說明與政策' in block.replace("\r\n", "\n")
+    for s in ["不構成投資建議", "隱私權政策", "Cookie 政策", "OKX", "Google News",
+              "境外", "GitHub Issues", "保存到你刪除"]:
+        assert s in block, s
+    assert "待填寫" not in src
+
+def test_pdpa_article8_notice_items():
+    for s_ in ["蒐集者名稱", "蒐集目的", "個人資料類別", "利用期間、地區、對象及方式",
+               "你的權利與行使方式", "不提供的影響", "下載我的資料", "刪除我的全部資料"]:
+        assert s_ in src, s_

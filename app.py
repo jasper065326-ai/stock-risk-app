@@ -3675,6 +3675,15 @@ if page == "個股概況":
             _lc1, _lc2 = st.columns(2)
             if _lc1.button("登出", width="stretch"):
                 st.logout()
+            _my_data = {"email": _user_email,
+                        "favorites": st.session_state.get("watchlist", []),
+                        "notes": {k[5:]: v for k, v in st.session_state.items()
+                                  if k.startswith("note_") and v},
+                        "alarms": st.session_state.get("price_alarms", {})}
+            st.download_button("下載我的資料（JSON）",
+                               data=json.dumps(_my_data, ensure_ascii=False, indent=2, default=str),
+                               file_name="my_data.json", mime="application/json",
+                               width="stretch")
             if _lc2.button("刪除我的全部資料", width="stretch"):
                 from urllib.parse import quote as _q
                 _del = _db_request("DELETE", f"user_data?email=eq.{_q(_user_email)}")
@@ -3692,69 +3701,95 @@ if page == "個股概況":
             st.caption("用 Google 帳號登入後，最愛、筆記、鬧鈴跨裝置同步。"
                        "只保存 email、最愛、筆記與鬧鈴，不保存密碼、不賣資料。"
                        "未滿 18 歲請在家長或監護人同意下使用。")
-            _consent = st.checkbox("我同意隱私權政策（見頁尾）並同意保存上述資料")
+            st.caption("蒐集者：J台股看盤（個人開發者）｜目的：跨裝置同步｜資料：Email、最愛、筆記、鬧鈴｜"
+                       "存放：Supabase（可能位於境外）｜你可隨時下載或刪除｜不登入不影響看盤功能。"
+                       "完整告知事項見頁尾「說明與政策」。")
+            _consent = st.checkbox("我已閱讀個人資料蒐集告知事項與隱私權政策，並同意保存上述資料")
             if st.button("使用 Google 登入", width="stretch", disabled=not _consent):
                 try:
                     st.login("google")
                 except Exception:
                     st.error("登入暫時無法開始，請稍後再試。")
 
-    with st.expander("說明與政策（資料來源・隱私・條款・Cookie）", expanded=False):
-        st.caption(
-            "本系統為財務金融與Python學習用途，"
-            "不構成投資建議。交易費率請依商品與券商調整。"
-            "實際費用取整、價格跳動單位、流動性及"
-            "成交結果可能與試算不同。"
-        )
-        st.caption(
-            "資料來源：日K優先使用 Yahoo Finance，無法取得時使用證交所／櫃買中心公開資料；"
-            "三大法人、融資融券、月營收與選股器為證交所／櫃買中心官方公開資料。"
-            "週K、月K與分K為 Yahoo Finance。"
-        )
 
-        st.markdown("**隱私權政策**")
-        st.write(
-            "未登入使用時，本站不收集姓名、電話、Email 等個人資料；"
-            "我的最愛寫在網址參數中由你自行保存，筆記與鬧鈴只存在本次瀏覽。"
-            "若你使用 Google 登入，本站僅保存你的 Email、我的最愛、投資筆記與鬧鈴，"
-            "用於跨裝置同步，存放在 Supabase 資料庫，不保存密碼、不出售資料；"
-            "你可在「登入／我的帳號」隨時刪除全部保存資料。"
-            "行情資料來自臺灣證券交易所、證券櫃檯買賣中心公開資料與 Yahoo Finance，"
-            "新聞標題來自 Google News，登入服務由 Google 提供。"
-            "未滿 18 歲使用者請在家長或監護人同意下使用。"
-            "其他疑問請透過網站公告的聯絡方式提出（聯絡方式待填寫）。"
-        )
-        st.markdown("**服務條款與退款政策**")
-        st.write(
-            "本站為免費資訊工具，所有行情與分析僅供參考，不構成投資建議，"
-            "不保證獲利，投資決策與損益由使用者自行承擔。"
-            "資料可能延遲或有誤，請以證交所／櫃買中心公告為準。"
-            "本站目前完全免費、無付費方案、無隱藏費用，因此無退款事項；"
-            "未來若推出付費功能，將事先公告價格與退款方式，經你同意才收費。"
-            "本站沒有電子報或訂閱推播，因此無取消訂閱事項。"
-        )
-        st.markdown("**Cookie 政策**")
-        st.write(
-            "本站只使用維持網站運作的必要 Cookie（例如記住本次瀏覽狀態），"
-            "不使用廣告追蹤 Cookie。第三方服務僅有網站託管（Streamlit）"
-            "與行情資料來源（證交所、櫃買中心、Yahoo Finance），"
-            "已檢查其用途與本站功能直接相關。你可在瀏覽器設定中封鎖 Cookie，"
-            "但部分功能可能無法正常運作。"
-        )
-        st.caption("營運者資訊：待填寫（正式營運前補上名稱與聯絡方式）｜字型使用系統字型，標誌為本站自有圖檔")
+# =========================
+# 說明與政策：每一頁都顯示（免責・資料來源・隱私・條款・Cookie）
+# =========================
+_CONTACT_URL = "https://github.com/jasper065326-ai/stock-risk-app/issues"
+if page != "個股概況":
+    st.divider()
+st.caption("資料僅供參考，不構成投資建議，也不保證獲利。資料可能延遲或有誤，請以交易所公告為準。")
+with st.expander("說明與政策（資料來源・隱私・條款・Cookie）", expanded=False):
+    st.caption(
+        "本系統為財務金融與Python學習用途，"
+        "不構成投資建議，本站並非證券投資顧問事業，不提供個別買賣推介。"
+        "交易費率請依商品與券商調整。"
+        "實際費用取整、價格跳動單位、流動性及"
+        "成交結果可能與試算不同。"
+    )
+    st.caption(
+        "資料來源：日K優先使用 Yahoo Finance，無法取得時使用臺灣證券交易所／證券櫃檯買賣中心公開資料；"
+        "三大法人、融資融券、月營收、指數與選股器為證交所／櫃買中心官方公開資料（政府資料開放授權）。"
+        "週K、月K與分K為 Yahoo Finance；加密貨幣行情為 OKX 公開 API；新聞標題與連結來自 Google News，"
+        "內容著作權屬原媒體所有，本站只顯示標題並連回原文。"
+        "各資料之著作權與使用條款屬原提供者，本站為免費、非商業用途，不轉售資料。"
+    )
 
+    st.markdown("**隱私權政策與個人資料蒐集告知事項（依個人資料保護法第 8 條）**")
+    st.markdown(f"""
+未登入使用時，本站不收集姓名、電話、Email 等個人資料；我的最愛寫在網址參數中由你自行保存，筆記與鬧鈴只存在本次瀏覽。
+以下為你選擇用 Google 登入時的告知事項：
 
+1. **蒐集者名稱**：J台股看盤（個人開發者，非營利、非證券業者）。
+2. **蒐集目的**：跨裝置同步你的設定（法定特定目的：○九○ 消費者、客戶管理與服務；一三五 資（通）訊服務；一三六 資（通）訊與資料庫管理）。不做行銷、不出售、不做個人化廣告。
+3. **個人資料類別**：C001 辨識個人者（Google 帳號 Email），以及你自行輸入的我的最愛、投資筆記與價格鬧鈴。不保存密碼、姓名、電話或身分證字號。
+4. **利用期間、地區、對象及方式**：
+   - 期間：保存到你刪除資料或停止使用為止。
+   - 地區：資料存放在 Supabase 雲端資料庫，伺服器可能位於臺灣境外；登入驗證由 Google 提供。
+   - 對象：僅限本站營運者，以及受託處理的服務商（Supabase、Google、Streamlit）。
+   - 方式：以加密連線傳輸，只用於載入與同步你的設定。
+5. **你的權利與行使方式（個資法第 3 條）**：
+   - 查詢、閱覽、製給複製本：在「個股概況」頁的「登入／我的帳號」按「下載我的資料」。
+   - 刪除、停止蒐集處理利用：在同一處按「刪除我的全部資料」，或直接登出不再使用。
+   - 補充或更正：直接在網站修改最愛、筆記與鬧鈴，資料會自動更新。
+   - 其他請求：請到 [GitHub Issues]({_CONTACT_URL}) 提出。
+6. **不提供的影響**：你可以自由選擇不登入，所有看盤與試算功能都照常可用，只是無法跨裝置同步最愛、筆記與鬧鈴。
 
+**資料安全**：資料庫金鑰只放在伺服器端設定，不寫在程式碼中；每個帳號只能讀寫自己的資料。若發生資料外洩等事故，將在查明後以網站公告通知。
 
-    # 雲端同步：最愛/筆記/鬧鈴有變更時才寫入
-    if (_user_email and st.session_state.get("cloud_loaded_for") == _user_email
-            and st.session_state.get("cloud_deleted_for") != _user_email):
-        _sync_state = json.dumps({
-            "f": st.session_state.get("watchlist", []),
-            "n": {k: v for k, v in st.session_state.items()
-                  if k.startswith("note_") and v},
-            "a": st.session_state.get("price_alarms", {}),
-        }, sort_keys=True, ensure_ascii=False)
-        if st.session_state.get("cloud_last_sync") != _sync_state:
-            _db_save(_user_email)
-            st.session_state["cloud_last_sync"] = _sync_state
+未滿 18 歲使用者請在家長或監護人同意下使用。本政策如有修改，將於本頁更新公告。
+""")
+    st.markdown("**服務條款與退款政策**")
+    st.write(
+        "本站為免費資訊工具，所有行情與分析僅供參考，不構成投資建議，"
+        "不保證獲利，投資決策與損益由使用者自行承擔。"
+        "資料可能延遲或有誤，請以證交所／櫃買中心公告為準；本站不對資料錯誤、延遲或中斷造成的損失負責。"
+        "模擬交易與鬧鈴不會真的下單。"
+        "本站目前完全免費、無付費方案、無隱藏費用，因此無退款事項；"
+        "未來若推出付費功能，將事先公告價格與退款方式，經你同意才收費。"
+        "本站沒有電子報或訂閱推播，因此無取消訂閱事項。"
+        "請勿以自動程式大量存取本站。本站程式碼與介面著作權屬開發者所有，未經同意不得重製或商用。"
+    )
+    st.markdown("**Cookie 政策**")
+    st.write(
+        "本站只使用維持網站運作的必要 Cookie（例如記住本次瀏覽狀態與登入狀態），"
+        "不使用廣告追蹤 Cookie。第三方服務包含網站託管（Streamlit）、"
+        "Google 登入、Supabase 資料庫，以及行情資料來源（證交所、櫃買中心、Yahoo Finance、OKX、Google News），"
+        "已檢查其用途與本站功能直接相關。你可在瀏覽器設定中封鎖 Cookie，"
+        "但部分功能（例如登入）可能無法正常運作。"
+    )
+    st.caption("營運者：J台股看盤 個人開發者（非商業、非證券業者）｜聯絡方式：GitHub Issues｜"
+               "字型使用系統字型，標誌為本站自有圖檔｜政策更新日期：2026-12-14")
+
+# 雲端同步：最愛/筆記/鬧鈴有變更時才寫入（每一頁都會同步，不只個股概況）
+if (_user_email and st.session_state.get("cloud_loaded_for") == _user_email
+        and st.session_state.get("cloud_deleted_for") != _user_email):
+    _sync_state = json.dumps({
+        "f": st.session_state.get("watchlist", []),
+        "n": {k: v for k, v in st.session_state.items()
+              if k.startswith("note_") and v},
+        "a": st.session_state.get("price_alarms", {}),
+    }, sort_keys=True, ensure_ascii=False)
+    if st.session_state.get("cloud_last_sync") != _sync_state:
+        _db_save(_user_email)
+        st.session_state["cloud_last_sync"] = _sync_state
