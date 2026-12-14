@@ -1067,6 +1067,12 @@ if "stock_code" not in st.session_state:
 
 if st.session_state.get("page_choice") == "個股概況":
     _heatmap()
+if st.session_state.get("page_choice") == "技術分析":
+    _ta_opts = {"大盤加權指數":"^TWII","櫃買指數":"^TWOII","道瓊指數":"^DJI","那斯達克":"^IXIC","標普500":"^GSPC","台積電 2330":"2330","元大台灣50 0050":"0050","蘋果 AAPL":"AAPL","輝達 NVDA":"NVDA","比特幣 BTC":"BTC","以太幣 ETH":"ETH"}
+    _ta_pick = st.selectbox("分析對象（大盤／個股／美股／ETF／加密貨幣）", list(_ta_opts), key="ta_pick")
+    if st.button("分析這個", width="stretch"):
+        st.session_state["stock_code"] = _ta_opts[_ta_pick]; st.rerun()
+    st.caption("也可以在下面直接輸入代號：台股、ETF、美股、加密貨幣都可以分析。")
 with st.form("stock_search", clear_on_submit=True, border=False):
     search_col, button_col = st.columns([4, 1])
     typed = search_col.text_input(
