@@ -1709,19 +1709,19 @@ if page in ["個股概況", "技術分析"]:
     if page == "個股概況":
         _support_levels, _resistance_levels = _support_resistance_levels(
             df, latest_price)
-        st.subheader("支撐壓力")
-        _sr_rows = ""
-        for _level in _resistance_levels:
-            _sr_rows += (f'<div class="row"><span>壓力</span>'
-                         f'<span style="color:#d32f2f">{_level:,.2f}</span></div>')
-        _sr_rows += (f'<div class="row cur"><span>現價</span>'
-                     f'<span style="color:{direction_color}">'
-                     f'{_fp(latest_price)}</span></div>')
-        for _level in _support_levels:
-            _sr_rows += (f'<div class="row"><span>支撐</span>'
-                         f'<span style="color:#2e7d32">{_level:,.2f}</span></div>')
-        st.html(f'<div class="sr-card">{_sr_rows}</div>')
-        st.caption("以近 60 根 K 線成交量集中的價格區間估算，僅供參考。")
+        with st.expander("支撐壓力（點選開合）", expanded=True):
+            _sr_rows = ""
+            for _level in _resistance_levels:
+                _sr_rows += (f'<div class="row"><span>壓力</span>'
+                             f'<span style="color:#d32f2f">{_level:,.2f}</span></div>')
+            _sr_rows += (f'<div class="row cur"><span>現價</span>'
+                         f'<span style="color:{direction_color}">'
+                         f'{_fp(latest_price)}</span></div>')
+            for _level in _support_levels:
+                _sr_rows += (f'<div class="row"><span>支撐</span>'
+                             f'<span style="color:#2e7d32">{_level:,.2f}</span></div>')
+            st.html(f'<div class="sr-card">{_sr_rows}</div>')
+            st.caption("以近 60 根 K 線成交量集中的價格區間估算，僅供參考。")
 
 def _render_insti_summary():
     _market = "TWSE" if str(symbol).endswith(".TW") else "TPEX"
