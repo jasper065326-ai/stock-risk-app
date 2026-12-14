@@ -827,11 +827,14 @@ def _five_levels(code, market):
 
 
 @st.cache_data(ttl=300, show_spinner=False)
-def _intraday(symbol):
+def _intraday(symbol, _v=2):
     """盤中走勢（Yahoo 1分K，可能延遲）。"""
     try:
-        _df = yf.Ticker(symbol).history(period="1d", interval="1m",
+        _df = yf.Ticker(str(symbol)).history(period="1d", interval="1m",
                                         auto_adjust=False)
+        for _c in ("Open", "High", "Low", "Close", "Volume"):
+            if _c in _df.columns:
+                _df[_c] = pd.to_numeric(_df[_c], errors="coerce")
         return _df.dropna(subset=["Close"])
     except Exception:
         return pd.DataFrame()
@@ -1954,7 +1957,10 @@ if page == "個股概況":
                                    "可能延遲，僅供參考。")
 
     with st.expander("盤中走勢（點選展開）", expanded=True):
-                _intra = _intraday(symbol)
+                try:
+                    _intra = _intraday(symbol)
+                except Exception:
+                    _intra = pd.DataFrame()
                 if _intra.empty or len(_intra) < 5:
                     st.info("盤中走勢暫時無法取得（非交易時段或資料延遲時會如此）。")
                 else:
