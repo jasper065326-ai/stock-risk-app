@@ -1088,10 +1088,7 @@ if submitted and typed.strip():
 
 code = st.session_state["stock_code"]
 
-timeframe = st.pills(
-    "K線週期",
-    ["5分", "15分", "30分", "60分", "日K", "週K", "月K"],
-    default="日K", key="timeframe_pills") or "日K"
+timeframe = st.session_state.get("timeframe_pills") or "日K"
 
 settings = {
     "5分": ("5d", "5m"),
@@ -1374,6 +1371,7 @@ if page in ["個股概況", "技術分析"]:
         default=["MA5", "MA10", "MA20", "MA60"],
         selection_mode="multi",
         format_func=lambda m: f":{_ma_colors[m]}[{m}]") or []
+    st.pills("K線週期", ["5分", "15分", "30分", "60分", "日K", "週K", "月K"], default="日K", key="timeframe_pills")
     st.selectbox("畫筆選單", ["✖ 關閉", "╱ 直線", "▭ 方框", "○ 圓形",
                           "🖊 自由畫", "🧽 橡皮擦"], key="draw_tool")
     if _draw_mode:
