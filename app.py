@@ -1065,18 +1065,25 @@ stock_names = {
 if "stock_code" not in st.session_state:
     st.session_state["stock_code"] = "2330"
 
-if st.session_state.get("page_choice") == "個股概況":
+_page_now = st.session_state.get("page_choice")
+# 報價卡與日成交只在個股概況。技術分析沒有別的選股方式，只留搜尋框。
+_show_search = _page_now in ("個股概況", "技術分析")
+_show_quote = _page_now == "個股概況"
+if _show_quote:
     _heatmap()
-with st.form("stock_search", clear_on_submit=True, border=False):
-    search_col, button_col = st.columns([4, 1])
-    typed = search_col.text_input(
-        "輸入股票代號",
-        value="",
-        placeholder=f"代號（目前 {st.session_state['stock_code']}）",
-        label_visibility="collapsed",
-        icon=":material/search:",
-    )
-    submitted = button_col.form_submit_button("查詢", width="stretch")
+typed = ""
+submitted = False
+if _show_search:
+    with st.form("stock_search", clear_on_submit=True, border=False):
+        search_col, button_col = st.columns([4, 1])
+        typed = search_col.text_input(
+            "輸入股票代號",
+            value="",
+            placeholder=f"代號（目前 {st.session_state['stock_code']}）",
+            label_visibility="collapsed",
+            icon=":material/search:",
+        )
+        submitted = button_col.form_submit_button("查詢", width="stretch")
 
 if submitted and typed.strip():
     st.session_state["stock_code"] = typed.strip().upper()
@@ -1147,7 +1154,8 @@ _is_us = bool(symbol) and not str(symbol).endswith((".TW", ".TWO"))
 _market_label = ("加密貨幣（USD）" if _is_crypto else "美股（USD）" if _is_us else
                  "上市" if str(symbol).endswith(".TW") else "上櫃")
 _fp = lambda v: f"{v:,.10f}".rstrip("0").rstrip(".") if abs(v) < 1 else f"{v:,.2f}"
-st.html(
+if _show_quote:
+    st.html(
     f"""
     <div class="quote-head" aria-label="最後資料報價">
       <span class="stock-name">{display_name if display_name != shown_code else ""} {shown_code}</span>
@@ -1166,7 +1174,7 @@ st.html(
         <div class="val">{df.index[-1].strftime('%Y-%m-%d')}</div></div>
     </div>
     """
-)
+    )
 
 # 投資鬧鈴（中信亮點式到價提醒；僅開啟本頁時檢查，不推播）
 _alarms = st.session_state.setdefault("price_alarms", {})
@@ -1178,7 +1186,7 @@ if _alarm:
         st.warning(
             f"🔔 投資鬧鈴：{display_name}（{shown_code}）最後資料價 {_fp(latest_price)}，"
             f"已{_alarm['direction']}你設定的 {_alarm['price']:,.2f}")
-if timeframe == "日K":
+if timeframe == "日K" and _show_quote:
     with st.expander("日成交，最後5筆"):
         recent_official = df.tail(5)[["Open", "High", "Low", "Close", "Volume"]].copy()
         recent_official.columns = ["開盤價", "最高價", "最低價", "收盤價", "成交股數"]
