@@ -2700,27 +2700,28 @@ if page == "ETF專區":
                     _xd["中文名稱"]=[_nm.get(str(k).split(".")[0],_xd.loc[k,"名稱"]) for k in _xd.index]
                     st.dataframe(_xd[["中文名稱","合計 %","ETF數"]],width="stretch")
                     st.caption(f"等比例估算，來源 Yahoo Finance公開資料，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M} 台北時間。")
-        _pick=None
-        try:
-            _r=_sel.selection.rows
-            if _r: _pick=f"{_rows[_r[0]]['Code']} {_rows[_r[0]]['Name']}"
-        except Exception: pass
-        if not _pick: _pick=f"{_rows[0]['Code']} {_rows[0]['Name']}" if _rows else None
-        if _pick:
-            _code=_pick.split()[0]
+        with st.expander("成分股佔比（點選開合）", expanded=False):
+            _pick=None
             try:
-                _hold=yf.Ticker(_code+".TW").funds_data.top_holdings
-            except Exception:
-                _hold=None
-            if _hold is not None and len(_hold):
-                _h=_hold.reset_index(); _h.columns=["代號","名稱","佔比"][:len(_h.columns)]; _rk=_daily_ranking(); _nm=dict(zip(_rk["代號"],_rk["名稱"])) if not _rk.empty else {}; _h["英文名稱"]=_h["名稱"]; _h["名稱"]=_h["代號"].astype(str).str.split(".").str[0].map(_nm).fillna(_h["名稱"]); _h["佔比 %"]=(_h["佔比"]*100).round(2); _h=_h[["代號","名稱","英文名稱","佔比 %"]]
-                _fig=go.Figure(go.Bar(x=_h["佔比 %"],y=_h["名稱"],orientation="h",marker_color="#e53935"))
-                _fig.update_layout(height=420,margin=dict(l=4,r=4,t=10,b=4),xaxis_title="佔比 %",yaxis=dict(autorange="reversed"))
-                st.plotly_chart(_fig,width="stretch",config={"displayModeBar":False})
-                st.dataframe(_h,hide_index=True,width="stretch")
-                st.caption(f"成分股佔比來源：Yahoo Finance公開資料，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M} 台北時間，僅供參考，非投資建議。")
-            else:
-                st.info("這檔 ETF 目前抓不到公開成分股佔比資料，不編造。")
+                _r=_sel.selection.rows
+                if _r: _pick=f"{_rows[_r[0]]['Code']} {_rows[_r[0]]['Name']}"
+            except Exception: pass
+            if not _pick: _pick=f"{_rows[0]['Code']} {_rows[0]['Name']}" if _rows else None
+            if _pick:
+                _code=_pick.split()[0]
+                try:
+                    _hold=yf.Ticker(_code+".TW").funds_data.top_holdings
+                except Exception:
+                    _hold=None
+                if _hold is not None and len(_hold):
+                    _h=_hold.reset_index(); _h.columns=["代號","名稱","佔比"][:len(_h.columns)]; _rk=_daily_ranking(); _nm=dict(zip(_rk["代號"],_rk["名稱"])) if not _rk.empty else {}; _h["英文名稱"]=_h["名稱"]; _h["名稱"]=_h["代號"].astype(str).str.split(".").str[0].map(_nm).fillna(_h["名稱"]); _h["佔比 %"]=(_h["佔比"]*100).round(2); _h=_h[["代號","名稱","英文名稱","佔比 %"]]
+                    _fig=go.Figure(go.Bar(x=_h["佔比 %"],y=_h["名稱"],orientation="h",marker_color="#e53935"))
+                    _fig.update_layout(height=420,margin=dict(l=4,r=4,t=10,b=4),xaxis_title="佔比 %",yaxis=dict(autorange="reversed"))
+                    st.plotly_chart(_fig,width="stretch",config={"displayModeBar":False})
+                    st.dataframe(_h,hide_index=True,width="stretch")
+                    st.caption(f"成分股佔比來源：Yahoo Finance公開資料，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M} 台北時間，僅供參考，非投資建議。")
+                else:
+                    st.info("這檔 ETF 目前抓不到公開成分股佔比資料，不編造。")
     except Exception as _e:
         st.info(f"資料暫時無法取得（{type(_e).__name__}）")
 
