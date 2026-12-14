@@ -3480,7 +3480,7 @@ if page == "遊戲區":
     import random as _rnd
     st.header("遊戲區")
     _mode=st.radio("模式",["弱：猜漲跌","中：飆股挑戰","強：漲停生死戰"],horizontal=True,key="blind_mode")
-    st.caption("看前60根日K，猜5個交易日後走勢。歷史練習，非投資建議。")
+    st.caption("弱猜漲跌；中猜5日漲>10%；強猜5日內任一單日漲≥9.5%。歷史練習，非投資建議。未滿18歲請在家長同意下使用。")
     _pool=["2330","2317","2454","2308","2382","2881","2891","1301","2002","2603","3008","3711","2303","2412","1216"]
     def _new_q():
         for _try in range(8):
@@ -3514,7 +3514,7 @@ if page == "遊戲區":
             if _bc[0].button("🚀 看漲／會飆",width="stretch",type="primary"): st.session_state["blind_ans"]="up"; st.rerun()
             if _bc[1].button("🐢 看跌／不會飆",width="stretch"): st.session_state["blind_ans"]="down"; st.rerun()
         else:
-            _chg=(float(_d["Close"].iloc[64])/100-1)*100; _up=_chg>0; _thr=0 if st.session_state.get("blind_mode","").startswith("弱") else 9.5 if st.session_state.get("blind_mode","").startswith("強") else 10; _ok=(st.session_state["blind_ans"]=="up")==(_chg>_thr)
+            _chg=(float(_d["Close"].iloc[64])/100-1)*100; _up=_chg>0; _m=st.session_state.get("blind_mode",""); _hit=_chg>0 if _m.startswith("弱") else _chg>10 if _m.startswith("中") else any(float(_d["Close"].iloc[i])/float(_d["Close"].iloc[i-1])-1>=0.095 for i in range(60,65)); _ok=(st.session_state["blind_ans"]=="up")==_hit
             if not st.session_state.get("blind_counted"):
                 st.session_state["blind_total"]+=1; st.session_state["blind_score"]+=1 if _ok else 0
                 st.session_state["blind_streak"]=st.session_state["blind_streak"]+1 if _ok else 0
