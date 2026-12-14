@@ -2721,8 +2721,8 @@ if page == "ETF專區":
                 st.caption(f"成分股佔比來源：Yahoo Finance公開資料，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M} 台北時間，僅供參考，非投資建議。")
             else:
                 st.info("這檔 ETF 目前抓不到公開成分股佔比資料，不編造。")
-    except Exception:
-        st.info("資料暫時無法取得")
+    except Exception as _e:
+        st.info(f"資料暫時無法取得（{type(_e).__name__}）")
 
 if page == "技術分析":
 
