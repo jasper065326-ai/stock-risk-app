@@ -3502,8 +3502,7 @@ if page == "個股概況":
 
 if page == "遊戲區":
     import random as _rnd
-    st.header("遊戲區")
-    _mode=st.radio("模式",["弱：猜漲跌","中：飆股挑戰","強：漲停生死戰"],horizontal=True,key="blind_mode")
+    _mode="弱：猜漲跌"
     _pool=["2330","2317","2454","2308","2382","2881","2891","1301","2002","2603","3008","3711","2303","2412","1216"]
     def _new_q():
         for _try in range(8):
