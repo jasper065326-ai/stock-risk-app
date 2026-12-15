@@ -45,3 +45,12 @@ class WatchTest(unittest.TestCase):
         self.assertEqual(len(rows),2)
         self.assertEqual(rows[0][1],'列入觀察')
         st.warning.assert_called_once()
+
+    def test_history(self):
+        from j10_watch import latest_event
+        event = pd.Series(False, index=self.d.index)
+        watch = event.copy()
+        event.iloc[-1] = watch.iloc[-1] = True
+        self.assertIn('未入選', latest_event(watch, event))
+        watch.iloc[[-6,-3]] = True
+        self.assertIn('提前 5、2', latest_event(watch, event))
