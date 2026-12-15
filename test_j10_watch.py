@@ -1,7 +1,7 @@
 import unittest
 import pandas as pd
 import numpy as np
-from j10_watch import closed_bars, features, outcomes, render_watch
+from j10_watch import signals, closed_bars, features, outcomes, render_watch
 
 
 class WatchTest(unittest.TestCase):
@@ -41,7 +41,7 @@ class WatchTest(unittest.TestCase):
         st.session_state = {}
         st.text_input.return_value='6829, 6829 2330'
         render_watch(st, lambda code:(code, self.d if code=='6829' else None))
-        rows=st.session_state['j10_report'][1]
+        rows=st.session_state['j_all_report_v1'][1]
         self.assertEqual(len(rows),2)
         self.assertEqual(rows[0][1],'列入觀察')
         st.warning.assert_called_once()
@@ -62,3 +62,35 @@ class WatchTest(unittest.TestCase):
         self.d.iloc[-1,4]=0
         with self.assertRaises(ValueError):
             closed_bars(self.d, now)
+
+    def scan(self):
+        a, _, w, e, r, _ = features(self.d)
+        result = signals(self.d,a,e,r,w)
+        self.assertEqual(len(result),10)
+        return [x[1] for x in result]
+
+    def test_break_and_retest(self):
+        self.d.iloc[-23:] = [100,101,99,100,1000]
+        self.d.iloc[-2] = [100,106,100,105,2000]
+        self.d.iloc[-1] = [103,104,101,102,1000]
+        self.assertTrue(self.scan()[5])
+        self.d.iloc[-1] = [103,104,99,100,1000]
+        self.assertTrue(self.scan()[7])
+        self.d=self.d.iloc[:-1]
+        self.assertTrue(self.scan()[4])
+        self.assertTrue(self.scan()[1])
+
+    def test_n(self):
+        self.d.iloc[-31:-21]=[95,96,90,95,1000]
+        self.d.iloc[-21:-11]=[99,100,98,99,1000]
+        self.d.iloc[-11:-1]=[97,98,95,97,1000]
+        self.d.iloc[-1]=[100,106,99,105,2000]
+        result=self.scan()
+        self.assertTrue(result[2] and result[8])
+        self.assertIsNone(result[6])
+
+    def test_zero_placeholder(self):
+        self.d.iloc[-20]=[100,100,100,100,0]
+        d=closed_bars(self.d,self.d.index[-1].tz_localize('Asia/Taipei')+pd.Timedelta(hours=16))
+        self.assertEqual(len(d),99)
+        self.assertEqual(d.attrs['skipped'],1)
