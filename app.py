@@ -346,7 +346,7 @@ def _rows_to_history(rows):
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def get_daily_history(code, months=14):  # 14個月≈285交易日，足夠MA240+顯示60根
+def get_daily_history(code, months=14, official_only=False):  # 14個月≈285交易日，足夠MA240+顯示60根
     """日K：先平行探測上市/上櫃（最近 2 個月），確定市場後只平行抓該市場。
     舊版上櫃股先白打證交所 24 次，再循序抓櫃買 24 個月（每個月數秒）。"""
     # 速度優先：Yahoo 一次請求拿 18 個月日K（官方要逐月抓 14 次且常逾時）；
@@ -374,7 +374,7 @@ def get_daily_history(code, months=14):  # 14個月≈285交易日，足夠MA240
             except Exception:
                 pass
         return None, pd.DataFrame()
-    for _suffix in (".TW", ".TWO"):
+    for _suffix in (() if official_only else (".TW", ".TWO")):
         try:
             _df = yf.Ticker(code + _suffix).history(
                 period="18mo", interval="1d", auto_adjust=False)
@@ -2588,6 +2588,9 @@ if page == "基本財報":
                         st.dataframe(river.tail(5).rename(columns={"Close":"收盤價"}).rename_axis("日期"))
 
 if page == "選股器":
+    from technical_signals import render as render_technical_signals
+    render_technical_signals(st, lambda code: get_daily_history(code, months=5, official_only=True)[1],
+                             pd.Timestamp.now(tz="Asia/Taipei"))
     st.header("選股器（上市為主，上櫃部分欄位缺）")
     st.caption(f"依證交所／櫃買中心公開資料篩選，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M}。僅供參考，不構成投資建議。")
     _preset = st.pills("大師選股（簡化版）",
