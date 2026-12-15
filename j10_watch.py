@@ -54,6 +54,20 @@ def outcomes(eligible, watch, event):
     return rate(watch), rate(eligible & ~watch)
 
 
+def latest_event(watch, event):
+    # Only past alerts count. Do not count the long candle itself.
+    dates = event.index[event]
+    if dates.empty:
+        return '資料期間未出現放量長紅'
+    day = dates[-1]
+    i = event.index.get_loc(day)
+    prefix = f'最近放量長紅 {day:%Y-%m-%d}｜'
+    if i < 84:
+        return prefix + '先前資料不足'
+    leads = [str(n) for n in range(5, 0, -1) if watch.iloc[i-n]]
+    return prefix + ('提前 ' + '、'.join(leads) + ' 個交易日符合' if leads else '前5個交易日均未入選')
+
+
 def render_watch(st, fetch):
     st.header('J10｜長紅前觀察')
     st.caption('自選台股研究版 · 台北時間 15 點前排除當日K。只看資料日期，無法保證已更新。')
@@ -83,7 +97,7 @@ def render_watch(st, fetch):
                 status = ('已出現長紅' if event.iloc[-1] else '列入觀察' if watch.iloc[-1]
                           else '波動過大' if not eligible.iloc[-1] else '條件不足')
                 results.append((code, status, d.index[-1], checks.iloc[-1].to_dict(),
-                                ratio.iloc[-1], ceiling.iloc[-1], yes, no, d.index[79]))
+                                ratio.iloc[-1], ceiling.iloc[-1], yes, no, d.index[79], latest_event(watch, event)))
             except (ValueError, KeyError, TypeError, AttributeError, IndexError, OSError, RuntimeError):
                 results.append((code, '資料不足或異常，略過'))
         st.session_state['j10_report'] = (codes, results, now)
@@ -95,8 +109,9 @@ def render_watch(st, fetch):
         if len(row)==2:
             st.warning(' · '.join(row))
             continue
-        code, status, date, checks, ratio, high, yes, no, start = row
+        code, status, date, checks, ratio, high, yes, no, start, last = row
         with st.expander(f'{code} ｜ {status} · {date:%Y-%m-%d}', expanded=status=='列入觀察'):
+            st.info(last)
             st.write(f'前20日高點 {high:,.2f} 元 · 量比 {ratio:.2f} 倍')
             for label, passed in checks.items():
                 st.write(('✓ ' if passed else '✗ ') + label)
