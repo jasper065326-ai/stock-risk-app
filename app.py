@@ -110,7 +110,7 @@ _OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報"}
 if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
     st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
 if st.session_state.get("page_choice") not in _NAV_PAGES:
-    st.session_state["page_choice"] = "個股概況"
+    st.session_state["page_choice"] = "選股器" if st.query_params.get("page") == "signals" else "個股概況"
 with st.container(key="nav_scroll"):
     _nav_cols = st.columns(len(_NAV_PAGES))
     for _col, _label in zip(_nav_cols, _NAV_PAGES):
