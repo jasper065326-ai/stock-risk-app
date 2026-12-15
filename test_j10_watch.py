@@ -54,3 +54,11 @@ class WatchTest(unittest.TestCase):
         self.assertIn('未入選', latest_event(watch, event))
         watch.iloc[[-6,-3]] = True
         self.assertIn('提前 5、2', latest_event(watch, event))
+
+    def test_data_quality(self):
+        now = self.d.index[-1].tz_localize('Asia/Taipei')+pd.Timedelta(hours=16)
+        self.d.iloc[4,4]=0
+        self.assertEqual(len(closed_bars(self.d, now)),95)
+        self.d.iloc[-1,4]=0
+        with self.assertRaises(ValueError):
+            closed_bars(self.d, now)
