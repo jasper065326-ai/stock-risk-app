@@ -12,12 +12,18 @@ def closed_bars(data, now):
     d.index = idx.normalize()
     cutoff = now.normalize().tz_localize(None) - pd.Timedelta(days=int(now.hour < 15))
     d = d.loc[d.index <= cutoff].sort_index().apply(pd.to_numeric, errors='coerce')
+    if d.index.has_duplicates:
+        raise ValueError('日期重複')
+    bad = (~np.isfinite(d).all(axis=1) | (d <= 0).any(axis=1) |
+           (d.High < d[['Open','Close']].max(axis=1)) |
+           (d.Low > d[['Open','Close']].min(axis=1)))
+    if bad.any():
+        last_bad = d.index[bad][-1]
+        d = d.loc[d.index > last_bad]
+        if len(d) < 80:
+            raise ValueError(f'{last_bad:%Y-%m-%d} 量價缺漏、零量或異常後僅 {len(d)} 根有效日K')
     if len(d) < 80:
-        raise ValueError('未滿 80 根已收盤日K')
-    if (d.index.has_duplicates or not np.isfinite(d.values).all() or
-            (d <= 0).any().any() or (d.High < d[['Open','Close']].max(axis=1)).any()
-            or (d.Low > d[['Open','Close']].min(axis=1)).any()):
-        raise ValueError('資料有重複、缺值或異常')
+        raise ValueError(f'僅有 {len(d)} 根已收盤日K，需要80根')
     return d
 
 
@@ -91,15 +97,22 @@ def render_watch(st, fetch):
         for code in codes:
             try:
                 symbol, data = fetch(code)
-                d = closed_bars(data, now)
+                if data is None or data.empty:
+                    results.append((code, '未取得日K，請確認代號或稍後再試'))
+                    continue
+                try:
+                    d = closed_bars(data, now)
+                except ValueError as err:
+                    results.append((code, str(err)[:70]))
+                    continue
                 checks, eligible, watch, event, ratio, ceiling = features(d)
                 yes, no = outcomes(eligible, watch, event)
                 status = ('已出現長紅' if event.iloc[-1] else '列入觀察' if watch.iloc[-1]
                           else '波動過大' if not eligible.iloc[-1] else '條件不足')
                 results.append((code, status, d.index[-1], checks.iloc[-1].to_dict(),
                                 ratio.iloc[-1], ceiling.iloc[-1], yes, no, d.index[79], latest_event(watch, event)))
-            except (ValueError, KeyError, TypeError, AttributeError, IndexError, OSError, RuntimeError):
-                results.append((code, '資料不足或異常，略過'))
+            except (ValueError, KeyError, TypeError, AttributeError, IndexError, OSError, RuntimeError) as err:
+                results.append((code, f'資料異常，略過（{type(err).__name__}）'))
         st.session_state['j10_report'] = (codes, results, now)
     saved = st.session_state.get('j10_report')
     if not saved or saved[0] != codes:
