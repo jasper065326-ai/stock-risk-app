@@ -1055,35 +1055,35 @@ def _dividend_table():
     return pd.DataFrame(requests.get("https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL", timeout=15).json())
 
 def _heatmap():
-    with st.expander("台股熱力圖（成交值前 60）（點選開合）", expanded=st.session_state.get("page_choice") == "熱力圖"):
-        _hm = _daily_ranking()
-        if _hm.empty:
-            st.info("熱力圖資料暫時無法取得，請稍後再試。")
-        else:
-            _hm = _hm[~_hm["代號"].str.startswith("00")].nlargest(60, "成交值（億）")
-            _imap = _industry_map()
-            _hm["產業"] = _hm["代號"].map(_imap).fillna("其他")
-            _sec = st.selectbox("產業分類（點選）",
-                                ["全部"] + sorted(_hm["產業"].unique()),
-                                key="hm_sector")
-            if _sec != "全部":
-                _hm = _hm[_hm["產業"] == _sec]
-            _sectors = sorted(_hm["產業"].unique())
-            _fig_hm = go.Figure(go.Treemap(
-                labels=_sectors + [f"{r['名稱']}<br>{r['代號']}<br>{r['漲跌幅%']:+.2f}%"
-                        for _, r in _hm.iterrows()],
-                parents=[""] * len(_sectors) + list(_hm["產業"]),
-                values=[0] * len(_sectors) + list(_hm["成交值（億）"].clip(lower=0.1)),
-                marker=dict(colors=[0] * len(_sectors) + list(_hm["漲跌幅%"]),
-                            colorscale=[[0, "#2e7d32"], [0.5, "#616161"],
-                                        [1, "#d32f2f"]],
-                            cmid=0, cmin=-5, cmax=5),
-                textfont=dict(size=13, color="white")))
-            _fig_hm.update_layout(height=520, margin=dict(l=2, r=2, t=2, b=2))
-            st.plotly_chart(_fig_hm, width="stretch",
-                            config={"displayModeBar": False})
-            st.caption(f"顯示 {len(_hm)} 檔。方塊大小＝成交值，紅漲綠跌（台股習慣），顏色越深漲跌越大。"
-                       "來源：證交所公開資料，僅供參考。")
+    st.subheader("台股熱力圖（成交值前 60）")
+    _hm = _daily_ranking()
+    if _hm.empty:
+        st.info("熱力圖資料暫時無法取得，請稍後再試。")
+    else:
+        _hm = _hm[~_hm["代號"].str.startswith("00")].nlargest(60, "成交值（億）")
+        _imap = _industry_map()
+        _hm["產業"] = _hm["代號"].map(_imap).fillna("其他")
+        _sec = st.selectbox("產業分類（點選）",
+                            ["全部"] + sorted(_hm["產業"].unique()),
+                            key="hm_sector")
+        if _sec != "全部":
+            _hm = _hm[_hm["產業"] == _sec]
+        _sectors = sorted(_hm["產業"].unique())
+        _fig_hm = go.Figure(go.Treemap(
+            labels=_sectors + [f"{r['名稱']}<br>{r['代號']}<br>{r['漲跌幅%']:+.2f}%"
+                    for _, r in _hm.iterrows()],
+            parents=[""] * len(_sectors) + list(_hm["產業"]),
+            values=[0] * len(_sectors) + list(_hm["成交值（億）"].clip(lower=0.1)),
+            marker=dict(colors=[0] * len(_sectors) + list(_hm["漲跌幅%"]),
+                        colorscale=[[0, "#2e7d32"], [0.5, "#616161"],
+                                    [1, "#d32f2f"]],
+                        cmid=0, cmin=-5, cmax=5),
+            textfont=dict(size=13, color="white")))
+        _fig_hm.update_layout(height=520, margin=dict(l=2, r=2, t=2, b=2))
+        st.plotly_chart(_fig_hm, width="stretch",
+                        config={"displayModeBar": False})
+        st.caption(f"顯示 {len(_hm)} 檔。方塊大小＝成交值，紅漲綠跌（台股習慣），顏色越深漲跌越大。"
+                   "來源：證交所公開資料，僅供參考。")
 
 stock_names = {
     "2330": "台積電",
