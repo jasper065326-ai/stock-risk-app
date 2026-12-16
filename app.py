@@ -168,7 +168,7 @@ with st.container(key="nav_scroll"):
 # =========================
 # 登入（Google）＋雲端存檔（Supabase）
 # 未設定金鑰前自動停用，網站照常運作；金鑰只放 Streamlit Secrets，不進程式碼。
-# 只存：email、最愛、筆記、鬧鈴。設定步驟見 docs/login-setup.md
+# 同步資料：email、最愛、筆記。設定步驟見 docs/login-setup.md
 # =========================
 
 def _secret(name):
@@ -225,7 +225,7 @@ def _db_request(method, path, payload=None):
 
 def _db_load(email):
     from urllib.parse import quote as _q
-    _rows = _db_request("GET", f"user_data?email=eq.{_q(email)}&select=*")
+    _rows = _db_request("GET", f"user_data?email=eq.{_q(email)}&select=favorites,notes")
     return _rows[0] if _rows else None
 
 
@@ -236,7 +236,6 @@ def _db_save(email):
         "email": email,
         "favorites": st.session_state.get("watchlist", []),
         "notes": _notes,
-        "alarms": st.session_state.get("price_alarms", {}),
     })
 
 
@@ -268,8 +267,6 @@ if _user_email and st.session_state.get("cloud_loaded_for") != _user_email:
         st.session_state["watchlist"] = _merged[:30]
         for _code, _text in (_cloud.get("notes") or {}).items():
             st.session_state.setdefault(f"note_{_code}", _text)
-        if _cloud.get("alarms"):
-            st.session_state["price_alarms"] = _cloud["alarms"]
     st.session_state["cloud_loaded_for"] = _user_email
 
 # =========================
@@ -1242,8 +1239,8 @@ if st.session_state.get("page_choice") == "個股概況":
             st.caption("登入尚未設定完成。目前不收集個人資料。")
         elif _user_email:
             st.write(f"已登入：{_user_email}")
-            st.caption("最愛、投資筆記、鬧鈴會自動同步到你的帳號，換裝置登入即可使用。"
-                       "本站只保存 email、最愛、筆記與鬧鈴，不保存密碼。")
+            st.caption("最愛、投資筆記會自動同步到你的帳號，換裝置登入即可使用。"
+                       "本站目前同步 email、最愛與筆記，不保存密碼。")
             _lc1, _lc2 = st.columns(2)
             if _lc1.button("登出", width="stretch"):
                 st.logout()
@@ -1255,14 +1252,13 @@ if st.session_state.get("page_choice") == "個股概況":
                 else:
                     st.session_state["cloud_deleted_for"] = _user_email
                     st.session_state["watchlist"] = []
-                    st.session_state["price_alarms"] = {}
                     for _k in [k for k in st.session_state if k.startswith("note_")]:
                         del st.session_state[_k]
                     st.session_state.pop("cloud_last_sync", None)
-                    st.success("已刪除雲端保存的最愛、筆記與鬧鈴。")
+                    st.success("已刪除雲端保存的全部資料。")
         else:
-            st.caption("用 Google 帳號登入後，最愛、筆記、鬧鈴跨裝置同步。"
-                       "只保存 email、最愛、筆記與鬧鈴，不保存密碼、不賣資料。"
+            st.caption("用 Google 帳號登入後，最愛、筆記跨裝置同步。"
+                       "本站目前同步 email、最愛與筆記，不保存密碼、不賣資料。"
                        "未滿 18 歲請在家長或監護人同意下使用。")
             _consent = st.checkbox("我同意隱私權政策（見頁尾）並同意保存上述資料")
             if st.button("使用 Google 登入", width="stretch", disabled=not _consent):
@@ -1325,16 +1321,6 @@ if st.session_state.get("page_choice") == "個股概況":
         """
     )
 
-    # 投資鬧鈴（中信亮點式到價提醒；僅開啟本頁時檢查，不推播）
-    _alarms = st.session_state.setdefault("price_alarms", {})
-    _alarm = _alarms.get(shown_code)
-    if _alarm:
-        _hit = ((latest_price >= _alarm["price"]) if _alarm["direction"] == "漲到"
-                else (latest_price <= _alarm["price"]))
-        if _hit:
-            st.warning(
-                f"🔔 投資鬧鈴：{display_name}（{shown_code}）最後資料價 {_fp(latest_price)}，"
-                f"已{_alarm['direction']}你設定的 {_alarm['price']:,.2f}")
     if True:
         with st.expander("日成交，最後5筆"):
             recent_official = _header_df.tail(5)[["Open", "High", "Low", "Close", "Volume"]].copy()
@@ -3464,21 +3450,8 @@ if page == "模擬交易":
         st.rerun()
 
 if page == "資金管理":
-    with st.expander("投資鬧鈴・投資筆記（點開展開）", expanded=False):
-        st.caption("鬧鈴僅在開啟本頁時檢查，不會主動推播；筆記只存在本次瀏覽。")
-        _alarm_cols = st.columns([1, 2, 1])
-        _alarm_dir = _alarm_cols[0].selectbox(
-            "條件", ["漲到", "跌到"], key=f"alarm_dir_{shown_code}",
-            index=0 if not _alarm or _alarm["direction"] == "漲到" else 1)
-        _alarm_price = _alarm_cols[1].number_input(
-            "提醒價格", min_value=0.0, key=f"alarm_price_{shown_code}",
-            value=float(_alarm["price"]) if _alarm else latest_price, step=0.5)
-        if _alarm_cols[2].button("設定鬧鈴"):
-            _alarms[shown_code] = {"direction": _alarm_dir, "price": _alarm_price}
-            st.rerun()
-        if _alarm and st.button("取消鬧鈴"):
-            _alarms.pop(shown_code, None)
-            st.rerun()
+    with st.expander("投資筆記（點開展開）", expanded=False):
+        st.caption("未登入時筆記只存在本次瀏覽；登入後可同步到你的帳號。")
         st.text_area(f"{display_name}（{shown_code}）投資筆記",
                      key=f"note_{shown_code}", height=90)
 
@@ -3512,8 +3485,8 @@ if page == "個股概況":
         st.markdown("**隱私權政策**")
         st.write(
             "未登入使用時，本站不收集姓名、電話、Email 等個人資料；"
-            "我的最愛寫在網址參數中由你自行保存，筆記與鬧鈴只存在本次瀏覽。"
-            "若你使用 Google 登入，本站僅保存你的 Email、我的最愛、投資筆記與鬧鈴，"
+            "我的最愛寫在網址參數中由你自行保存，筆記只存在本次瀏覽。"
+            "若你使用 Google 登入，本站目前同步你的 Email、我的最愛、投資筆記，"
             "用於跨裝置同步，存放在 Supabase 資料庫，不保存密碼、不出售資料；"
             "你可在「登入／我的帳號」隨時刪除全部保存資料。"
             "行情資料來自臺灣證券交易所、證券櫃檯買賣中心公開資料與 Yahoo Finance，"
@@ -3543,14 +3516,13 @@ if page == "個股概況":
 
 
 
-    # 雲端同步：最愛/筆記/鬧鈴有變更時才寫入
+    # 雲端同步：最愛/筆記有變更時才寫入
     if (_user_email and st.session_state.get("cloud_loaded_for") == _user_email
             and st.session_state.get("cloud_deleted_for") != _user_email):
         _sync_state = json.dumps({
             "f": st.session_state.get("watchlist", []),
             "n": {k: v for k, v in st.session_state.items()
                   if k.startswith("note_") and v},
-            "a": st.session_state.get("price_alarms", {}),
         }, sort_keys=True, ensure_ascii=False)
         if st.session_state.get("cloud_last_sync") != _sync_state:
             _db_save(_user_email)
