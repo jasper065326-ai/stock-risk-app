@@ -2589,7 +2589,7 @@ if page == "基本財報":
 
 if page == "選股器":
     from j10_watch import render_watch
-    render_watch(st, get_daily_history)
+    render_watch(st, get_daily_history, _monthly_revenue)
     st.header("選股器（上市為主，上櫃部分欄位缺）")
     st.caption(f"依證交所／櫃買中心公開資料篩選，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M}。僅供參考，不構成投資建議。")
     _preset = st.pills("大師選股（簡化版）",
