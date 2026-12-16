@@ -41,7 +41,7 @@ class WatchTest(unittest.TestCase):
         st.session_state = {}
         st.text_input.return_value='6829, 6829 2330'
         render_watch(st, lambda code:(code, self.d if code=='6829' else None))
-        rows=st.session_state['j_all_report_v1'][1]
+        rows=st.session_state['j_all_report_v2'][1]
         self.assertEqual(len(rows),2)
         self.assertEqual(rows[0][1],'列入觀察')
         st.warning.assert_called_once()
@@ -94,3 +94,38 @@ class WatchTest(unittest.TestCase):
         d=closed_bars(self.d,self.d.index[-1].tz_localize('Asia/Taipei')+pd.Timedelta(hours=16))
         self.assertEqual(len(d),99)
         self.assertEqual(d.attrs['skipped'],1)
+
+    def test_alerts(self):
+        from j10_watch import risks
+        self.d.iloc[-21:-1] = [104,112,100,104,1000]
+        self.d.iloc[-1] = [114,115,102,103,2500]
+        alerts = risks(self.d, 2.5, None)
+        self.assertEqual([bool(a[1]) for a in alerts], [True,False,False])
+        self.assertIsNone(alerts[2][1])
+        self.d.iloc[-1,3] = 104
+        self.assertTrue(risks(self.d, 1, None)[1][1])
+        self.d.iloc[-1,3] = 113
+        self.assertIsNone(risks(self.d, 1, None)[1][1])
+
+    def test_revenue(self):
+        from j10_watch import revenue_gap
+        self.d.iloc[-1,3] = 150
+        prev = self.d.index[-1] - pd.DateOffset(months=1)
+        row = {'資料年月':f'{prev.year-1911}/{prev.month:02}',
+               '營業收入-當月營收':'1,000','營業收入-去年當月營收':'1,100'}
+        self.assertTrue(revenue_gap(self.d,row)[1])
+        row['營業收入-去年當月營收']='0'
+        self.assertIsNone(revenue_gap(self.d,row)[1])
+
+    def test_link(self):
+        from j10_watch import linkage
+        peer = self.d.copy()
+        peer.iloc[-1]=[100,110,99,109,3000]
+        data={'8272':self.d,'6829':peer}
+        self.assertTrue(linkage('8272',data)[1])
+        self.assertFalse(linkage('6829',data)[1])
+        self.d.iloc[-1]=[100,100,88,89,3000]
+        self.assertFalse(linkage('8272',data)[1])
+        data['6829']=peer.iloc[:-1]
+        self.assertIsNone(linkage('8272',data)[1])
+        self.assertIsNone(linkage('8272',{'8272':self.d})[1])
