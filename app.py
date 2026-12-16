@@ -1012,7 +1012,7 @@ def _dividend_table():
     return pd.DataFrame(requests.get("https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL", timeout=15).json())
 
 def _heatmap():
-    with st.expander("台股熱力圖（成交值前 60）（點選開合）", expanded=False):
+    with st.expander("台股熱力圖（成交值前 60）（點選開合）", expanded=st.session_state.get("page_choice") == "熱力圖"):
         _hm = _daily_ranking()
         if _hm.empty:
             st.info("熱力圖資料暫時無法取得，請稍後再試。")
