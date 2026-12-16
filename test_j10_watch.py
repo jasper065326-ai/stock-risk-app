@@ -129,3 +129,11 @@ class WatchTest(unittest.TestCase):
         data['6829']=peer.iloc[:-1]
         self.assertIsNone(linkage('8272',data)[1])
         self.assertIsNone(linkage('8272',{'8272':self.d})[1])
+
+    def test_different_history_lengths(self):
+        from j10_watch import linkage
+        peer = self.d.copy()
+        peer.iloc[-1]=[100,110,99,109,3000]
+        data={'8272':self.d.iloc[-80:],'6829':peer}
+        self.assertTrue(linkage('8272',data)[1])
+        self.assertFalse(linkage('6829',data)[1])
