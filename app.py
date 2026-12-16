@@ -61,7 +61,7 @@ st.html(
     [data-testid="stPills"] button {{ white-space: nowrap !important;
       flex: 0 0 auto !important; padding: 0.05rem 0.45rem !important;
       font-size: 0.75rem !important; min-height: 1.4rem !important; }}
-    .block-container {{ padding-top: 3.5rem !important; }}
+    .block-container {{ padding-top: 1rem !important; }}
     [data-testid="stPills"] label {{ display: none !important; }}
     [data-testid="stButtonGroup"] {{ flex-wrap: nowrap !important;
       overflow-x: auto !important; scrollbar-width: none;
@@ -102,31 +102,15 @@ st.html(
 )
 _tc, _rc = st.columns([4, 1])
 _tc.title("J台股看盤")
-if _rc.button("🔄 重新整理"):
-    st.cache_data.clear()
+if _rc.button("重載頁面"):
+    st.session_state.pop('bulk_results',None)
+    st.session_state.pop('bt_result',None)
+    st.session_state.pop('review_data',None)
+    st.session_state.pop('j_all_report_v3',None)
+    st.session_state.pop("j10_report",None)
     st.rerun()
-_NAV_PAGES = ["大盤總覽", "熱力圖", "加密貨幣", "個股概況", "ETF專區", "技術分析", "遊戲區", "法人動態", "資券變化", "基本財報", "選股器", "資金管理", "模擬交易"]
-_OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報"}
-if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
-    st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
-if st.session_state.get("page_choice") not in _NAV_PAGES:
-    st.session_state["page_choice"] = "選股器" if st.query_params.get("page") == "signals" else "個股概況"
-with st.container(key="nav_scroll"):
-    _nav_cols = st.columns(len(_NAV_PAGES))
-    for _col, _label in zip(_nav_cols, _NAV_PAGES):
-        if _col.button(
-            _label,
-            type="primary" if st.session_state["page_choice"] == _label else "secondary",
-        ):
-            st.session_state["page_choice"] = _label
-            st.rerun()
-
-
-# =========================
-# 登入（Google）＋雲端存檔（Supabase）
-# 未設定金鑰前自動停用，網站照常運作；金鑰只放 Streamlit Secrets，不進程式碼。
-# 只存：email、最愛、筆記、鬧鈴。設定步驟見 docs/login-setup.md
-# =========================
+import research as jr
+_active=jr.nav()
 
 def _secret(name):
     try:
@@ -183,13 +167,17 @@ def _db_request(method, path, payload=None):
 def _db_load(email):
     from urllib.parse import quote as _q
     _rows = _db_request("GET", f"user_data?email=eq.{_q(email)}&select=*")
-    return _rows[0] if _rows else None
+    if _rows is None:
+        return None
+    if not _rows:
+        return {}
+    return _rows[0] if len(_rows)==1 and _rows[0].get('email')==email else None
 
 
 def _db_save(email):
     _notes = {k[5:]: v for k, v in st.session_state.items()
               if k.startswith("note_") and v}
-    _db_request("POST", "user_data", {
+    return _db_request("POST", "user_data", {
         "email": email,
         "favorites": st.session_state.get("watchlist", []),
         "notes": _notes,
@@ -213,9 +201,18 @@ except Exception:
 if not _login_ready:
     st.sidebar.info("登入尚未設定完成")
 _user_email = _current_user_email()
+if st.session_state.get('account_scope') and st.session_state.get('account_scope') != _user_email:
+    st.session_state.clear()
+    st.rerun()
+st.session_state.account_scope=_user_email
+for _key in list(st.session_state):
+    if _key.startswith('note_'):
+        st.session_state[_key]=st.session_state[_key]
 # 登入後載入雲端資料（每個帳號只載入一次，與本機最愛合併）
 if _user_email and st.session_state.get("cloud_loaded_for") != _user_email:
     _cloud = _db_load(_user_email)
+    if _cloud is None:
+        st.warning("雲端資料讀取失敗，暫停同步以保護原有資料。")
     if _cloud:
         _url_fav = [c for c in st.query_params.get("fav", "").split(",")
                     if c.isalnum() and 4 <= len(c) <= 6]
@@ -227,7 +224,8 @@ if _user_email and st.session_state.get("cloud_loaded_for") != _user_email:
             st.session_state.setdefault(f"note_{_code}", _text)
         if _cloud.get("alarms"):
             st.session_state["price_alarms"] = _cloud["alarms"]
-    st.session_state["cloud_loaded_for"] = _user_email
+    if _cloud is not None:
+        st.session_state["cloud_loaded_for"] = _user_email
 
 # =========================
 # 1. 股票資料查詢
@@ -799,8 +797,8 @@ def _daily_ranking():
                       "名稱": str(_r.get("Name", "")).strip(),
                       "收盤": _close, "漲跌": _chg,
                       "漲跌幅%": round(_chg / (_close - _chg) * 100, 2),
-                      "成交量（張）": int((_num(_r.get("TradeVolume")) or 0) / 1000),
-                      "成交值（億）": round((_num(_r.get("TradeValue")) or 0) / 1e8, 2)})
+                      "成交量（張）": round(_num(_r.get("TradeVolume")) / 1000, 2),
+                      "成交值（億）": round(_num(_r.get("TradeValue")) / 1e8, 2)})
     return pd.DataFrame(_rows)
 
 
@@ -1068,8 +1066,104 @@ stock_names = {
 if "stock_code" not in st.session_state:
     st.session_state["stock_code"] = "2330"
 
-if st.session_state.get("page_choice") == "個股概況":
-    _heatmap()
+_fav_param = st.query_params.get("fav", "")
+_url_favs = [c.upper() for c in _fav_param.split(",")
+             if c.isalnum() and 3 <= len(c) <= 6][:30]
+_url_fav_str = ",".join(_url_favs)
+if "watchlist" not in st.session_state:
+    st.session_state["watchlist"] = _url_favs
+    st.session_state["_fav_url_seen"] = _url_fav_str
+elif _url_fav_str and st.session_state.get("_fav_url_seen") != _url_fav_str:
+    # 只在網址最愛變更時合併，刪除後才不會被舊網址加回來
+    st.session_state["watchlist"] = list(dict.fromkeys(
+        st.session_state["watchlist"] + _url_favs))[:30]
+    st.session_state["_fav_url_seen"] = _url_fav_str
+_watch = st.session_state["watchlist"]
+if "fav" in st.query_params:
+    del st.query_params["fav"]
+if _active=="市場掃描":
+    jr.market_page(get_daily_history)
+    st.stop()
+if _active=="歷史回測":
+    jr.backtest(get_daily_history)
+    st.stop()
+if _active=="我的中心":
+    jr.center(_user_email)
+    st.stop()
+if _active=="交易日誌":
+    jr.journal()
+    st.stop()
+if _active=="練習教室":
+    jr.learn()
+    st.stop()
+if _active=="選股器":
+    import j10_watch as _radar
+    if not hasattr(_radar,'EXIT_READY'):
+        from importlib import reload
+        reload(_radar)
+    _radar.render_watch(st,get_daily_history,_monthly_revenue,get_insti_history)
+    st.stop()
+if _active=="條件選股":
+    st.header("條件選股（上市）")
+    st.caption(f"依證交所／櫃買中心公開資料篩選，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M}。僅供參考，不構成投資建議。")
+    _preset = st.pills("大師選股（簡化版）",
+                       ["自訂", "巴菲特", "葛拉漢", "彼得林區", "歐尼爾", "高股息", "法人跟單"],
+                       default="自訂", key="screen_preset") or "自訂"
+    _presets = {"巴菲特": (25, 2.0, 0, False),
+                "葛拉漢": (15, 3.0, -20, False),
+                "彼得林區": (30, 0.0, 10, True),
+                "歐尼爾": (40, 0.0, 20, True),
+                "高股息": (20, 5.0, -10, False),
+                "法人跟單": (60, 0.0, -50, True)}
+    if _preset in _presets:
+        _pe_max, _yield_min, _rev_min, _insti_buy = _presets[_preset]
+        st.caption(f"{_preset}簡化條件：本益比≤{_pe_max}、殖利率≥{_yield_min}%、"
+                   f"月營收年增≥{_rev_min}%"
+                   + ("、法人買超" if _insti_buy else "")
+                   + "。完整大師條件含負債比/ROE/自由現金流，需財報資料庫，"
+                     "此為公開資料近似版，僅供參考。")
+    else:
+        _pe_max = st.slider("本益比上限", 5, 60, 20)
+        _yield_min = st.slider("殖利率下限（%）", 0.0, 10.0, 3.0, step=0.5)
+        _rev_min = st.slider("月營收年增下限（%）", -50, 100, 0, step=5)
+        _insti_buy = st.checkbox("只要三大法人買超", value=True)
+    with st.spinner("查詢選股資料…"):
+        _screen = pd.DataFrame()
+        for _d in reversed(pd.bdate_range(end=jr.cutoff(), periods=5)):
+            _screen = _screener_data(_d.strftime("%Y-%m-%d"))
+            if not _screen.empty:
+                break
+    if _screen.empty:
+        st.info("選股資料暫時無法取得，請稍後再試。")
+    else:
+        _hit = _screen[
+            (_screen["本益比"] > 0) & (_screen["本益比"] <= _pe_max)
+            & (_screen["殖利率%"] >= _yield_min)
+            & (_screen["月營收年增%"] >= _rev_min)]
+        if _insti_buy:
+            _hit = _hit[_hit["法人買賣超（張）"] > 0]
+        _hit = _hit.sort_values("法人買賣超（張）", ascending=False)
+        st.write(f"符合條件：{len(_hit)} 檔（顯示前 30 檔，依法人買賣超排序）")
+        if _hit.empty:
+            st.info("沒有符合條件的股票，放寬條件再試。")
+        else:
+            st.dataframe(_hit.head(30), hide_index=True, width="stretch")
+            st.caption("點下方代號直接查看該股（含本益比河流圖，在基本財報頁）：")
+            _top = list(_hit.head(9)["代號"])
+            for _rs in range(0, len(_top), 3):
+                _cols = st.columns(3)
+                for _col, _code in zip(_cols, _top[_rs:_rs + 3]):
+                    _nm = _hit.loc[_hit["代號"] == _code, "名稱"].iloc[0]
+                    if _col.button(f"{_nm} {_code}", width="stretch",
+                                   key=f"screen_{_code}"):
+                        st.session_state["stock_code"] = _code
+                        st.session_state["page_choice"] = "個股概況"
+                        st.rerun()
+
+    st.stop()
+if _active=="大盤總覽":
+    jr.home()
+    st.stop()
 if st.session_state.get("page_choice") == "技術分析":
     _ta_opts = {"大盤加權指數":"^TWII","櫃買指數":"^TWOII","道瓊指數":"^DJI","那斯達克":"^IXIC","標普500":"^GSPC","台積電 2330":"2330","元大台灣50 0050":"0050","蘋果 AAPL":"AAPL","輝達 NVDA":"NVDA","比特幣 BTC":"BTC","以太幣 ETH":"ETH"}
     _ta_pick = st.selectbox("分析對象（大盤／個股／美股／ETF／加密貨幣）", list(_ta_opts), key="ta_pick")
@@ -1088,7 +1182,7 @@ with st.form("stock_search", clear_on_submit=True, border=False):
     submitted = button_col.form_submit_button("查詢", width="stretch")
 
 if submitted and typed.strip():
-    _t=typed.strip(); _rk=_daily_ranking(); _m=_rk[_rk["名稱"].str.contains(_t,na=False)] if not _rk.empty else _rk; st.session_state["stock_code"]=str(_m.iloc[0]["代號"]) if len(_m) else _t.upper()
+    _t=typed.strip(); _rk=_daily_ranking(); _m=_rk[_rk["名稱"].str.contains(_t,na=False,regex=False)] if not _rk.empty else _rk; st.session_state["stock_code"]=str(_m.iloc[0]["代號"]) if len(_m) else _t.upper()
     st.session_state["fav_pills"] = (
         typed.strip().upper()
         if typed.strip().upper() in st.session_state.get("watchlist", [])
@@ -1136,33 +1230,12 @@ if not display_name:
     except Exception:
         display_name = shown_code
 
-# 我的最愛（點一下加入/移除，點晶片切換）
-# 存檔方式（登入上線前）：寫進網址參數 ?fav=代號,代號，把連結加書籤/主畫面即可保留；
-# 不收集任何個人資料。注意：分享連結時對方會看到你的最愛清單。
-_fav_param = st.query_params.get("fav", "")
-_url_favs = [c.upper() for c in _fav_param.split(",")
-             if c.isalnum() and 3 <= len(c) <= 6][:30]
-_url_fav_str = ",".join(_url_favs)
-if "watchlist" not in st.session_state:
-    st.session_state["watchlist"] = _url_favs
-    st.session_state["_fav_url_seen"] = _url_fav_str
-elif _url_fav_str and st.session_state.get("_fav_url_seen") != _url_fav_str:
-    # 只在網址最愛變更時合併，刪除後才不會被舊網址加回來
-    st.session_state["watchlist"] = list(dict.fromkeys(
-        st.session_state["watchlist"] + _url_favs))[:30]
-    st.session_state["_fav_url_seen"] = _url_fav_str
-_watch = st.session_state["watchlist"]
-_fav_str = ",".join(_watch)
-if _fav_str and st.query_params.get("fav") != _fav_str:
-    st.query_params["fav"] = _fav_str
-    st.session_state["_fav_url_seen"] = _fav_str
-elif not _fav_str and "fav" in st.query_params:
-    del st.query_params["fav"]
-    st.session_state["_fav_url_seen"] = ""
 if st.session_state.get("page_choice") == "個股概況":
     _current = code.split(".")[0]
     _fav_cols = st.columns([2, 3])
     _fav_cols[0].markdown("**⭐ 我的最愛**")
+    if not _user_email:
+        st.caption("訪客清單限本次使用。到「我的中心」可下載與匯入清單。")
     if _current in _watch:
         if _fav_cols[1].button(f"★ 已加入 {_current}（點此移除）", width="stretch"):
             st.session_state["watchlist"] = [c for c in _watch if c != _current]
@@ -1204,7 +1277,8 @@ if st.session_state.get("page_choice") == "個股概況":
             _lc1, _lc2 = st.columns(2)
             if _lc1.button("登出", width="stretch"):
                 st.logout()
-            if _lc2.button("刪除我的全部資料", width="stretch"):
+            _confirmed=st.checkbox("確認刪除雲端自選股、投資筆記與鬧鈴，無法復原")
+            if _lc2.button("刪除我的全部資料", width="stretch", disabled=not _confirmed):
                 from urllib.parse import quote as _q
                 _del = _db_request("DELETE", f"user_data?email=eq.{_q(_user_email)}")
                 if _del is None:
@@ -1229,11 +1303,13 @@ if st.session_state.get("page_choice") == "個股概況":
                     st.error("登入暫時無法開始，請稍後再試。")
 
 # 表頭固定用日K最新一筆，不隨K線週期改變（週K/月K/分K曾污染表頭、出現 nan）
+_daily_ok = timeframe=="日K"
 _header_df = df
 if timeframe != "日K":
     try:
         _hs, _hdf = get_daily_history(shown_code)
         if _hdf is not None and not _hdf.empty:
+            _daily_ok=True
             _header_df = _hdf
     except Exception:
         pass
@@ -1258,7 +1334,7 @@ _vs_ma60_text = f"{_vs_ma60:+.2f}%" if pd.notna(_vs_ma60) else "—"
 _is_crypto = shown_code in ("BTC", "ETH", "SOL", "XRP", "DOGE", "PEPE")
 _is_us = bool(symbol) and not str(symbol).endswith((".TW", ".TWO"))
 _market_label = ("加密貨幣（USD）" if _is_crypto else "美股（USD）" if _is_us else
-                 "上市" if str(symbol).endswith(".TW") else "上櫃")
+                 "上市" if str(symbol).endswith(".TW") else ("興櫃" if shown_code=="7719" else "上櫃"))
 _fp = lambda v: f"{v:,.10f}".rstrip("0").rstrip(".") if abs(v) < 1 else f"{v:,.2f}"
 if st.session_state.get("page_choice") == "個股概況":
     st.html(
@@ -1273,7 +1349,7 @@ if st.session_state.get("page_choice") == "個股概況":
           <div><div class="lab">昨收</div><div class="val">{_fp(prev_price)}</div></div>
           <div><div class="lab">最高</div><div class="val">{_fp(high_price)}</div></div>
           <div><div class="lab">最低</div><div class="val">{_fp(low_price)}</div></div>
-          <div><div class="lab">成交量（{"顆" if _is_crypto else "股" if _is_us else "張·Yahoo"}）</div><div class="val">{volume if _is_crypto else volume / 1000:,.0f}</div></div>
+          <div><div class="lab">成交量（{"顆" if _is_crypto else "股" if _is_us else "張"}）</div><div class="val">{volume if _is_crypto else volume / 1000:,.0f}</div></div>
           <div><div class="lab">振幅</div><div class="val">{_amplitude:.2f}%</div></div>
           <div><div class="lab">離季線</div><div class="val">{_vs_ma60_text}</div></div>
           <div><div class="lab">{_market_label}・資料日期</div>
@@ -1282,6 +1358,11 @@ if st.session_state.get("page_choice") == "個股概況":
         """
     )
 
+    if _daily_ok:
+        jr.summary(shown_code,symbol,_header_df,_monthly_revenue,get_insti_history,_user_email,_secret)
+    with st.expander("市場熱力圖"):
+        if st.checkbox("顯示市場熱力圖"):
+            _heatmap()
     # 投資鬧鈴（中信亮點式到價提醒；僅開啟本頁時檢查，不推播）
     _alarms = st.session_state.setdefault("price_alarms", {})
     _alarm = _alarms.get(shown_code)
@@ -1350,7 +1431,7 @@ death_cross = (
 # =========================
 _is_tech = page == "技術分析"
 
-if page == "大盤總覽":
+if page == "指數與資金":
     st.header("大盤總覽")
     with st.expander("今日我的雷達（點選開合）", expanded=False):
         st.caption("每天一分鐘，看懂市場和你的股票。僅供參考，非投資建議。")
@@ -2587,69 +2668,6 @@ if page == "基本財報":
                             st.write("股價與近四季EPS對齊後，最後5筆")
                         st.dataframe(river.tail(5).rename(columns={"Close":"收盤價"}).rename_axis("日期"))
 
-if page == "選股器":
-    import j10_watch as _radar
-    if not hasattr(_radar, 'DATE_ALIGNED'):
-        from importlib import reload
-        reload(_radar)
-    render_watch = _radar.render_watch
-    render_watch(st, get_daily_history, _monthly_revenue)
-    st.header("選股器（上市為主，上櫃部分欄位缺）")
-    st.caption(f"依證交所／櫃買中心公開資料篩選，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M}。僅供參考，不構成投資建議。")
-    _preset = st.pills("大師選股（簡化版）",
-                       ["自訂", "巴菲特", "葛拉漢", "彼得林區", "歐尼爾", "高股息", "法人跟單"],
-                       default="自訂", key="screen_preset") or "自訂"
-    _presets = {"巴菲特": (25, 2.0, 0, False),
-                "葛拉漢": (15, 3.0, -20, False),
-                "彼得林區": (30, 0.0, 10, True),
-                "歐尼爾": (40, 0.0, 20, True),
-                "高股息": (20, 5.0, -10, False),
-                "法人跟單": (60, 0.0, -50, True)}
-    if _preset in _presets:
-        _pe_max, _yield_min, _rev_min, _insti_buy = _presets[_preset]
-        st.caption(f"{_preset}簡化條件：本益比≤{_pe_max}、殖利率≥{_yield_min}%、"
-                   f"月營收年增≥{_rev_min}%"
-                   + ("、法人買超" if _insti_buy else "")
-                   + "。完整大師條件含負債比/ROE/自由現金流，需財報資料庫，"
-                     "此為公開資料近似版，僅供參考。")
-    else:
-        _pe_max = st.slider("本益比上限", 5, 60, 20)
-        _yield_min = st.slider("殖利率下限（%）", 0.0, 10.0, 3.0, step=0.5)
-        _rev_min = st.slider("月營收年增下限（%）", -50, 100, 0, step=5)
-        _insti_buy = st.checkbox("只要三大法人買超", value=True)
-    with st.spinner("查詢選股資料…"):
-        _screen = pd.DataFrame()
-        for _d in reversed(df.index[-5:]):
-            _screen = _screener_data(_d.strftime("%Y-%m-%d"))
-            if not _screen.empty:
-                break
-    if _screen.empty:
-        st.info("選股資料暫時無法取得，請稍後再試。")
-    else:
-        _hit = _screen[
-            (_screen["本益比"] > 0) & (_screen["本益比"] <= _pe_max)
-            & (_screen["殖利率%"] >= _yield_min)
-            & (_screen["月營收年增%"] >= _rev_min)]
-        if _insti_buy:
-            _hit = _hit[_hit["法人買賣超（張）"] > 0]
-        _hit = _hit.sort_values("法人買賣超（張）", ascending=False)
-        st.write(f"符合條件：{len(_hit)} 檔（顯示前 30 檔，依法人買賣超排序）")
-        if _hit.empty:
-            st.info("沒有符合條件的股票，放寬條件再試。")
-        else:
-            st.dataframe(_hit.head(30), hide_index=True, width="stretch")
-            st.caption("點下方代號直接查看該股（含本益比河流圖，在基本財報頁）：")
-            _top = list(_hit.head(9)["代號"])
-            for _rs in range(0, len(_top), 3):
-                _cols = st.columns(3)
-                for _col, _code in zip(_cols, _top[_rs:_rs + 3]):
-                    _nm = _hit.loc[_hit["代號"] == _code, "名稱"].iloc[0]
-                    if _col.button(f"{_nm} {_code}", width="stretch",
-                                   key=f"screen_{_code}"):
-                        st.session_state["stock_code"] = _code
-                        st.session_state["page_choice"] = "個股概況"
-                        st.rerun()
-
 # =========================
 # 4. 技術分析判讀
 # =========================
@@ -3422,13 +3440,15 @@ if page == "模擬交易":
     if st.session_state["paper_hold"]:
         st.dataframe(pd.DataFrame([{"代號":k,"幣別":"台幣" if k[:1].isdigit() else "美元","數量":v[0],"成本":round(v[1],2),"最後資料價":_hold_px.get(k),"市值":round(v[0]*(_hold_px.get(k) or v[1])*(v[2] if len(v)>2 else 1000)),"未實現損益":round((_hold_px[k]-v[1])*v[0]*(v[2] if len(v)>2 else 1000)) if _hold_px.get(k) else None} for k,v in st.session_state["paper_hold"].items()]), hide_index=True, width="stretch")
     if st.session_state.get("paper_log"): st.dataframe(pd.DataFrame(st.session_state["paper_log"]), hide_index=True, width="stretch")
-    if st.button("重置模擬帳戶"):
+    if st.checkbox("我確定清空本次模擬交易") and st.button("重置模擬帳戶"):
         st.session_state["paper_cash"]=10000000.0; st.session_state["paper_hold"]={}; st.session_state["paper_log"]=[]
         st.rerun()
 
 if page == "資金管理":
+    _alarms = st.session_state.setdefault("price_alarms", {})
+    _alarm = _alarms.get(shown_code)
     with st.expander("投資鬧鈴・投資筆記（點開展開）", expanded=False):
-        st.caption("鬧鈴僅在開啟本頁時檢查，不會主動推播；筆記只存在本次瀏覽。")
+        st.caption("到價提醒在個股概況檢查。未登入時筆記僅存於本次瀏覽。")
         _alarm_cols = st.columns([1, 2, 1])
         _alarm_dir = _alarm_cols[0].selectbox(
             "條件", ["漲到", "跌到"], key=f"alarm_dir_{shown_code}",
@@ -3475,7 +3495,7 @@ if page == "個股概況":
         st.markdown("**隱私權政策**")
         st.write(
             "未登入使用時，本站不收集姓名、電話、Email 等個人資料；"
-            "我的最愛寫在網址參數中由你自行保存，筆記與鬧鈴只存在本次瀏覽。"
+            "自選股、筆記與鬧鈴預設只存在本次瀏覽，舊網址清單匯入後會移除參數。離線交易日誌不傳回本站。"
             "若你使用 Google 登入，本站僅保存你的 Email、我的最愛、投資筆記與鬧鈴，"
             "用於跨裝置同步，存放在 Supabase 資料庫，不保存密碼、不出售資料；"
             "你可在「登入／我的帳號」隨時刪除全部保存資料。"
@@ -3506,6 +3526,7 @@ if page == "個股概況":
 
 
 
+if page in ("資金管理","個股概況"):
     # 雲端同步：最愛/筆記/鬧鈴有變更時才寫入
     if (_user_email and st.session_state.get("cloud_loaded_for") == _user_email
             and st.session_state.get("cloud_deleted_for") != _user_email):
@@ -3516,8 +3537,10 @@ if page == "個股概況":
             "a": st.session_state.get("price_alarms", {}),
         }, sort_keys=True, ensure_ascii=False)
         if st.session_state.get("cloud_last_sync") != _sync_state:
-            _db_save(_user_email)
-            st.session_state["cloud_last_sync"] = _sync_state
+            if _db_save(_user_email) is not None:
+                st.session_state["cloud_last_sync"] = _sync_state
+            else:
+                st.warning("變更尚未同步，請保留目前頁面並稍後再試。")
 
 if page == "遊戲區":
     import random as _rnd
