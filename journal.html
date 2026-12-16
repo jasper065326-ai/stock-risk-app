@@ -1,0 +1,35 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'"><title>J｜離線交易日誌</title>
+<style>body{margin:5vh auto;padding:0 5%;max-width:900px;background:#f3f6f6;color:#15343a;font:16px/1.6 system-ui}h1{letter-spacing:.06em}form,section{background:white;padding:20px;border-radius:14px;margin:20px 0}form{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px}input,button{font:inherit;box-sizing:border-box;padding:9px;width:100%;border:1px solid #acc3bf;border-radius:8px}button{background:#065b52;color:white;cursor:pointer}section{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:right}td,th{padding:7px;border-bottom:1px solid #eee}strong{font-size:1.25em}small{color:#43615f}#msg{color:#994500}</style>
+<small>J 台股看盤　／　離線工具</small><h1>交易日誌</h1>
+<p>每筆記錄一筆已結束的台幣交易。關閉前請下載備份，內容未加密。此頁不會連網。</p>
+<form id="entry">
+<label>出場日<input required type="date" name="date"></label>
+<label>台股代號<input required pattern="[0-9]{4,6}[A-Za-z]?" name="code"></label>
+<label>買進單價<input type="number" min=".0001" step="any" required name="buy"></label>
+<label>賣出單價<input type="number" min=".0001" step="any" required name="sell"></label>
+<label>股數<input type="number" min="1" step="1" required name="qty"></label>
+<label>雙邊費用及稅金（元）<input type="number" min="0" step="any" required name="cost"></label>
+<label>交易心得<input name="memo" maxlength="180"></label><button>加入紀錄</button></form>
+<section><strong id="stats"></strong><table><thead><tr><th>出場日</th><th>代號</th><th>買進</th><th>賣出</th><th>股數</th><th>費稅</th><th>淨損益</th><th>心得</th><th>操作</th></tr></thead><tbody id="rows"></tbody></table></section>
+<button id="backup">下載 JSON 備份</button><p>從備份還原（會先確認再覆蓋）</p><input type="file" id="restore" accept=".json"><p id="msg" role="status"></p>
+<script>
+const el=id=>document.getElementById(id);
+let trades=[],dirty=false;
+function check(r){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(r.date)||!/^\d{4,6}[A-Za-z]?$/.test(r.code)||typeof r.memo!=='string'||r.memo.length>180||!['buy','sell','qty','cost'].every(k=>Number.isFinite(+r[k])&& +r[k]>=0&& +r[k]<1e12)||+r.buy<=0||+r.sell<=0||!Number.isInteger(+r.qty)||+r.qty<1||r.cost==='') throw Error();
+ return r
+}
+function draw(){
+ let total=0,wins=0;el('rows').replaceChildren();
+ trades.forEach((r,i)=>{let profit=(r.sell-r.buy)*r.qty-r.cost;total+=profit;wins+=profit>0;
+ const tr=el('rows').insertRow();
+ for(let v of [r.date,r.code,r.buy,r.sell,r.qty,r.cost,profit.toFixed(2),r.memo])tr.insertCell().textContent=v;
+ const b=document.createElement('button');b.textContent='移除';b.onclick=()=>{if(confirm('移除此筆？')){trades.splice(i,1);dirty=true;draw()}};tr.insertCell().append(b)});
+ el('stats').textContent=trades.length+' 筆　淨損益 '+total.toFixed(2)+' 元　獲利占比 '+(trades.length?(100*wins/trades.length).toFixed(1)+'%':'—');
+ el('msg').textContent=dirty?'有變更，請下載新備份。':'';
+}
+el('entry').onsubmit=e=>{e.preventDefault();try{trades.push(check(Object.fromEntries(new FormData(e.target))));dirty=true;draw();e.target.reset()}catch{el('msg').textContent='請核對輸入數值。'}};
+el('backup').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(trades)],{type:'application/json'}));a.download='J-trades.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);dirty=false;draw();el('msg').textContent='請確認檔案已儲存再關閉。'};
+el('restore').onchange=async e=>{try{let file=e.target.files[0];if(file.size>3000000)throw Error();let data=JSON.parse(await file.text()).map(check);if(confirm('以備份的 '+data.length+' 筆紀錄取代目前內容？')){trades=data;dirty=false;draw()}}catch{el('msg').textContent='備份格式無效或過大。'}e.target.value=''};
+window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=''}};draw()
+</script></html>
