@@ -149,6 +149,7 @@ def signals(d, checks, event, ratio, watch):
     return rows
 
 
+DATE_ALIGNED = True
 PAIRS = [('無人機', '7719', '8033'), ('量子相關', '8272', '6829'), ('新藥', '4174', '6945')]
 SIX = '7719 8033 8272 6829 4174 6945'
 
@@ -217,9 +218,9 @@ def linkage(code, frames):
         if not lead.any():
             return (label, False, prefix+'近5日未見單日漲至少5%且量比≥1.5。')
         day = lead[lead].index[-1]
-        pos = p.index.get_loc(day)-1
-        move = d.Close.iloc[-1]/d.Close.iloc[pos]-1
-        other = p.Close.iloc[-1]/p.Close.iloc[pos]-1
+        baseline = p.index[p.index.get_loc(day)-1]
+        move = d.Close.iloc[-1]/d.Close.loc[baseline]-1
+        other = p.Close.iloc[-1]/p.Close.loc[baseline]-1
         held = d.Low.iloc[-5:].min() >= d.Low.iloc[-10:-5].min()
         ok = abs(move) < .03-1e-10 and other-move >= .05-1e-10 and held
         return (label, ok, prefix+f'{day:%m/%d} 放量走強。從前一日收盤算起，對照股 {other:+.1%}、本股 {move:+.1%}。近5日低點' +
@@ -256,7 +257,9 @@ def render_watch(st, fetch, revenue=None):
         now = pd.Timestamp.now(tz='Asia/Taipei')
         results = []
         frames = {}
-        for code in codes:
+        progress = st.empty()
+        for n, code in enumerate(codes, 1):
+            progress.caption(f'查詢中 {n}/{len(codes)} · {code}')
             try:
                 symbol, data = fetch(code)
                 if data is None or data.empty:
@@ -285,6 +288,7 @@ def render_watch(st, fetch, revenue=None):
                                 rows, d.attrs.get('skipped',0)))
             except (ValueError, KeyError, TypeError, AttributeError, IndexError, OSError, RuntimeError) as err:
                 results.append((code, f'資料異常，略過（{type(err).__name__}）'))
+        progress.empty()
         for result in results:
             if len(result)>2:
                 result[-2].append(linkage(result[0], frames))
