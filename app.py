@@ -2589,7 +2589,7 @@ if page == "基本財報":
 
 if page == "選股器":
     import j10_watch as _radar
-    if not hasattr(_radar, 'linkage'):
+    if not hasattr(_radar, 'DATE_ALIGNED'):
         from importlib import reload
         reload(_radar)
     render_watch = _radar.render_watch
