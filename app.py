@@ -2170,12 +2170,6 @@ if page == "資券變化":
 
 if page == "基本財報":
                 st.header("基本財報")
-                st.subheader("內部人買賣＋財報重點")
-                st.html('<canvas id="web" width="360" height="180" style="width:100%;background:#111;border-radius:12px"></canvas><script>const c=document.getElementById("web"),x=c.getContext("2d");let t=0;const n=[[60,90],[180,40],[300,90],[180,140]];function d(){x.clearRect(0,0,360,180);x.strokeStyle="#f5c542";n.forEach((a,i)=>{x.beginPath();x.moveTo(180,90);x.lineTo(a[0]+Math.sin(t+i)*8,a[1]+Math.cos(t+i)*8);x.stroke();x.fillStyle="#fff";x.beginPath();x.arc(a[0],a[1],5,0,7);x.fill()});x.fillStyle="#f5c542";x.beginPath();x.arc(180,90,7,0,7);x.fill();t+=.05;requestAnimationFrame(d)}d()</script>')
-                st.caption("第一版：公開資料連結查證，不編造。董監持股異動請點公開資訊觀測站原文。")
-                st.markdown(f"[公開資訊觀測站查 {shown_code} 董監持股／重大訊息／財報](https://mopsov.twse.com.tw/mops/web/index)")
-                _rev0=_monthly_revenue(shown_code,_market_code) if shown_code.isdigit() else None
-                st.write("月營收："+str(_rev0.get("資料年月","—"))+" 年增 "+str(_rev0.get("營業收入-去年同月增減(%)","—"))+"%，來源公開資訊觀測站。") if _rev0 else st.info("月營收無資料或暫時無法取得，不編造。")
                 _sup_lv, _res_lv = _support_resistance_levels(df, latest_price)
                 _insti_net5 = None
                 try:
