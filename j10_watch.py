@@ -228,8 +228,11 @@ def linkage(code, frames):
     return (label, None, '此代號尚未設定題材配對。')
 
 
-def render_watch(st, fetch, revenue=None):
-    st.header('J01～J14｜選股訊號')
+EXIT_READY = True
+
+def render_watch(st, fetch, revenue=None, inst_fetch=None):
+    import research as jr
+    st.header('J01～J20｜選股訊號')
     st.caption('自訂規則研究版，點開代號看判斷依據。觸發不代表買賣建議 · 台北時間 15 點前排除當日K。只看資料日期，無法保證已更新。')
     with st.expander('J10 怎麼入選？怎麼驗證？'):
         st.write('當日漲跌幅及紅黑K實體幅度都小於 3%。近5日最低價墊高、收盤距前20日高點在5%內且仍低於該高點。量比、MACD、布林三項至少符合兩項。')
@@ -248,15 +251,20 @@ def render_watch(st, fetch, revenue=None):
         st.caption('人工配對，只比量價。未讀取新聞、訂單或法人動向。碳基為興櫃，交易制度不同。')
     if st.button('帶入這 6 檔', key='j_all_six') is True:
         st.session_state['j10_codes'] = SIX
-    raw = st.text_input('台股代號（最多10檔，空格隔開）', ' '.join(fav[:10]) or '6829', key='j10_codes')
+    st.session_state.setdefault('j10_codes',' '.join(fav[:10]) or '6829')
+    raw = st.text_input('台股代號（最多10檔，空格隔開）', key='j10_codes')
     codes = list(dict.fromkeys(re.findall(r'[^,，、\s]+', raw)))
     if not codes or len(codes)>10 or any(not re.fullmatch('[0-9]{4,6}', x) for x in codes):
         st.info('請輸入1至10檔純數字代號。')
         return
-    if st.button('檢查 14 種訊號', key='j10_run'):
+    deep=st.checkbox('加查 J17 法人連賣、J20 季報轉弱（需要較久）',value=False)
+    trail=st.slider('J18 前20日最高收盤回落幅度（%）',3,25,8)
+    config=(codes,bool(deep),trail)
+    if st.button('檢查 20 種訊號', key='j10_run'):
         now = pd.Timestamp.now(tz='Asia/Taipei')
         results = []
         frames = {}
+        symbols = {}
         progress = st.empty()
         for n, code in enumerate(codes, 1):
             progress.caption(f'查詢中 {n}/{len(codes)} · {code}')
@@ -283,6 +291,7 @@ def render_watch(st, fetch, revenue=None):
                         rev = None
                 rows = signals(d, checks, event, ratio, watch) + risks(d, ratio.iloc[-1], rev)
                 frames[code] = d
+                symbols[code]=symbol
                 results.append((code, status, d.index[-1], checks.iloc[-1].to_dict(),
                                 ratio.iloc[-1], ceiling.iloc[-1], yes, no, d.index[79], latest_event(watch, event),
                                 rows, d.attrs.get('skipped',0)))
@@ -292,9 +301,16 @@ def render_watch(st, fetch, revenue=None):
         for result in results:
             if len(result)>2:
                 result[-2].append(linkage(result[0], frames))
-        st.session_state['j_all_report_v2'] = (codes, results, now)
-    saved = st.session_state.get('j_all_report_v2')
-    if not saved or saved[0] != codes:
+                code=result[0]
+                d=frames[code]
+                inst,inc=None,None
+                if deep and inst_fetch is not None:
+                    with st.spinner(f'{code} 核對法人與季報…'):
+                        inst,inc=jr.external(code,symbols[code],d,inst_fetch)
+                result[-2].extend(jr.exit_rows(d,inst,inc,trail))
+        st.session_state['j_all_report_v3'] = (config, results, now, {k:jr.trend(v) for k,v in frames.items()})
+    saved = st.session_state.get('j_all_report_v3')
+    if not saved or saved[0] != config:
         return
     st.caption(f'查詢於 {saved[2]:%Y-%m-%d %H:%M} · 沿用原站 Yahoo Finance／證交所／櫃買中心日K')
     for row in sorted(saved[1], key=lambda r: r[1] != '列入觀察'):
@@ -302,9 +318,13 @@ def render_watch(st, fetch, revenue=None):
             st.warning(' · '.join(row))
             continue
         code, status, date, checks, ratio, high, yes, no, start, last, rows, skipped = row
-        hits = '、'.join(name for name, active, _ in rows if active)
+        hits = '、'.join(name for name, active, _ in rows if active and name[:3] not in ('J08','J11','J12','J13','J15','J16','J17','J18','J19','J20'))
+        cautions = '、'.join(name for name, active, _ in rows if active and name[:3] in ('J08','J11','J12','J13','J15','J16','J17','J18','J19','J20'))
         missing = '、'.join(name[:3] for name, active, _ in rows if active is None)
-        st.write(f'**{code}**　{hits or "沒有觸發訊號"}')
+        st.write(f'**{code}**　{hits or "未觸發觀察型訊號"}')
+        if cautions:
+            st.warning('風險提醒 · '+cautions)
+        st.caption('　'.join(f'{k} {v}' for k,v in saved[3][code].items()))
         if missing:
             st.caption(f'{missing} 暫不判定，展開看原因。')
         with st.expander(f'{code} ｜ J10 {status} · {date:%Y-%m-%d}', expanded=status=='列入觀察'):
