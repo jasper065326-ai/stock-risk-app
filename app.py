@@ -110,7 +110,14 @@ if _rc.button("重載頁面"):
     st.session_state.pop("j10_report",None)
     st.rerun()
 import research as jr
+if "lab" not in jr.LINKS:
+    from importlib import reload
+    reload(jr)
 _active=jr.nav()
+if _active=="模擬下單":
+    import order_lab
+    order_lab.render()
+    st.stop()
 
 def _secret(name):
     try:
