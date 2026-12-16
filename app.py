@@ -2588,7 +2588,11 @@ if page == "基本財報":
                         st.dataframe(river.tail(5).rename(columns={"Close":"收盤價"}).rename_axis("日期"))
 
 if page == "選股器":
-    from j10_watch import render_watch
+    import j10_watch as _radar
+    if not hasattr(_radar, 'linkage'):
+        from importlib import reload
+        reload(_radar)
+    render_watch = _radar.render_watch
     render_watch(st, get_daily_history, _monthly_revenue)
     st.header("選股器（上市為主，上櫃部分欄位缺）")
     st.caption(f"依證交所／櫃買中心公開資料篩選，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M}。僅供參考，不構成投資建議。")
