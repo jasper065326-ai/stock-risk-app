@@ -65,3 +65,19 @@ class ResearchTests(unittest.TestCase):
     def test_zero_missing(self):
         self.assertTrue(r.clean_rows([['1234','X',5,5,5,5,None]],'上市',r.now()).empty)
         self.assertTrue(r.clean_rows([['1234','X',5,5,5,5,0]],'上市',r.now()).empty)
+
+    def test_market_signals_follow_symbol(self):
+        days=sample(22).index
+        f=pd.concat([r.clean_rows([['3008','A',100,101,98,100,1000],['2330','B',100,101,98,100,1000]],'上市',day) for day in days])
+        f.loc[(f.日期==days[-1])&(f.代號=='3008'),['高','收','量']]=[107,106,2000]
+        records=r.screen(f).set_index('代號')
+        self.assertIn('J02',records.at['3008','新出現'])
+        self.assertNotIn('J02',records.at['2330','新出現'])
+
+    def test_missing_reference(self):
+        d=sample(20)
+        ref=d.copy()
+        ref.iloc[5,3]=np.nan
+        t=r.trials(d,pd.Series(True,index=d.index),5,.6,{'0050%':ref,'大盤%':ref})
+        self.assertTrue(pd.isna(t['0050%'].iloc[0]))
+        self.assertEqual(t['0050%'].count(),2)
