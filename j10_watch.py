@@ -149,8 +149,86 @@ def signals(d, checks, event, ratio, watch):
     return rows
 
 
-def render_watch(st, fetch):
-    st.header('J01～J10｜選股訊號')
+PAIRS = [('無人機', '7719', '8033'), ('量子相關', '8272', '6829'), ('新藥', '4174', '6945')]
+SIX = '7719 8033 8272 6829 4174 6945'
+
+
+def revenue_gap(d, row):
+    label = 'J13 股價與月營收背離'
+    missing = (label, None, '未取得近期可比較的月營收，無法判定。')
+    if not row:
+        return missing
+    try:
+        period = re.sub(r'[^0-9]', '', str(row['資料年月']))
+        year, month = int(period[:-2]), int(period[-2:])
+        if year < 1000:
+            year += 1911
+        day = d.index[-1]
+        age = (day.year-year)*12 + day.month-month
+        if not 1 <= month <= 12 or age not in (1, 2):
+            return missing
+        def amount(k):
+            return float(str(row['營業收入-'+k]).replace(',', '').strip())
+        current, prior = amount('當月營收'), amount('去年當月營收')
+        if not np.isfinite([current, prior]).all() or prior <= 0 or current < 0:
+            return missing
+    except (KeyError, ValueError, TypeError):
+        return missing
+    growth = current/prior-1
+    change = d.Close.iloc[-1]/d.Close.iloc[-21]-1
+    return (label, change >= .10-1e-10 and growth < 0,
+            f'近20日股價 {change:+.1%}，{year}/{month:02} 營收年增 {growth:+.1%}。股價漲至少10%且營收年減時提醒。僅看最新月報，未評估獲利或現金流。')
+
+
+def risks(d, ratio, row):
+    bar = d.iloc[-1]
+    close = bar.Close
+    width = bar.High-bar.Low
+    high = d.High.iloc[-21:-1].max()
+    low = d.Low.iloc[-6:-1].min()
+    reversal = (bar.High >= high and ratio >= 2 and close < bar.Open and
+                width > 0 and (close-bar.Low) <= width/3)
+    alarm = ('J11 高檔爆量反轉', reversal,
+             f'最高 {bar.High:.2f} 觸及或突破前20日高點 {high:.2f}、量比≥2、收黑且收在當日區間下三分之一。實際量比 {ratio:.2f}。')
+    msg = f'假設以收盤 {close:.2f} 進場、前5日低點 {low:.2f} 停損、前20日高點 {high:.2f} 為目標。'
+    if low < close < high:
+        reward = (high-close)/(close-low)
+        rr = (reward < 3-1e-10, f'風險報酬比 1：{reward:.2f}，低於 1：3 時提醒。')
+    else:
+        rr = (None, '收盤已超出或碰到參考界線，須重設目標或停損。')
+    return [alarm, ('J12 風報比不足', rr[0], msg+rr[1]+' 未含稅費、滑價。'), revenue_gap(d, row)]
+
+
+def linkage(code, frames):
+    label = 'J14 同題材落後觀察'
+    for theme, a, b in PAIRS:
+        if code not in (a,b):
+            continue
+        peer = b if code == a else a
+        prefix = f'{theme} · 對照 {peer}。'
+        if peer not in frames:
+            return (label, None, prefix+'請同時查詢兩檔並確認日K齊全。')
+        d, p = frames[code], frames[peer]
+        if not d.index[-26:].equals(p.index[-26:]):
+            return (label, None, prefix+'兩檔最近26筆交易日期不一致，暫不比較。')
+        pct = p.Close.pct_change()
+        volume = p.Volume/p.Volume.shift().rolling(20).mean()
+        lead = ((pct >= .05-1e-10) & (volume >= 1.5)).iloc[-5:]
+        if not lead.any():
+            return (label, False, prefix+'近5日未見單日漲至少5%且量比≥1.5。')
+        day = lead[lead].index[-1]
+        pos = p.index.get_loc(day)-1
+        move = d.Close.iloc[-1]/d.Close.iloc[pos]-1
+        other = p.Close.iloc[-1]/p.Close.iloc[pos]-1
+        held = d.Low.iloc[-5:].min() >= d.Low.iloc[-10:-5].min()
+        ok = abs(move) < .03-1e-10 and other-move >= .05-1e-10 and held
+        return (label, ok, prefix+f'{day:%m/%d} 放量走強。從前一日收盤算起，對照股 {other:+.1%}、本股 {move:+.1%}。近5日低點' +
+                ('守穩。' if held else '下移。')+' 僅供比較，未證實會補漲。')
+    return (label, None, '此代號尚未設定題材配對。')
+
+
+def render_watch(st, fetch, revenue=None):
+    st.header('J01～J14｜選股訊號')
     st.caption('自訂規則研究版，點開代號看判斷依據。觸發不代表買賣建議 · 台北時間 15 點前排除當日K。只看資料日期，無法保證已更新。')
     with st.expander('J10 怎麼入選？怎麼驗證？'):
         st.write('當日漲跌幅及紅黑K實體幅度都小於 3%。近5日最低價墊高、收盤距前20日高點在5%內且仍低於該高點。量比、MACD、布林三項至少符合兩項。')
@@ -161,14 +239,23 @@ def render_watch(st, fetch):
     fav = [x for x in fav if re.fullmatch('[0-9]{4,6}', x)]
     if len(fav) > 10:
         st.caption('預填前10檔台股，可自行替換代號。')
+    st.caption('J11～J13 是風險提醒。J14 比較三組股票，需同時查詢配對的兩檔。')
+    with st.expander('J14 比較哪些股票？'):
+        for name, a, b in PAIRS:
+            st.write(f'{name} · {a} ／ {b}')
+        st.write('對照股近5日曾單日漲至少5%、量比至少1.5。從最近一次發動前一日收盤算，本股漲跌幅在±3%內、落後至少5個百分點，且近5日低點守住前5日低點。')
+        st.caption('人工配對，只比量價。未讀取新聞、訂單或法人動向。碳基為興櫃，交易制度不同。')
+    if st.button('帶入這 6 檔', key='j_all_six') is True:
+        st.session_state['j10_codes'] = SIX
     raw = st.text_input('台股代號（最多10檔，空格隔開）', ' '.join(fav[:10]) or '6829', key='j10_codes')
     codes = list(dict.fromkeys(re.findall(r'[^,，、\s]+', raw)))
     if not codes or len(codes)>10 or any(not re.fullmatch('[0-9]{4,6}', x) for x in codes):
         st.info('請輸入1至10檔純數字代號。')
         return
-    if st.button('檢查十種訊號', key='j10_run'):
+    if st.button('檢查 14 種訊號', key='j10_run'):
         now = pd.Timestamp.now(tz='Asia/Taipei')
         results = []
+        frames = {}
         for code in codes:
             try:
                 symbol, data = fetch(code)
@@ -184,13 +271,25 @@ def render_watch(st, fetch):
                 yes, no = outcomes(eligible, watch, event)
                 status = ('已出現長紅' if event.iloc[-1] else '列入觀察' if watch.iloc[-1]
                           else '波動過大' if not eligible.iloc[-1] else '條件不足')
+                rev = None
+                if revenue is not None:
+                    try:
+                        rev = revenue(code, 'TWSE' if symbol.endswith('.TW') else 'TPEX')
+                    except Exception:
+                        # Revenue service failures must not suppress price results.
+                        rev = None
+                rows = signals(d, checks, event, ratio, watch) + risks(d, ratio.iloc[-1], rev)
+                frames[code] = d
                 results.append((code, status, d.index[-1], checks.iloc[-1].to_dict(),
                                 ratio.iloc[-1], ceiling.iloc[-1], yes, no, d.index[79], latest_event(watch, event),
-                                signals(d, checks, event, ratio, watch), d.attrs.get('skipped',0)))
+                                rows, d.attrs.get('skipped',0)))
             except (ValueError, KeyError, TypeError, AttributeError, IndexError, OSError, RuntimeError) as err:
                 results.append((code, f'資料異常，略過（{type(err).__name__}）'))
-        st.session_state['j_all_report_v1'] = (codes, results, now)
-    saved = st.session_state.get('j_all_report_v1')
+        for result in results:
+            if len(result)>2:
+                result[-2].append(linkage(result[0], frames))
+        st.session_state['j_all_report_v2'] = (codes, results, now)
+    saved = st.session_state.get('j_all_report_v2')
     if not saved or saved[0] != codes:
         return
     st.caption(f'查詢於 {saved[2]:%Y-%m-%d %H:%M} · 沿用原站 Yahoo Finance／證交所／櫃買中心日K')
@@ -200,14 +299,18 @@ def render_watch(st, fetch):
             continue
         code, status, date, checks, ratio, high, yes, no, start, last, rows, skipped = row
         hits = '、'.join(name for name, active, _ in rows if active)
+        missing = '、'.join(name[:3] for name, active, _ in rows if active is None)
         st.write(f'**{code}**　{hits or "沒有觸發訊號"}')
+        if missing:
+            st.caption(f'{missing} 暫不判定，展開看原因。')
         with st.expander(f'{code} ｜ J10 {status} · {date:%Y-%m-%d}', expanded=status=='列入觀察'):
             if skipped:
                 st.caption(f'略過 {skipped} 筆零量且四價相同的歷史紀錄，天數依有效日K計。')
             for name, active, why in rows:
-                flag = '資料不足' if active is None else ('觸發' if active else '未觸發')
+                flag = '暫不判定' if active is None else ('觸發' if active else '未觸發')
                 st.write(f'**{name}** · {flag}')
                 st.caption(why)
+            st.write('**J10 歷史驗證**')
             st.info(last)
             st.write(f'前20日高點 {high:,.2f} 元 · 量比 {ratio:.2f} 倍')
             for label, passed in checks.items():
