@@ -35,6 +35,19 @@ st.set_page_config(
     layout="wide"
 )
 
+_view_names = {"auto":"自動", "mobile":"手機版", "desktop":"電腦版"}
+def _save_view():
+    if st.session_state.view_mode == "auto":
+        st.query_params.pop("view", None)
+    else:
+        st.query_params["view"] = st.session_state.view_mode
+
+if "view_mode" not in st.session_state:
+    _requested = st.query_params.get("view", "auto")
+    st.session_state.view_mode = _requested if _requested in _view_names else "auto"
+_phone_rule = {"auto":"(max-width: 760px)", "mobile":"all", "desktop":"not all"}[st.session_state.view_mode]
+_wide_rule = {"auto":"(min-width: 761px)", "mobile":"not all", "desktop":"all"}[st.session_state.view_mode]
+
 # Style-only HTML is not laid out, so the title spacing stays the same.
 # The logo is sized in em so it tracks the heading on phone and desktop.
 st.html(
@@ -85,26 +98,56 @@ st.html(
       border-bottom:1px dashed rgba(128,128,128,.25); }}
     .sr-card .row:last-child {{ border-bottom:none; }}
     .sr-card .cur {{ font-weight:800; font-size:1.1rem; }}
-    @media (max-width:640px) {{
-      [data-testid="stHorizontalBlock"] {{ flex-wrap: nowrap !important; gap: 0.35rem !important; }}
-      [data-testid="stColumn"] {{ min-width: 0 !important; }}
-      [data-testid="stHorizontalBlock"] {{ flex-direction: row !important; }}
-      [data-testid="stRadio"] div[role="radiogroup"] {{ flex-wrap: wrap; gap: 0.2rem 0.6rem; }}
-      .field-grid {{ grid-template-columns:repeat(3,1fr); }}
+    .st-key-view_mode button {{ min-height: 2.6rem; }}
+    .st-key-mast [data-testid="stHorizontalBlock"] {{
+      flex-flow: row nowrap !important; align-items: center; gap: .4rem !important; }}
+    .st-key-mast [data-testid="stColumn"] {{ min-width:0!important; flex:1 1 auto!important; }}
+    .st-key-mast [data-testid="stColumn"]:last-child {{ flex:0 0 6rem!important; }}
+    @media {_wide_rule} {{
+      .block-container {{ max-width:1440px!important; }}
+      .st-key-nav_scroll [data-testid="stHorizontalBlock"] {{
+        flex-wrap:wrap!important; gap: .4rem!important; }}
+      .st-key-nav_scroll [data-testid="stButton"] button {{ padding:.35rem .72rem; }}
+      [data-testid="stHorizontalBlock"] {{ flex-direction:row!important; }}
+      [data-testid="stColumn"] {{ min-width:0!important; }}
+      @media (max-width: 760px) {{
+        .field-grid {{ grid-template-columns:repeat(4,minmax(0,1fr)); padding:.45rem; }}
+        .field-grid .val {{ font-size:.82rem; overflow-wrap:anywhere; }}
+        .st-key-nav_scroll [data-testid="stButton"] button {{ padding:.26rem .48rem; }}
+      }}
+    }}
+    @media {_phone_rule} {{
+      .block-container {{ max-width: 520px!important; margin-inline:auto;
+        padding-inline:.65rem!important; padding-top:1.25rem!important; }}
+      [data-testid="stVerticalBlock"] {{ gap:.65rem; }}
+      [data-testid="stHorizontalBlock"] {{ flex-wrap:wrap!important; gap:.45rem!important; }}
+      [data-testid="stColumn"] {{ min-width:0!important; flex:1 1 9rem!important; }}
+      [data-testid="stForm"] [data-testid="stColumn"]:has([data-testid="stTextInput"]) {{
+        flex: 3 1 12rem!important; }}
+      [data-testid="stForm"] [data-testid="stColumn"]:has([data-testid="stFormSubmitButton"]) {{
+        flex:1 1 4rem!important; }}
+      .st-key-nav_scroll [data-testid="stButton"] button {{ padding:.45rem .9rem; }}
+      [data-testid="stButton"] button, [data-testid="stFormSubmitButton"] button {{
+        min-height:2.75rem; white-space:normal; }}
+      [data-testid="stRadio"] div[role="radiogroup"] {{ flex-wrap:wrap; gap:.3rem .6rem; }}
+      .field-grid {{ grid-template-columns:repeat(2,minmax(0,1fr)); }}
       .quote-head .big-price {{ font-size:1.9rem; }}
       .quote-head .stock-name {{ font-size:1.3rem; }}
-      .block-container {{ padding:0.05rem 0.35rem 1.5rem; }}
-      [data-testid="stHeading"] h1 {{ font-size: 1.85rem; }}
-      [data-testid="stHeading"] h2 {{ font-size: 1.35rem; }}
+      [data-testid="stHeading"] h1 {{ font-size:1.7rem; }}
+      [data-testid="stHeading"] h2 {{ font-size:1.35rem; }}
     }}
     </style>
     """
 )
-_tc, _rc = st.columns([4, 1])
-_tc.title("J台股看盤")
-if _rc.button("🔄 重新整理"):
-    st.cache_data.clear()
-    st.rerun()
+with st.container(key="mast"):
+    _tc, _rc = st.columns([4, 1])
+    _tc.title("J台股看盤")
+    if _rc.button("重新整理", width="stretch"):
+        st.cache_data.clear()
+        st.rerun()
+st.segmented_control("顯示模式",list(_view_names),key="view_mode",required=True,
+                     format_func=_view_names.get,on_change=_save_view,
+                     label_visibility="collapsed",width="stretch")
 _NAV_PAGES = ["大盤總覽", "熱力圖", "加密貨幣", "個股概況", "ETF專區", "技術分析", "遊戲區", "法人動態", "資券變化", "基本財報", "選股器", "資金管理", "模擬交易"]
 _OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報"}
 if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
