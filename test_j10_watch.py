@@ -39,12 +39,13 @@ class WatchTest(unittest.TestCase):
         from unittest.mock import MagicMock
         st = MagicMock()
         st.session_state = {}
+        st.slider.return_value=8
         st.text_input.return_value='6829, 6829 2330'
         render_watch(st, lambda code:(code, self.d if code=='6829' else None))
-        rows=st.session_state['j_all_report_v2'][1]
+        rows=st.session_state['j_all_report_v3'][1]
         self.assertEqual(len(rows),2)
         self.assertEqual(rows[0][1],'列入觀察')
-        st.warning.assert_called_once()
+        st.warning.assert_any_call('2330 · 未取得日K，請確認代號或稍後再試')
 
     def test_history(self):
         from j10_watch import latest_event
