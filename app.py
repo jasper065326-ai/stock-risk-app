@@ -1774,9 +1774,222 @@ def _desk_records():
                        file_name="J-investment-research.csv", mime="text/csv", width="stretch")
 
 
+
+
+# =========================
+# J 量化研究引擎 v1.0
+# =========================
+_JQ_STRATEGIES = {
+    "趨勢突破": "收盤突破前20日最高價且高於MA60；有成交量時須達前20日均量1.5倍。",
+    "收斂轉強": "布林帶寬低於前60日帶寬中位數的80%，近5日曾收斂；收盤由下向上穿越MA20，MACD柱體連續兩日增加；有量時須至少為前20日均量。",
+}
+
+def _jq_features(d, strategy, use_volume):
+    c = d["Close"]
+    ma20 = c.rolling(20).mean()
+    ma60 = c.rolling(60).mean()
+    previous_high = d["High"].shift(1).rolling(20).max()
+    avgvol = d["Volume"].shift(1).rolling(20).mean()
+    ratio = d["Volume"] / avgvol.where(avgvol > 0)
+    hist = c.ewm(span=12, adjust=False).mean() - c.ewm(span=26, adjust=False).mean()
+    hist = hist - hist.ewm(span=9, adjust=False).mean()
+    width = 4 * c.rolling(20).std(ddof=0) / ma20
+    squeeze = width < width.shift(1).rolling(60).median() * .8
+    if strategy == "趨勢突破":
+        checks = {"突破前20日最高價": c > previous_high, "收盤高於MA60": c > ma60}
+        if use_volume:
+            checks["成交量至少1.5倍"] = ratio >= 1.5
+        ready = previous_high.notna() & ma60.notna()
+    else:
+        checks = {"近5日曾布林收斂": squeeze.rolling(5).max().fillna(0).astype(bool),
+                  "收盤向上穿越MA20": (c > ma20) & (c.shift(1) <= ma20.shift(1)),
+                  "MACD柱體連續改善": (hist > hist.shift(1)) & (hist.shift(1) > hist.shift(2))}
+        if use_volume:
+            checks["成交量至少1倍"] = ratio >= 1
+        ready = width.shift(1).rolling(60).median().notna() & ma20.shift(1).notna()
+    if use_volume:
+        ready = ready & ratio.notna()
+    signal = pd.DataFrame(checks).all(axis=1) & ready
+    return signal, (c < ma20), checks, ready
+
+def _jq_simulate(d, signal, exit_signal, start, end, cost_buy, cost_sell, max_days=20):
+    # 1 unit starting equity, fractional position simulation. All signals at close;
+    # orders execute only at the next observed session open. No forced final trade.
+    cash, shares, entry_idx, entry_cost = 1.0, 0.0, None, None
+    pending = None
+    rows, trades = [], []
+    benchmark_shares = 1.0 / (float(d["Open"].iloc[start]) * (1 + cost_buy))
+    for i in range(start, end):
+        op, close = float(d["Open"].iloc[i]), float(d["Close"].iloc[i])
+        dt = d.index[i].strftime("%Y-%m-%d")
+        if pending == "buy" and shares == 0:
+            entry_cost = cash
+            shares, cash = cash / (op * (1 + cost_buy)), 0.0
+            entry_idx, entry_price, entry_date = i, op, dt
+        elif pending in ("均線退出", "持有期限") and shares > 0:
+            cash = shares * op * (1 - cost_sell)
+            trades.append({"進場日期": entry_date, "出場日期": dt, "進場價": entry_price,
+                           "出場價": op, "持有交易日": i-entry_idx, "淨報酬%": (cash/entry_cost-1)*100,
+                           "出場原因": pending})
+            shares, entry_idx, entry_cost = 0.0, None, None
+        pending = None
+        # Equity marked nightly using hypothetical liquidation value, including sell costs.
+        equity = cash + shares * close * (1 - cost_sell)
+        rows.append({"日期": d.index[i], "策略": equity, "買入持有": benchmark_shares*close*(1-cost_sell)})
+        if shares > 0:
+            if bool(exit_signal.iloc[i]):
+                pending = "均線退出"
+            elif i-entry_idx+1 >= max_days:
+                pending = "持有期限"
+        elif bool(signal.iloc[i]):
+            pending = "buy"
+    equity = pd.DataFrame(rows).set_index("日期")
+    curve = equity["策略"]
+    peak = curve.cummax().clip(lower=1.0)
+    dd = curve/peak-1
+    rets = [t["淨報酬%"] for t in trades]
+    return {"equity":equity, "trades":pd.DataFrame(trades),
+            "return": (float(curve.iloc[-1])-1)*100, "benchmark":(float(equity["買入持有"].iloc[-1])-1)*100,
+            "drawdown":float(dd.min())*100, "count":len(rets),
+            "win":100*sum(x>0 for x in rets)/len(rets) if rets else None,
+            "expectancy":sum(rets)/len(rets) if rets else None,
+            "open":shares>0, "signals":int(signal.iloc[start:end].sum())}
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def _jq_yahoo(ticker):
+    try:
+        return yf.Ticker(ticker).history(period="3y", interval="1d", auto_adjust=True, timeout=8)
+    except Exception:
+        return pd.DataFrame()
+
+def _jq_load(code):
+    import re
+    from concurrent.futures import wait
+    is_index = code in _DESK_INDEXES.values()
+    tw = bool(re.fullmatch(r"[0-9][0-9A-Z]{3,5}", code))
+    if not (tw or is_index or re.fullmatch(r"[A-Z][A-Z0-9.-]{0,9}",code)):
+        return None, None, "代號格式不正確。"
+    now = pd.Timestamp.now(tz="Asia/Taipei")
+    if not tw and code not in ("^TWII","^TWOII"):
+        now = now.tz_convert("America/New_York")
+    tickers = [code+".TW",code+".TWO"] if tw else [code]
+    pool = _desk_workers()
+    jobs = {t:pool.submit(_jq_yahoo,t) for t in tickers}
+    try:
+        wait(jobs.values(),timeout=14)
+        candidates = []
+        for t,f in jobs.items():
+            if f.done():
+                try:
+                    d = _desk_daily(f.result(),now,is_index=is_index)
+                    if not d.empty:
+                        candidates.append((t,d))
+                except Exception:
+                    pass
+        if candidates:
+            t,d=max(candidates,key=lambda item:len(item[1]))
+            return d, "Yahoo Finance 還原權息日K｜"+t, None
+    finally:
+        for f in jobs.values():
+            if not f.done():
+                f.cancel()
+    # Unadjusted official / other providers are not substituted silently; historical
+    # splits/dividends can distort strategy returns. Avoid claiming unsupported symbols.
+    return None,None,"目前無法取得可用的還原權息歷史行情（可能是興櫃、代號錯誤或來源逾時）。請稍後重試。"
+
+def _jq_render():
+    st.subheader("J 量化研究引擎")
+    st.caption("v1.0｜固定規則、時間切分、模擬交易；不最佳化參數、不自動下單。")
+    target=st.selectbox("研究對象",["個股／ETF"]+list(_DESK_INDEXES),key="jq_target")
+    if target=="個股／ETF":
+        code=st.text_input("股票代號",value=st.session_state.get("stock_code","2330"),key="jq_code").strip().upper()
+        if code.endswith((".TW",".TWO")):
+            code=code.rsplit(".",1)[0]
+    else:
+        code=_DESK_INDEXES[target]
+    strategy=st.radio("研究策略",list(_JQ_STRATEGIES),key="jq_strategy")
+    st.write(_JQ_STRATEGIES[strategy])
+    is_index=code in _DESK_INDEXES.values()
+    st.caption("大盤指數使用不含成交量的純價格版本，僅研究指數走勢，非可直接成交商品。" if is_index else "個股／ETF使用量價版本；缺少有效成交量時不產生虛假量價訊號。")
+    with st.expander("固定交易邏輯與成本",expanded=True):
+        st.write("僅做多、全額單一部位；收盤出訊號，下一交易日開盤才模擬成交。收盤跌破MA20或持有滿20交易日，次日開盤出場。期末未平倉以收盤估值，不列入已平倉勝率。")
+        st.write("前60%為研究期、後40%為樣本外區間；兩段各自從空倉開始，指標可使用當時已知的前期行情。至少80根指標暖機。")
+        a,b=st.columns(2)
+        buy=a.number_input("買進總成本（%）",min_value=0.0,max_value=5.0,value=0.20,step=0.05,key="jq_buy")
+        sell=b.number_input("賣出總成本（%）",min_value=0.0,max_value=5.0,value=0.50,step=0.05,key="jq_sell")
+        st.caption("預設為研究假設（非實際費率），自行填入估計手續費、稅、滑價。指數也套用相同假設成本作比較。")
+    config=(code,strategy,buy,sell)
+    if st.button("執行量化回測",type="primary",width="stretch",key="jq_run"):
+        st.session_state.pop("jq_result",None)
+        if not code:
+            st.warning("請輸入代號。")
+        else:
+            try:
+                with st.spinner("取得還原日K並執行回測（行情等待約14秒上限）…"):
+                    d,source,error=_jq_load(code)
+                    if error:
+                        st.warning(error)
+                    elif len(d)<210:
+                        st.warning(f"有效日K僅 {len(d)} 根，至少需210根，避免短樣本誤導。")
+                    elif not is_index and int((d["Volume"]>0).sum()) < .9*len(d):
+                        st.warning("有效成交量覆蓋不足90%，無法可靠驗證量價策略。")
+                    else:
+                        signal,exit_signal,checks,ready=_jq_features(d,strategy,not is_index)
+                        start=80
+                        cut=start+int((len(d)-start)*.6)
+                        parts=[_jq_simulate(d,signal,exit_signal,start,cut,buy/100,sell/100),
+                               _jq_simulate(d,signal,exit_signal,cut,len(d),buy/100,sell/100)]
+                        st.session_state["jq_result"]={"config":config,"source":source,"d":d,"parts":parts,
+                            "latest":{k:bool(v.iloc[-1]) for k,v in checks.items()},
+                            "ready":bool(ready.iloc[-1]),"signal":bool(signal.iloc[-1]),"cut":cut,"start":start}
+            except Exception:
+                st.warning("回測暫時無法完成，請重新查詢。")
+    r=st.session_state.get("jq_result")
+    if not r or r["config"]!=config:
+        return
+    d=r["d"]
+    st.caption(f"{code}｜{r['source']}｜{len(d)} 根有效日K｜資料截至 {d.index[-1]:%Y-%m-%d}")
+    st.markdown("**最新策略條件**")
+    for k,v in r["latest"].items():
+        st.write(("✅ " if v else "⬜ ")+k)
+    if not r["ready"]:
+        st.warning("最新指標資料不足，不能確認訊號。")
+    else:
+        st.info("最新日K符合觀察條件（非下單建議）。" if r["signal"] else "最新日K尚未符合全部條件。")
+    def fmt(v):
+        return f"{v:.2f}%" if v is not None else "樣本不足"
+    for j,p in enumerate(r["parts"]):
+        title="研究期" if j==0 else "樣本外驗證期"
+        eq=p["equity"]
+        st.markdown(f"**{title}｜{eq.index[0]:%Y-%m-%d} 至 {eq.index[-1]:%Y-%m-%d}**")
+        cols=st.columns(2)
+        cols[0].metric("策略淨報酬",fmt(p["return"]))
+        cols[1].metric("買入持有淨報酬",fmt(p["benchmark"]))
+        cols=st.columns(2)
+        cols[0].metric("最大回撤",fmt(p["drawdown"]))
+        cols[1].metric("已平倉筆數",p["count"])
+        cols=st.columns(2)
+        cols[0].metric("已平倉勝率",fmt(p["win"]))
+        cols[1].metric("每筆平均淨報酬",fmt(p["expectancy"]))
+        st.caption(f"符合訊號 {p['signals']} 日｜期末{'有' if p['open'] else '無'}未平倉部位。")
+        st.line_chart((eq-1)*100,width="stretch",y_label="累計報酬 %")
+        if p["count"]:
+            st.dataframe(p["trades"],hide_index=True,width="stretch")
+            st.download_button(title+"交易紀錄 CSV",p["trades"].to_csv(index=False).encode("utf-8-sig"),
+                               file_name=f"J-quant-{j}.csv",mime="text/csv",key=f"jq_dl_{j}")
+    test=r["parts"][1]
+    st.markdown("**量化風控審查**")
+    if test["count"]<10:
+        st.warning("樣本外已平倉少於10筆：證據不足，不能判定規律有效。")
+    elif test["return"]<=0 or test["expectancy"] is None or test["expectancy"]<=0:
+        st.warning("樣本外淨報酬或每筆平均淨報酬未達正值：不通過初步研究門檻。")
+    else:
+        st.info("初步數值為正，仍需跨標的、跨市場與前瞻模擬驗證；不等於策略有效或可投入真實資金。")
+    st.caption("回測使用單一標的、歷史還原價及可取得的交易日，無整股限制、漲跌停／停牌成交模型、股息現金帳、容量限制或逐筆滑價；選股偏差、歷史資料修訂與使用者反覆挑策略可能高估績效。均線退出非保證停損。未提供自動學習、實盤或獲利保證。")
+
 if st.session_state.get("page_choice") == "AI 操盤室":
     st.header("AI 操盤室")
-    _desk_mode = st.radio("操盤室功能", ["投資會議", "智能選股", "研究紀錄"], horizontal=True, key="desk_mode", label_visibility="collapsed")
+    _desk_mode = st.radio("操盤室功能", ["投資會議", "智能選股", "量化研究", "研究紀錄"], horizontal=True, key="desk_mode", label_visibility="collapsed")
     if _desk_mode == "投資會議":
         idx_choice = st.selectbox("分析對象", ["個股（台股／美股）"] + list(_DESK_INDEXES), key="desk_index_choice")
         if idx_choice == "個股（台股／美股）":
@@ -1791,6 +2004,8 @@ if st.session_state.get("page_choice") == "AI 操盤室":
             _desk_render(desk_code, stock_names.get(desk_code, desk_code))
         else:
             st.info("請輸入代號。")
+    elif _desk_mode == "量化研究":
+        _jq_render()
     elif _desk_mode == "研究紀錄":
         _desk_records()
     else:
