@@ -3337,13 +3337,61 @@ def _qe_versions():
         st.info("☑️ 尚未啟用。")
     st.caption("所有研究不儲存個資或券商帳密，不自動交易。")
 
+def _qe_market_validation():
+    """Read-only, dated research archive. No network calls or automatic re-optimization."""
+    from pathlib import Path
+    root=Path(__file__).resolve().parent/"research"/"2026-12-18"
+    st.subheader("📊 真實市場驗證｜2026-12-18")
+    try:
+        report=json.loads((root/"summary.json").read_text(encoding="utf-8"))
+        cases=pd.read_csv(root/"cases.csv",encoding="utf-8-sig")
+        quality=pd.read_csv(root/"quality.csv",encoding="utf-8-sig")
+    except Exception:
+        st.warning("研究封存檔尚未可用，請稍後再試。")
+        return
+    t=report["totals"]
+    a,b,c=st.columns(3)
+    a.metric("股票數",t["symbols"]);b.metric("日K筆數",f"{t['daily_rows']:,}");c.metric("策略組數",t["cases"])
+    st.caption("固定規則 V7.0-r1 歷史重播｜美股44檔、上市21檔、上櫃18檔；非全市場、非前瞻交易。")
+    st.warning("僅5組符合原初步觀察門檻，這5組的淨報酬均未超過各自買入持有；全部498組衰退監測證據不足。")
+    _qe_status_chart([{"審查":v} for v in cases["status"]],"qe_real_status")
+    choices={"全部市場":"全部","美股":"US","上市":"listed","上櫃":"otc"}
+    selected=st.selectbox("市場",list(choices),key="qe_real_market")
+    mk=choices[selected]
+    results=cases if mk=="全部" else cases[cases.market==mk]
+    rule=st.selectbox("策略",["全部"]+list(_JQ_STRATEGIES),key="qe_real_rule")
+    if rule!="全部":results=results[results.strategy==rule]
+    shown=results[["code","strategy","status","策略報酬%","同標的持有%","最大回撤%","平倉筆數","coverage_pct","decay"]].copy()
+    shown["status"]=shown["status"].map(_qe_status_icon)
+    st.dataframe(shown.rename(columns={"code":"代號","strategy":"策略","status":"審查","coverage_pct":"規則覆蓋%","decay":"衰退監測"}),hide_index=True,width="stretch")
+    st.markdown("### 六策略樣本外對照（美股44檔）")
+    stats=pd.DataFrame(report["strategies"])
+    us=stats[stats.market=="US"]
+    fig=go.Figure(go.Bar(x=us.strategy,y=us.median_return,marker_color=["#cc4850" if x>0 else "#248454" for x in us.median_return],text=us.median_return.round(2),textposition="auto"))
+    fig.update_layout(height=310,yaxis_title="個別標的淨報酬中位數%",margin=dict(l=10,r=10,t=15,b=15))
+    st.plotly_chart(fig,width="stretch",key="qe_real_strategy_chart")
+    st.caption("共同驗證期2021-08-16至2023-06-29；非組合報酬；空倉及少交易也會影響中位數。")
+    st.markdown("### 資料品質與風險")
+    st.write(f"完整滾動窗口：{report['rolling_complete_windows']:,}｜可執行蒙地卡羅：{report['mc_cases']} 組")
+    st.dataframe(quality[["code","market","有效日K","基準日期覆蓋%","品質","原因"]].rename(columns={"code":"代號","market":"市場"}),hide_index=True,width="stretch")
+    st.markdown("### 研究限制")
+    for note in report["limitations"]: st.write("・"+note)
+    st.caption("官方核對：2330 歷史月行情13日OHLCV一致；AAPL與GSPC另有歷史副本對照。同源副本不代表獨立供應商。")
+    st.markdown("### 下載研究紀錄")
+    for filename,label in [("summary.json","研究版本及來源 JSON"),("cases.csv","498組策略結果 CSV"),("quality.csv","資料品質 CSV"),("windows.csv","滾動窗口 CSV"),("sensitivity.csv","參數敏感度 CSV"),("phase.csv","階段事件研究 CSV")]:
+        file=root/filename
+        if file.exists():
+            st.download_button(label,file.read_bytes(),file_name="JQ-2026-12-18-"+filename,mime="application/json" if filename.endswith(".json") else "text/csv",key="qe_real_download_"+filename)
+
+
 def _qe_render():
     st.subheader("🧪 完整量化研究引擎")
     st.caption("V7.0｜資料品質・大樣本・敏感度・滾動驗證・風險・衰退・版本")
-    mode=st.radio("研究模組",["批次研究","深度驗證","版本與追蹤"],horizontal=True,key="qe_mode",
-                  format_func=lambda x:{"批次研究":"📚 批次研究","深度驗證":"🔬 深度驗證","版本與追蹤":"🗂️ 版本與追蹤"}[x])
+    mode=st.radio("研究模組",["批次研究","深度驗證","版本與追蹤","真實市場驗證"],horizontal=True,key="qe_mode",
+                  format_func=lambda x:{"批次研究":"📚 批次研究","深度驗證":"🔬 深度驗證","版本與追蹤":"🗂️ 版本與追蹤","真實市場驗證":"📊 真實市場驗證"}[x])
     if mode=="批次研究": _qe_batch()
     elif mode=="深度驗證": _qe_deep()
+    elif mode=="真實市場驗證": _qe_market_validation()
     else: _qe_versions()
 
 
