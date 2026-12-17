@@ -1270,6 +1270,77 @@ def _desk_otc_flows(code, days):
     return pd.DataFrame([r for r in rows if r is not None])
 
 
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def _desk_sec_tickers():
+    try:
+        r = requests.get("https://www.sec.gov/files/company_tickers.json", timeout=10,
+                         headers={"User-Agent":"J Stock Research https://jasper-stock-risk.streamlit.app/"})
+        r.raise_for_status()
+        obj = r.json()
+        return {str(v["ticker"]).upper(): (int(v["cik_str"]), str(v["title"])) for v in obj.values()}
+    except Exception:
+        return {}
+
+
+def _desk_sec_annual_values(facts, tags, today):
+    """採同一XBRL概念、同一幣別、全年期間及已公開的年報資料。"""
+    candidates=[]
+    for namespace in ("us-gaap","ifrs-full"):
+        for tag in tags:
+            node = (facts.get(namespace) or {}).get(tag) or {}
+            for unit, rows in (node.get("units") or {}).items():
+                if not isinstance(rows,list) or (len(unit)!=3 or not unit.isupper()):
+                    continue
+                by_end={}
+                for row in rows:
+                    if row.get("form") not in ("10-K","10-K/A","20-F","20-F/A","40-F") or row.get("fp")!="FY":
+                        continue
+                    try:
+                        start,end,filed = (pd.Timestamp(row[k]).date() for k in ("start","end","filed"))
+                        value=float(row["val"])
+                    except (KeyError,ValueError,TypeError):
+                        continue
+                    if not (300 <= (end-start).days <= 400 and end <= filed <= today and math.isfinite(value)):
+                        continue
+                    if end not in by_end or filed > by_end[end][0]:
+                        by_end[end]=(filed,value)
+                if by_end:
+                    latest=max(by_end)
+                    candidates.append((latest,len(by_end),unit,tag,by_end))
+    if not candidates:
+        return {}, None
+    candidates.sort(key=lambda x:(x[0],x[1]),reverse=True)
+    _,_,unit,_,selected=candidates[0]
+    return {pd.Timestamp(k):v[1] for k,v in selected.items()},unit
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def _desk_sec_fundamental(ticker):
+    """SEC EDGAR 公開公司事實API；受限時不虛構財報。"""
+    key=ticker.replace(".","-")
+    meta=_desk_sec_tickers().get(key)
+    if not meta:
+        return {}
+    cik,name=meta
+    try:
+        r=requests.get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json",timeout=12,
+                       headers={"User-Agent":"J Stock Research https://jasper-stock-risk.streamlit.app/"})
+        r.raise_for_status()
+        obj=r.json()
+        today=pd.Timestamp.now(tz="America/New_York").date()
+        facts=obj.get("facts") or {}
+        revenue,unit=_desk_sec_annual_values(facts,["RevenueFromContractWithCustomerExcludingAssessedTax","Revenues","SalesRevenueNet","Revenue"],today)
+        cash,cash_unit=_desk_sec_annual_values(facts,["NetCashProvidedByUsedInOperatingActivities","CashFlowsFromUsedInOperatingActivities"],today)
+        if len(revenue)<2:
+            return {}
+        return {"annual":pd.DataFrame([revenue], index=["Total Revenue"]),
+                "cashflow":pd.DataFrame([cash],index=["Operating Cash Flow"]) if unit==cash_unit and cash else pd.DataFrame(),
+                "info":{"shortName":name},"source":"SEC EDGAR","currency":unit}
+    except Exception:
+        return {}
+
+
 def _desk_us_fundamental(fund, now):
     if not isinstance(fund, dict):
         return "資料不足", "未取得美股年度財報。"
@@ -1290,7 +1361,7 @@ def _desk_us_fundamental(fund, now):
         if revenue.index[0] in vals.index and pd.notna(vals.loc[revenue.index[0]]):
             ocf = float(vals.loc[revenue.index[0]])
     vote = "偏多" if yoy > 0 and ocf is not None and ocf > 0 else "偏空" if yoy < 0 or (ocf is not None and ocf < 0) else "中性"
-    return vote, f"年度截止 {revenue.index[0]:%Y-%m-%d}｜營收年增 {yoy:+.2f}%｜營業現金流 " + (f"{ocf:,.0f}（原幣）" if ocf is not None else "未取得同期間資料") + "｜Yahoo Finance 年報資料，需核對SEC申報。"
+    return vote, f"年度截止 {revenue.index[0]:%Y-%m-%d}｜營收年增 {yoy:+.2f}%｜營業現金流 " + (f"{ocf:,.0f}（原幣）" if ocf is not None else "未取得同期間資料") + f"｜來源：{fund.get('source', 'Yahoo Finance')} 年報資料。"
 
 
 _DESK_INDEXES = {"台股加權指數": "^TWII", "櫃買指數": "^TWOII", "標普500": "^GSPC", "道瓊工業": "^DJI", "那斯達克": "^IXIC"}
@@ -1450,6 +1521,11 @@ def _desk_render(code, name):
                         market_daily = _desk_market_daily(_desk_foreign_history("^GSPC"), local_now)
                         market_label = "標普500指數"
                         rev = _fundamentals(code)
+                        _fv, _ft = _desk_us_fundamental(rev, local_now)
+                        if _fv == "資料不足":
+                            official = _desk_sec_fundamental(code)
+                            if official:
+                                rev = official
                         name = str((rev.get("info") or {}).get("shortName") or code) if isinstance(rev, dict) else code
                     else:
                         sym, hist = get_daily_history(code)
@@ -1540,7 +1616,7 @@ def _desk_render(code, name):
     st.caption("不含最新一根K線；非買賣指令。報酬／風險以區間高低點及最新收盤計算，未含手續費、稅及跳空。突破區間時不硬套目標價。")
     st.caption("來源：日K依既有Yahoo Finance／證交所／櫃買中心資料；市場指數依既有行情；法人為交易所公開資料；月營收為公開資訊觀測站。")
     if r.get("market") in ("US", "INDEX_US"):
-        st.caption("美股行情及年度財報來源：Yahoo Finance；可至 SEC EDGAR 核對原始申報。")
+        st.caption("美股行情來源：Yahoo Finance；年度財報使用Yahoo Finance及SEC EDGAR官方資料備援。")
         st.markdown("[SEC EDGAR 公司申報查詢](https://www.sec.gov/edgar/search/)")
     st.caption("營收不是完整財報評估；未實施回測或勝率估計，不代表可獲利。")
 
