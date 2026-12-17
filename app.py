@@ -1856,9 +1856,9 @@ def _jq_simulate(d, signal, exit_signal, start, end, cost_buy, cost_sell, max_da
             "open":shares>0, "signals":int(signal.iloc[start:end].sum())}
 
 @st.cache_data(ttl=1800, show_spinner=False)
-def _jq_yahoo(ticker):
+def _jq_yahoo(ticker, history="3y"):
     try:
-        return yf.Ticker(ticker).history(period="3y", interval="1d", auto_adjust=True, timeout=8)
+        return yf.Ticker(ticker).history(period=history, interval="1d", auto_adjust=True, timeout=8)
     except Exception:
         return pd.DataFrame()
 
@@ -1902,7 +1902,7 @@ def _jq_market(ticker):
 def _jq_now(ticker):
     return pd.Timestamp.now(tz="Asia/Taipei" if _jq_market(ticker) in ("^TWII","^TWOII") else "America/New_York")
 
-def _jq_fetch_many(codes, seconds=18):
+def _jq_fetch_many(codes, seconds=18, history="3y"):
     """One bounded pool/deadline, no nested waits. Retain per-symbol errors."""
     from concurrent.futures import wait
     codes=list(dict.fromkeys(codes))
@@ -1914,7 +1914,7 @@ def _jq_fetch_many(codes, seconds=18):
     # Prioritize requested symbols, then market proxies.
     order=list(dict.fromkeys([t for c in codes for t in _jq_tickers(c)]+sorted(tickers)))
     pool=_desk_workers()
-    jobs={t:pool.submit(_jq_yahoo,t) for t in order}
+    jobs={t:pool.submit(_jq_yahoo,t,history) for t in order}
     if "^TWOII" in tickers:
         jobs["official_tpex"]=pool.submit(_desk_otc_index_history)
     frames={}
@@ -1987,6 +1987,304 @@ def _jq_regimes(d,market):
     regime[m60.isna()]="資料不足"
     return regime.reindex(d.index).fillna("資料不足")
 
+
+# =========================
+# Market regularity research: causal stage machine + event study.
+# =========================
+_JQ_STAGE = "分階段預警"
+_JQ_STAGE_VERSION = "JQ-6.1-r1"
+_JQ_STAGE_LABELS = {0:"等待蓄勢",1:"蓄勢",2:"動能轉強",3:"提前預警",4:"突破確認"}
+_JQ_HORIZONS = (5,10,20)
+_JQ_STRATEGIES[_JQ_STAGE] = "依序辨識蓄勢、動能轉強、站回MA20、放量突破；突破確認後次日開盤模擬成交。每階段有期限，不能同日跳關。"
+
+def _jq_stage_conditions(d,use_volume):
+    c=d["Close"]
+    ma=c.rolling(20).mean()
+    width=4*c.rolling(20).std(ddof=0)/ma
+    norm=width.shift(1).rolling(60).median()
+    vol=d["Volume"]
+    avg=vol.shift(1).rolling(20).mean()
+    ratio=vol/avg.where(avg>0)
+    macd=c.ewm(span=12,adjust=False).mean()-c.ewm(span=26,adjust=False).mean()
+    hist=macd-macd.ewm(span=9,adjust=False).mean()
+    level=d["High"].shift(1).rolling(20).max()
+    ready=(norm.notna()&ma.shift(1).notna()&level.notna()&ratio.notna()&
+           (vol.rolling(20).min()>0)&(vol.shift(1).rolling(20).min()>0))
+    if not use_volume:
+        ready=pd.Series(False,index=d.index)
+    dry=(width<=norm*.8)&(ratio<=.7)
+    recovery=(vol.rolling(3).mean()>vol.shift(3).rolling(3).mean())&(vol>vol.shift(1))&(ratio>=.8)
+    momentum=(hist<0)&(hist>hist.shift(1))&(hist.shift(1)>hist.shift(2))&(hist.shift(2)>hist.shift(3))&recovery
+    reclaim=(c>ma)&(c.shift(1)<=ma.shift(1))
+    breakout=(c>level)&(ratio>=1.5)
+    return {"ready":ready,"dry":dry&ready,"momentum":momentum&ready,"reclaim":reclaim&ready,
+            "breakout":breakout&ready,"level":level,"exit":c<ma}
+
+def _jq_stage_machine(conditions):
+    ready=conditions["ready"]
+    idx=ready.index
+    phase=pd.Series(0,index=idx,dtype=int)
+    warning=pd.Series(False,index=idx)
+    confirm=pd.Series(False,index=idx)
+    # Each event is one cycle. State is computed strictly from observations up to today.
+    events=[]
+    current=None
+    state=0
+    for i in range(len(idx)):
+        if not bool(ready.iloc[i]):
+            current=None
+            state=0
+            continue
+        if current is not None:
+            prev=current["s"+str(state)]
+            if i-prev>(20 if state==3 else 10):
+                current=None
+                state=0
+        if state==0:
+            if bool(conditions["dry"].iloc[i]):
+                current={"s1":i,"s2":None,"s3":None,"s4":None,"level":None}
+                events.append(current)
+                state=1
+        elif state==1:
+            if bool(conditions["momentum"].iloc[i]):
+                current["s2"]=i
+                state=2
+        elif state==2:
+            if bool(conditions["reclaim"].iloc[i]):
+                current["s3"]=i
+                warning.iloc[i]=True
+                state=3
+        elif state==3:
+            if bool(conditions["breakout"].iloc[i]):
+                current["s4"]=i
+                current["level"]=float(conditions["level"].iloc[i])
+                confirm.iloc[i]=True
+                phase.iloc[i]=4
+                current=None
+                state=0
+                continue
+        phase.iloc[i]=state
+    return {"phase":phase,"warning":warning,"confirm":confirm,"events":events,**conditions}
+
+def _jq_stages(d,use_volume):
+    return _jq_stage_machine(_jq_stage_conditions(d,use_volume))
+
+def _jq_nonoverlap(indices,spacing=20):
+    chosen=[]
+    for i in indices:
+        if not chosen or i-chosen[-1]>spacing:
+            chosen.append(i)
+    return chosen
+
+def _jq_wilson(k,n):
+    if not n:
+        return None,None
+    p=k/n
+    z=1.95996398454
+    den=1+z*z/n
+    center=(p+z*z/(2*n))/den
+    half=z*math.sqrt(p*(1-p)/n+z*z/(4*n*n))/den
+    return max(0,center-half)*100,min(1,center+half)*100
+
+def _jq_stage_outcomes(d,stage,regimes,start,end,buy,sell,anchors,h):
+    """No outcome may cross a partition boundary; missing data are excluded, not losses."""
+    result=[]
+    ready=stage["ready"]
+    for i in anchors:
+        if i<start or i+h>=end or not bool(ready.iloc[i:i+h+1].all()):
+            continue
+        op=float(d["Open"].iloc[i+1])
+        close=float(d["Close"].iloc[i+h])
+        if not (op>0 and close>0):
+            continue
+        hit=stage["breakout"].iloc[i+1:i+h+1]
+        leads=[j+1 for j,v in enumerate(hit.tolist()) if v]
+        result.append({"事件日":d.index[i].strftime("%Y-%m-%d"),"觀察期":h,
+                       "首次突破天數":leads[0] if leads else None,"有突破":bool(leads),
+                       "期末日":d.index[i+h].strftime("%Y-%m-%d"),
+                       "市場環境":str(regimes.iloc[i]),
+                       "期末淨報酬%":(close*(1-sell/100)/(op*(1+buy/100))-1)*100})
+    return result
+
+def _jq_stage_stats(events,baseline,h,regime=None):
+    e=[x for x in events if regime is None or x["市場環境"]==regime]
+    b=[x for x in baseline if regime is None or x["市場環境"]==regime]
+    n,k=len(e),sum(x["有突破"] for x in e)
+    bn,bk=len(b),sum(x["有突破"] for x in b)
+    lo,hi=_jq_wilson(k,n)
+    rate=k/n*100 if n else None
+    base=bk/bn*100 if bn else None
+    profits=[x["期末淨報酬%"] for x in e]
+    lead=[x["首次突破天數"] for x in e if x["有突破"]]
+    val=lambda x:round(float(x),2) if x is not None else None
+    return {"觀察期":h,"有效預警數":n,"突破數":k,"突破率%":val(rate),
+            "95%區間下限%":val(lo),"95%區間上限%":val(hi),"基準樣本":bn,"基準突破數":bk,"基準突破率%":val(base),
+            "相差百分點":val(rate-base) if rate is not None and base is not None else None,
+            "成功案例中位提前日":val(pd.Series(lead,dtype=float).median()) if lead else None,
+            "平均淨報酬%":val(sum(profits)/n) if n else None,"中位淨報酬%":val(pd.Series(profits,dtype=float).median()) if profits else None,
+            "正報酬率%":val(100*sum(p>0 for p in profits)/n) if n else None}
+
+def _jq_stage_partition(d,stage,regimes,start,end,buy,sell):
+    warnings=[i for i in range(start,end) if bool(stage["warning"].iloc[i])]
+    selected=_jq_nonoverlap(warnings,20)
+    # Unconditional baseline: choose every 21st eligible day, using no future outcome
+    # to select anchors; compare only mature, valid windows of the identical horizon.
+    baseline=_jq_nonoverlap([i for i in range(start,end) if bool(stage["ready"].iloc[i])],20)
+    rows,details,baselines=[],[],[]
+    for h in _JQ_HORIZONS:
+        e=_jq_stage_outcomes(d,stage,regimes,start,end,buy,sell,selected,h)
+        b=_jq_stage_outcomes(d,stage,regimes,start,end,buy,sell,baseline,h)
+        rows.append(_jq_stage_stats(e,b,h))
+        details.extend(e)
+        baselines.extend(b)
+    # Minimize overlap for the separate false-breakout study (5 follow-up sessions).
+    confirmed=[x for x in stage["events"] if x["s4"] is not None and start<=x["s4"]<end]
+    lookup={x["s4"]:x for x in confirmed}
+    failures=[]
+    for i in _jq_nonoverlap(sorted(lookup),5):
+        if i+5>=end or not bool(stage["ready"].iloc[i:i+6].all()):
+            continue
+        event=lookup[i]; level=event["level"]
+        fail=bool((d["Close"].iloc[i+1:i+6]<level).any())
+        failures.append({"突破日":d.index[i].strftime("%Y-%m-%d"),"突破參考價":level,"5日內跌回突破價下方":fail})
+    stage_counts=[sum(x["s"+str(j)] is not None and start<=x["s"+str(j)]<end for x in stage["events"]) for j in (1,2,3,4)]
+    by_regime=[{"市場環境":r,**_jq_stage_stats([x for x in details if x["觀察期"]==20],
+                      [x for x in baselines if x["觀察期"]==20],20,r)} for r in ("多頭","盤整","空頭","資料不足")]
+    return {"start":start,"end":end,"stats":rows,"details":details,"baseline":baselines,"false":failures,
+            "counts":stage_counts,"warnings":len(warnings),"selected":len(selected),
+            "coverage":float(stage["ready"].iloc[start:end].mean()),"regimes":by_regime}
+
+def _jq_regularity(item,buy,sell):
+    d=item["d"]
+    stage=_jq_stages(d,True)
+    regimes=_jq_regimes(d,item["market"])
+    start=80
+    cut=start+int((len(d)-start)*.6)
+    first=_jq_stage_partition(d,stage,regimes,start,cut,buy,sell)
+    second=_jq_stage_partition(d,stage,regimes,cut,len(d),buy,sell)
+    # Fixed rule forward windows, no re-fitting, disjoint validation windows.
+    # Every window censors future outcomes crossing into the next.
+    windows=[]
+    for a in range(cut,len(d),63):
+        b=min(len(d),a+63)
+        p=_jq_stage_partition(d,stage,regimes,a,b,buy,sell)
+        p["partial"]=(b-a)<63
+        windows.append(p)
+    return {"item":item,"stage":stage,"regimes":regimes,"first":first,"second":second,"windows":windows}
+
+def _jq_regular_status(p):
+    row=p["stats"][-1]
+    n,bn=row["有效預警數"],row["基準樣本"]
+    if p["coverage"]<.85:
+        return "資料不足"
+    if n<20 or bn<20:
+        return "證據不足（樣本少）"
+    if row["相差百分點"] is None or row["相差百分點"]<=0 or row["平均淨報酬%"] is None or row["平均淨報酬%"]<=0:
+        return "未見正向優勢"
+    return "初步正向差異（仍待前瞻驗證）"
+
+def _jq_regular_render_result(r):
+    item=r["item"]
+    d=item["d"]
+    _jq_source_caption(item)
+    stage=r["stage"]
+    if not stage["ready"].iloc[-1]:
+        st.warning("最新資料不足，不能確認階段。")
+    else:
+        st.metric("最新階段",_JQ_STAGE_LABELS[int(stage["phase"].iloc[-1])])
+    for label,p in [("研究期",r["first"]),("時間切分驗證期",r["second"])]:
+        st.markdown(f"**{label}｜{d.index[p['start']]:%Y-%m-%d} 至 {d.index[p['end']-1]:%Y-%m-%d}**")
+        counts=p["counts"]
+        st.caption(f"階段事件：蓄勢 {counts[0]} 次、動能轉強 {counts[1]} 次、預警 {counts[2]} 次、確認 {counts[3]} 次。跨期啟動的階段可能分屬不同區間；非轉換率。")
+        st.caption(f"預警 {p['warnings']} 次，20日間隔去重後 {p['selected']} 次；條件可計算覆蓋 {p['coverage']:.1%}。")
+        st.dataframe(pd.DataFrame(p["stats"]),hide_index=True,width="stretch")
+        valid=len(p["false"])
+        failed=sum(x["5日內跌回突破價下方"] for x in p["false"])
+        cols=st.columns(2)
+        cols[0].metric("5日假突破比例",f"{failed/valid:.1%}" if valid else "無成熟樣本")
+        cols[1].metric("假突破統計樣本",f"{failed}/{valid}")
+        st.caption("假突破定義：放量突破確認後5個有效交易日內任一收盤低於當日突破參考價；去重間隔5日。")
+        st.warning(_jq_regular_status(p))
+    st.markdown("**驗證期｜逐窗檢驗（63交易日固定窗）**")
+    window_rows=[]
+    for p in r["windows"]:
+        row=p["stats"][-1]
+        window_rows.append({"起日":d.index[p["start"]].strftime("%Y-%m-%d"),
+             "迄日":d.index[p["end"]-1].strftime("%Y-%m-%d"),"交易日":p["end"]-p["start"],
+             "窗口":"未滿63日" if p["partial"] else "完整",**row,"判讀":_jq_regular_status(p)})
+    st.dataframe(pd.DataFrame(window_rows),hide_index=True,width="stretch")
+    st.caption("固定條件逐窗驗證；不重新最佳化，不把跨窗尚未成熟的結果算入，也不是獨立未來實驗。")
+    st.markdown("**驗證期｜依市場環境拆分（20日）**")
+    st.dataframe(pd.DataFrame(r["second"]["regimes"]),hide_index=True,width="stretch")
+    details=r["first"]["details"]+r["second"]["details"]
+    if details:
+        e=pd.DataFrame([{"階段區間":label,**row} for label,p in [("研究",r["first"]),("驗證",r["second"])] for row in p["details"]])
+        st.download_button("下載預警事件統計 CSV",e.to_csv(index=False).encode("utf-8-sig"),"J-regularity-events.csv","text/csv",key="jq_reg_events")
+    if r["first"]["false"] or r["second"]["false"]:
+        f=pd.DataFrame([{"階段區間":label,**row} for label,p in [("研究",r["first"]),("驗證",r["second"])] for row in p["false"]])
+        st.download_button("下載假突破事件 CSV",f.to_csv(index=False).encode("utf-8-sig"),"J-regularity-false.csv","text/csv",key="jq_reg_false")
+    with st.expander("最近階段事件（原始日期）"):
+        table=[]
+        for x in reversed(stage["events"][-20:]):
+            table.append({label:d.index[x["s"+str(j)]].strftime("%Y-%m-%d") if x["s"+str(j)] is not None else "—"
+                         for j,label in enumerate(["蓄勢","動能","預警","確認"],1)})
+        if table:
+            st.dataframe(pd.DataFrame(table),hide_index=True,width="stretch")
+        else:
+            st.info("尚未觀察到蓄勢事件。")
+
+def _jq_regularity_page():
+    st.subheader("規律性與驗證")
+    st.caption("檢驗先蓄勢、再轉強、再預警、再突破的順序；5年還原日K（依實際可取得範圍）。不把事件頻率當成勝率。")
+    with st.expander("固定分階段規則",expanded=True):
+        st.write("1. 蓄勢：布林20日帶寬≤前60日中位數80%，成交量≤前20日均量70%。")
+        st.write("2. 動能：10個有效交易日內，MACD負柱連續3次縮短，近3日均量高於此前3日均量，當日量增加且≥前20日均量80%。")
+        st.write("3. 預警：再10個有效交易日內，收盤由下向上穿越MA20。")
+        st.write("4. 確認：再20個有效交易日內，收盤突破此前20日最高價，當日量≥前20日均量1.5倍。")
+        st.caption("一次只推進一階段，超過期限或量價不完整重置；沒有成交量的指數不使用此模型。全部門檻為待驗證假設。")
+    raw=st.text_area("研究標的（1至10個，逗號或空白分隔）",value="2330,6140,6814,0050,AAPL,NVDA",key="jq_reg_symbols")
+    buy,sell=_jq_costs("jq_reg")
+    st.caption("預警事件報酬以次有效日開盤至第5/10/20日收盤估值並扣假設成本，不是實際下單或持續策略績效。")
+    import re
+    tokens=list(dict.fromkeys(x.upper() for x in re.split(r"[,，\s]+",raw.strip()) if x))
+    valid=[_jq_normalize(x) for x in tokens]
+    cfg=(tuple(tokens),buy,sell)
+    if st.button("執行規律驗證",type="primary",width="stretch",key="jq_reg_run"):
+        st.session_state.pop("jq_reg_result",None)
+        if not valid or len(valid)>10 or any(x is None for x in valid):
+            st.warning("請輸入1至10個有效代號。")
+        else:
+            with st.spinner("平行取得5年行情，等待上限約25秒，接著逐日檢驗規律…"):
+                items=_jq_fetch_many(valid,25,history="5y")
+                reports,rows={},[]
+                for c,item in items.items():
+                    error=_jq_quality(item)
+                    if not error and item["ticker"] in _JQ_INDEXES:
+                        error="指數無可靠成交量，不適用量價序列。"
+                    if error:
+                        rows.append({"輸入":c,"代號":item.get("ticker","—"),"判讀":error})
+                        continue
+                    rr=_jq_regularity(item,buy,sell)
+                    reports[c]=rr
+                    p=rr["second"]
+                    rows.append({"輸入":c,"代號":item["ticker"],"日K截止":item["d"].index[-1].strftime("%Y-%m-%d"),
+                                 "有效日K":len(item["d"]),**p["stats"][-1],"判讀":_jq_regular_status(p)})
+                st.session_state["jq_reg_result"]={"config":cfg,"rows":rows,"reports":reports}
+    r=st.session_state.get("jq_reg_result")
+    if not r or r["config"]!=cfg:
+        return
+    st.markdown("**跨標的驗證期摘要｜20日**")
+    st.caption(f"取得可研究行情 {len(r['reports'])}/{len(r['rows'])}。不合併不同股票的重疊或相關樣本。")
+    table=pd.DataFrame(r["rows"])
+    st.dataframe(table,hide_index=True,width="stretch")
+    st.download_button("下載跨標的驗證摘要 CSV",table.to_csv(index=False).encode("utf-8-sig"),"J-regularity-summary.csv","text/csv",key="jq_reg_summary")
+    st.caption("前80日暖機，餘下60%研究、40%時間切分驗證。每區間預警相距至少21個觀察日；基準為同區間每21個有效觀察日的固定間隔抽樣。各期間只計入成熟且完整的事件；零樣本以空值呈現。Wilson 95%區間僅描述突破率不確定性，非因果或顯著性檢定。")
+    if r["reports"]:
+        chosen=st.selectbox("查看個別標的",list(r["reports"]),key="jq_reg_detail")
+        _jq_regular_render_result(r["reports"][chosen])
+    st.warning("未控制倖存偏差、個股選擇偏差及市場相關性；至少20個預警及20個基準樣本才初步判讀，仍需未來固定條件驗證。不可用反覆調參挑選的結果宣稱有效。")
+
+
 def _jq_setup(d,market,use_volume):
     score,factors,factor_ready,stats=_jq_factors(d,use_volume)
     regime=_jq_regimes(d,market)
@@ -2002,7 +2300,9 @@ def _jq_setup(d,market,use_volume):
     union=(b|s)&b_ready&s_ready
     dynamic_ready=((regime=="多頭")&b_ready&factor_ready)|((regime=="盤整")&s_ready)|(regime=="空頭")
     adaptive=dynamic_ready&(((regime=="多頭")&(b|consensus))|((regime=="盤整")&s))
+    stage=_jq_stages(d,use_volume)
     rules={
+      _JQ_STAGE:(stage["confirm"],stage["exit"],stage["ready"],{"蓄勢／動能／預警流程已完成":stage["phase"]>=3,"放量突破確認":stage["confirm"]}),
       "趨勢突破":(b,exit_signal,b_ready,b_checks),
       "收斂轉強":(s,exit_signal,s_ready,s_checks),
       "多因子共識":(consensus,exit_signal,factor_ready,{"分數≥75":score>=75,"趨勢":factors["趨勢"],"動能":factors["動能"]}),
@@ -2010,7 +2310,7 @@ def _jq_setup(d,market,use_volume):
       "市場自適應":(adaptive,exit_signal|(regime=="空頭"),dynamic_ready,
                     {"多頭策略符合":(regime=="多頭")&(b|consensus),"盤整策略符合":(regime=="盤整")&s,"市場資料可用":regime!="資料不足"}),
     }
-    return {"score":score,"factors":factors,"factor_ready":factor_ready,"stats":stats,"regime":regime,"rules":rules}
+    return {"score":score,"factors":factors,"factor_ready":factor_ready,"stats":stats,"regime":regime,"rules":rules,"stage":stage}
 
 def _jq_quality(item):
     if "error" in item:
@@ -2108,6 +2408,8 @@ def _jq_show_factors(result):
     st.caption("市場多頭＝指數收盤＞MA60且MA20≥MA60；空頭＝收盤＜MA60且MA20＜MA60；其餘盤整。不同日期不硬對齊。")
     signal,_,ready,checks=setup["rules"][result["strategy"]]
     st.markdown("**最新策略條件**")
+    if result["strategy"]==_JQ_STAGE and ready.iloc[-1]:
+        st.write("目前階段："+_JQ_STAGE_LABELS[int(setup["stage"]["phase"].iloc[-1])])
     for name,series in checks.items():
         st.write(("✅ " if bool(series.iloc[-1]) else "⬜ ")+name)
     if not ready.iloc[-1]:
@@ -2190,7 +2492,7 @@ def _jq_scan():
                     rows.append({"輸入":code,"解析代號":item["ticker"],"日K日期":item["d"].index[-1].strftime("%Y-%m-%d"),
                                  "因子分數":round(float(score),1) if pd.notna(score) else None,
                                  "市場":item["benchmark"],"環境":setup["regime"].iloc[-1],
-                                 "狀態":"資料不足" if not ready.iloc[-1] else ("符合觀察" if sig.iloc[-1] else "未符合"),
+                                 "狀態":"資料不足" if not ready.iloc[-1] else ("符合觀察" if sig.iloc[-1] else ("提前預警" if strategy==_JQ_STAGE and setup["stage"]["phase"].iloc[-1]==3 else "未符合")),
                                  "說明":item["source"]})
                 st.session_state["jq_scan_result"]={"config":cfg,"rows":rows,"at":pd.Timestamp.now(tz="Asia/Taipei").isoformat()}
     r=st.session_state.get("jq_scan_result")
@@ -2199,7 +2501,8 @@ def _jq_scan():
     df=pd.DataFrame(r["rows"])
     usable=sum(x["狀態"]!="資料不足" for x in r["rows"])
     hits=sum(x["狀態"]=="符合觀察" for x in r["rows"])
-    st.caption(f"掃描時間 {r['at']}｜可判讀 {usable}/{len(df)}｜符合觀察 {hits}｜其餘保留缺漏結果")
+    warnings=sum(x["狀態"]=="提前預警" for x in r["rows"])
+    st.caption(f"掃描時間 {r['at']}｜可判讀 {usable}/{len(df)}｜符合觀察 {hits}｜提前預警 {warnings}｜其餘保留缺漏結果")
     if "因子分數" in df:
         df=df.sort_values("因子分數",ascending=False,na_position="last")
     st.dataframe(df,hide_index=True,width="stretch")
@@ -2211,12 +2514,12 @@ def _jq_make_plan(r):
     # (even if its close has not happened), or any earlier bars.
     now=_jq_now(item["ticker"])
     anchor=max(now.date(),item["d"].index[-1].date())
-    return {"version":_JQ_VERSION,"ticker":item["ticker"],"strategy":r["strategy"],
+    return {"version":_JQ_STAGE_VERSION if r["strategy"]==_JQ_STAGE else _JQ_VERSION,"ticker":item["ticker"],"strategy":r["strategy"],
             "buy":r["buy"],"sell":r["sell"],"registered":now.isoformat(),
             "anchor":anchor.isoformat(),"signal_date":item["d"].index[-1].date().isoformat()}
 
 def _jq_valid_plan(p):
-    if not isinstance(p,dict) or p.get("version")!=_JQ_VERSION or p.get("strategy") not in _JQ_STRATEGIES:
+    if not isinstance(p,dict) or p.get("strategy") not in _JQ_STRATEGIES or p.get("version")!=(_JQ_STAGE_VERSION if p.get("strategy")==_JQ_STAGE else _JQ_VERSION):
         return None
     try:
         t=_jq_normalize(p["ticker"])
@@ -2233,7 +2536,7 @@ def _jq_valid_plan(p):
         buy,sell=float(p["buy"]),float(p["sell"])
         if not(math.isfinite(buy) and math.isfinite(sell) and 0<=buy<=5 and 0<=sell<=5):
             return None
-        return {"version":_JQ_VERSION,"ticker":t,"strategy":p["strategy"],"buy":buy,"sell":sell,
+        return {"version":p["version"],"ticker":t,"strategy":p["strategy"],"buy":buy,"sell":sell,
                 "registered":reg.isoformat(),"anchor":a.date().isoformat(),"signal_date":sd.date().isoformat()}
     except Exception:
         return None
@@ -2404,10 +2707,12 @@ def _jq_meeting():
 
 def _jq_render():
     st.subheader("J 量化研究引擎")
-    st.caption("V6.0 規則研究版｜多因子・跨市場・市場自適應・前瞻追蹤・多角色審查")
-    page=st.radio("研究功能",["單股策略","跨市場雷達","前瞻實驗","研究會議"],horizontal=True,key="jq6_page",label_visibility="collapsed")
+    st.caption("V6.1 規律驗證版｜多因子・分階段預警・時間切分驗證・前瞻追蹤")
+    page=st.radio("研究功能",["單股策略","規律驗證","跨市場雷達","前瞻實驗","研究會議"],horizontal=True,key="jq6_page",label_visibility="collapsed")
     if page=="單股策略":
         _jq_single()
+    elif page=="規律驗證":
+        _jq_regularity_page()
     elif page=="跨市場雷達":
         _jq_scan()
     elif page=="前瞻實驗":
