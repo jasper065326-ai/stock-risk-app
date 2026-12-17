@@ -1246,8 +1246,14 @@ def _desk_otc_flow_day(code, day):
     date = pd.Timestamp(day)
     roc = f"{date.year-1911}/{date.month:02d}/{date.day:02d}"
     for requested in (roc, date.strftime("%Y/%m/%d")):
-        obj = _fetch_json("https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade?type=Daily&sect=EW&date="
-                          +quote(requested,safe="")+"&id=&response=json")
+        try:
+            response=requests.get("https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade?type=Daily&sect=EW&date="
+                                  +quote(requested,safe="")+"&id=&response=json",
+                                  timeout=5,headers={"User-Agent":"Mozilla/5.0"})
+            response.raise_for_status()
+            obj=response.json()
+        except Exception:
+            continue
         if not isinstance(obj,dict):
             continue
         for table in obj.get("tables") or []:
@@ -1481,109 +1487,238 @@ def _desk_assess(daily, market_daily, insti, revenue, now, market="TWSE", market
             "decision": "暫不通過研究門檻" if veto else "通過初步研究門檻，列入觀察"}
 
 
+
+@st.cache_resource
+def _desk_workers():
+    # Shared bounded executor; timed-out queued work is cancelled.
+    return ThreadPoolExecutor(max_workers=12, thread_name_prefix="desk")
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _desk_day_flow(market, code, day):
+    try:
+        if market == "TPEX":
+            return _desk_otc_flow_day(code, day)
+        return _insti_one_day(market, code, pd.Timestamp(day))
+    except Exception:
+        return None
+
+
+def _desk_collect(code, name, now, seconds, progress=None):
+    """Fetch independent sources concurrently, with a single response deadline.
+    A timed-out provider is missing evidence, never zero or a favorable vote."""
+    from concurrent.futures import wait, FIRST_COMPLETED
+    import re
+    started = time.monotonic()
+    deadline = started + seconds
+    pool = _desk_workers()
+    futures = {}
+    def submit(key, fn, *args):
+        futures[key] = pool.submit(fn, *args)
+    def get(key, default=None):
+        f = futures.get(key)
+        if f is None or not f.done():
+            return default
+        try:
+            return f.result()
+        except Exception:
+            return default
+    def settle(keys, budget=None):
+        jobs = [futures[k] for k in keys if k in futures]
+        left = max(0, deadline-time.monotonic())
+        if budget is not None:
+            left = min(left,budget)
+        if jobs and left > 0:
+            wait(jobs, timeout=left)
+    def wait_next(keys):
+        jobs=[futures[k] for k in keys if k in futures and not futures[k].done()]
+        left=max(0,deadline-time.monotonic())
+        if jobs and left>0:
+            wait(jobs,timeout=left,return_when=FIRST_COMPLETED)
+            return True
+        return False
+    def update(value, message):
+        if progress:
+            progress(value, message)
+    def aligned(frame, day):
+        return len(frame)>=20 and frame.index[-1].date()==day
+    is_index = code in _DESK_INDEXES.values()
+    is_tw = bool(re.fullmatch(r"[0-9][0-9A-Z]{3,5}",code))
+    is_us = bool(re.fullmatch(r"[A-Z][A-Z0-9.-]{0,9}",code)) and not is_index
+    if not (is_tw or is_us or is_index):
+        return None, "請輸入有效的台股、美股代號或選擇大盤。", False
+    if is_tw and code.startswith("00"):
+        return None, "ETF請使用ETF專區。", False
+    us_market = is_us or code in ("^GSPC","^DJI","^IXIC")
+    local_now = now.tz_convert("America/New_York") if us_market else now
+    try:
+        update(10,"正在平行取得價格及市場資料…")
+        if is_index or is_us:
+            submit("price", _desk_foreign_history,code)
+            if code == "^TWOII":
+                submit("official_index",_desk_otc_index_history)
+                submit("backup_index",_tpex_index_history)
+            if is_us:
+                submit("us_index",_desk_foreign_history,"^GSPC")
+                submit("sec",_desk_sec_fundamental,code)
+                submit("yahoo_fund",_fundamentals,code)
+        else:
+            submit("price",get_daily_history,code)
+            submit("tw_index",_index_history,"^TWII")
+        settle(["price"], min(seconds, 12 if seconds <= 20 else 25))
+        if is_tw:
+            symbol, hist = get("price",(None,pd.DataFrame()))
+        else:
+            symbol, hist = code,get("price",pd.DataFrame())
+        daily = _desk_daily(hist,local_now,is_index=is_index)
+        if code == "^TWOII" and len(daily)<60:
+            settle(["official_index","backup_index"], 4 if seconds<=20 else 12)
+            for key in ("official_index","backup_index"):
+                candidate = _desk_daily(get(key,pd.DataFrame()),local_now,is_index=True)
+                if len(candidate)>len(daily):
+                    daily=candidate
+        if len(daily)<60 or (is_tw and not str(symbol).endswith((".TW",".TWO"))):
+            timed = any(not f.done() for f in futures.values())
+            return None, f"有效日K僅取得 {len(daily)} 根，未達60根；可補查完整資料。", timed
+        update(40,"日K已取得，正在整理法人、財報及大盤…")
+        day=daily.index[-1].date()
+        days = tuple(daily.index[-5:].strftime("%Y-%m-%d"))
+        rev,flows = None,pd.DataFrame()
+        market_daily = pd.DataFrame(columns=["Close"])
+        context_only = False
+        if is_index:
+            market = "INDEX_US" if us_market else "INDEX_TW"
+            market_daily,market_label,context_only = daily,"該指數",True
+            name = next(k for k,v in _DESK_INDEXES.items() if v==code)
+        elif is_us:
+            market,market_label = "US","標普500指數"
+            while time.monotonic()<deadline:
+                sec,yahoo=get("sec",{}),get("yahoo_fund",{})
+                ready=any(_desk_us_fundamental(x,local_now)[0]!="資料不足" for x in (sec,yahoo))
+                if futures["us_index"].done() and ready:
+                    break
+                if not wait_next(["us_index","sec","yahoo_fund"]):
+                    break
+            market_daily=_desk_market_daily(get("us_index",pd.DataFrame()),local_now)
+            sec,yahoo=get("sec",{}),get("yahoo_fund",{})
+            rev=sec if _desk_us_fundamental(sec,local_now)[0]!="資料不足" else yahoo
+            if not rev:
+                rev=sec
+            name=str((rev.get("info") or {}).get("shortName") or code) if isinstance(rev,dict) else code
+        else:
+            market = "TWSE" if str(symbol).endswith(".TW") else "TPEX"
+            submit("revenue",_monthly_revenue,code,market)
+            if market=="TPEX":
+                submit("esb_rev",_desk_emerging_table,"05")
+                submit("esb_info",_desk_emerging_table,"03")
+                submit("otc_index",_desk_foreign_history,"^TWOII")
+                submit("official_index",_desk_otc_index_history)
+                submit("backup_index",_tpex_index_history)
+                settle(["esb_rev","esb_info","revenue"], 4 if seconds<=20 else 10)
+                esb_revs,esb_infos=get("esb_rev",{}),get("esb_info",{})
+                esb_rev,esb_info=esb_revs.get(code),esb_infos.get(code)
+                ordinary=get("revenue")
+                if esb_rev or esb_info:
+                    market,rev="ESB",esb_rev
+                    row=esb_rev or esb_info
+                    name=str(row.get("公司簡稱") or row.get("公司名稱") or name)
+                elif not esb_infos and not ordinary:
+                    market="TPEX_UNKNOWN"
+            if market in ("TWSE","TPEX"):
+                for d in days:
+                    submit("flow:"+d,_desk_day_flow,market,code,d)
+            if market=="ESB":
+                settle(["tw_index","esb_rev"])
+            elif market=="TWSE":
+                settle(["tw_index","revenue"]+["flow:"+d for d in days])
+            else:
+                relevant=["tw_index","revenue","esb_rev","esb_info","otc_index","official_index","backup_index"]+["flow:"+d for d in days]
+                while time.monotonic()<deadline:
+                    core=["revenue"]+["flow:"+d for d in days]
+                    main_done=all(futures[k].done() for k in core if k in futures)
+                    if market=="TPEX" and main_done and any(aligned(_desk_market_daily(get(k,pd.DataFrame()),local_now),day) for k in ("otc_index","official_index","backup_index")):
+                        break
+                    if not wait_next(relevant):
+                        break
+            # Final classification can use official results returned during the wait.
+            if market=="TPEX_UNKNOWN":
+                er,ei=get("esb_rev",{}).get(code),get("esb_info",{}).get(code)
+                if er or ei:
+                    market,rev="ESB",er
+                    row=er or ei
+                    name=str(row.get("公司簡稱") or row.get("公司名稱") or name)
+                elif get("esb_info",{}) or get("revenue"):
+                    market="TPEX"
+            if market=="ESB":
+                rev=get("esb_rev",{}).get(code) or rev
+            elif market in ("TWSE","TPEX"):
+                rev=get("revenue")
+                rows=[get("flow:"+d) for d in days]
+                flows=pd.DataFrame([row for row in rows if isinstance(row,dict)])
+            market_label="櫃買指數" if market=="TPEX" else "加權指數"
+            if market=="TPEX":
+                candidates=[_desk_market_daily(get(k,pd.DataFrame()),local_now) for k in ("otc_index","official_index","backup_index")]
+                market_daily=next((x for x in candidates if aligned(x,day)),pd.DataFrame(columns=["Close"]))
+            if market!="TPEX" or not aligned(market_daily,day):
+                market_daily=_desk_market_daily(get("tw_index",pd.DataFrame()),local_now)
+                if market!="TWSE":
+                    context_only=True
+                    market_label="加權指數（市場背景，非該市場專屬指數）"
+        update(90,"正在整理多空證據與風險決議…")
+        pending=[k for k,f in futures.items() if not f.done()]
+        result=_desk_assess(daily,market_daily,flows,rev,local_now,market,market_label,context_only)
+        if market=="TPEX_UNKNOWN":
+            result["veto"].append("興櫃／上櫃市場別尚未由官方資料辨識，不採用未確認的法人或營收。")
+            result["decision"]="暫不通過研究門檻"
+        result.update(code=code,name=name,market=market,created=now.strftime("%Y-%m-%d %H:%M"),
+                      elapsed=round(time.monotonic()-started,1), incomplete=any(v=="資料不足" for _,v,_ in result["evidence"]) or market=="TPEX_UNKNOWN",
+                      pending=len(pending),mode="完整補查" if seconds>20 else "快速會議")
+        return result,None,False
+    finally:
+        for f in futures.values():
+            if not f.done():
+                f.cancel()
+
+
 def _desk_render(code, name):
     st.subheader(f"投資會議｜{code}")
-    st.caption("規則版 v1.1：使用公開數據與固定門檻，多角色為研究視角，非獨立LLM或真人投顧。先查證，再做決策。")
-    st.caption("台灣及美國日K依各自市場時區排除當日未確認資料；非即時監控、不自動交易。")
-    if st.button("召開投資會議", key="desk_run", width="stretch", type="primary"):
-        st.session_state.pop("desk_result", None)
-        import re
-        is_index = code in _DESK_INDEXES.values()
-        is_tw = bool(re.fullmatch(r"[0-9][0-9A-Z]{3,5}", code))
-        is_us = bool(re.fullmatch(r"[A-Z][A-Z0-9.-]{0,9}", code)) and not is_index
-        if not (is_tw or is_us or is_index):
-            st.warning("請輸入台股代號、美股代號或從上方選擇大盤指數。")
-        elif is_tw and code.startswith("00"):
-            st.warning("ETF尚未導入適用的基本面規則，請使用ETF專區。")
-        else:
-            now = pd.Timestamp.now(tz="Asia/Taipei")
-            us_market = is_us or code in ("^GSPC", "^DJI", "^IXIC")
-            local_now = now.tz_convert("America/New_York") if us_market else now
-            with st.spinner("收集行情與適用市場的研究資料…"):
-                try:
-                    rev, flows = None, pd.DataFrame()
-                    context_only = False
-                    if is_index:
-                        market = "INDEX_US" if us_market else "INDEX_TW"
-                        hist = _desk_foreign_history(code)
-                        if code == "^TWOII" and len(hist) < 60:
-                            hist = _desk_otc_index_history()
-                            if len(hist) < 60:
-                                hist = _tpex_index_history()
-                        daily = _desk_daily(hist, local_now, is_index=True)
-                        market_daily = daily
-                        market_label = "該指數"
-                        name = next(k for k,v in _DESK_INDEXES.items() if v == code)
-                        context_only = True
-                    elif is_us:
-                        market = "US"
-                        daily = _desk_daily(_desk_foreign_history(code), local_now)
-                        market_daily = _desk_market_daily(_desk_foreign_history("^GSPC"), local_now)
-                        market_label = "標普500指數"
-                        rev = _fundamentals(code)
-                        _fv, _ft = _desk_us_fundamental(rev, local_now)
-                        if _fv == "資料不足":
-                            official = _desk_sec_fundamental(code)
-                            if official:
-                                rev = official
-                        name = str((rev.get("info") or {}).get("shortName") or code) if isinstance(rev, dict) else code
-                    else:
-                        sym, hist = get_daily_history(code)
-                        daily = _desk_daily(hist, local_now)
-                        if not str(sym).endswith((".TW", ".TWO")):
-                            st.warning("無法確認台灣股票行情。")
-                            return
-                        market = "TWSE" if str(sym).endswith(".TW") else "TPEX"
-                        if market == "TPEX":
-                            esb_rev = _desk_emerging_table("05").get(code)
-                            esb_info = None if esb_rev else _desk_emerging_table("03").get(code)
-                            if esb_rev or esb_info:
-                                market, rev = "ESB", esb_rev
-                                name = str((esb_rev or esb_info).get("公司簡稱") or (esb_rev or esb_info).get("公司名稱") or name)
-                        idx = "^TWOII" if market == "TPEX" else "^TWII"
-                        market_label = "櫃買指數" if market == "TPEX" else "加權指數"
-                        context_only = market == "ESB"
-                        if context_only:
-                            market_label += "（市場背景，非興櫃指數）"
-                        market_daily = _desk_market_daily(_index_history(idx), local_now)
-                        if len(daily) >= 60:
-                            day = daily.index[-1].date()
-                            if market == "TPEX" and (len(market_daily) < 20 or market_daily.index[-1].date() != day):
-                                official = _desk_market_daily(_desk_otc_index_history(), local_now)
-                                if len(official) < 20:
-                                    official = _desk_market_daily(_tpex_index_history(), local_now)
-                                if len(official) >= 20 and official.index[-1].date() == day:
-                                    market_daily = official
-                                else:
-                                    market_daily = _desk_market_daily(_index_history("^TWII"), local_now)
-                                    market_label = "加權指數（市場背景，非櫃買指數）"
-                                    context_only = True
-                            if market != "ESB":
-                                days = tuple(daily.index[-5:].strftime("%Y-%m-%d"))
-                                try:
-                                    flows = _desk_otc_flows(code, days) if market == "TPEX" else get_insti_history(market, code, days)
-                                except Exception:
-                                    pass
-                                try:
-                                    rev = _monthly_revenue(code, market)
-                                except Exception:
-                                    pass
-                    if len(daily) < 60:
-                        st.warning(f"有效日K只有 {len(daily)} 根，未達60根研究門檻；請確認代號或稍後再試。")
-                    else:
-                        result = _desk_assess(daily, market_daily, flows, rev, local_now, market, market_label, context_only)
-                        result.update(code=code, name=name, market=market, created=now.strftime("%Y-%m-%d %H:%M"))
-                        st.session_state["desk_result"] = result
-                        history = st.session_state.get("desk_history", [])
-                        st.session_state["desk_history"] = [result] + history[:19]
-                except Exception:
-                    st.error("分析暫時無法完成，請確認代號、重新整理後再試。")
+    st.caption("規則版 v1.2｜平行取得公開數據；先查證，再做決策。")
+    st.caption("台美日K各依其市場時區；非即時監控、不自動交易。")
+    prior = st.session_state.get("desk_result")
+    fast_col,deep_col=st.columns(2)
+    run=fast_col.button("召開投資會議",key="desk_run",width="stretch",type="primary")
+    deep=deep_col.button("補查完整資料",key="desk_deep",width="stretch")
+    st.caption("快速會議等待資料最多約18秒；完整補查最多約45秒。不把逾時資料當成零。")
+    if run or deep:
+        status=st.progress(0,text="正在啟動研究會議…")
+        try:
+            result,error,timed = _desk_collect(code,name,pd.Timestamp.now(tz="Asia/Taipei"),45 if deep else 18,
+                                             lambda n,msg: status.progress(n,text=msg))
+            if result:
+                st.session_state["desk_result"]=result
+                history=st.session_state.get("desk_history",[])
+                st.session_state["desk_history"]=[result]+history[:19]
+                st.session_state["desk_retry_code"]=code if result["incomplete"] else None
+            elif error:
+                st.warning(error)
+                if prior and prior["code"]==code:
+                    st.caption("本次未取得新結果，下方保留上次會議報告。")
+                st.session_state["desk_retry_code"]=code
+        except Exception:
+            st.error("研究資料暫時無法完成，請稍後補查。")
+            st.session_state["desk_retry_code"]=code
+        finally:
+            status.empty()
     r = st.session_state.get("desk_result")
     if not r or r["code"] != code:
         st.info("請輸入股票代號或選擇大盤，再召開會議。")
         return
-    market_name = {"TWSE": "上市", "TPEX": "上櫃（依行情來源）", "ESB": "興櫃", "US":"美股", "INDEX_TW":"台股大盤", "INDEX_US":"美股大盤"}.get(r.get("market"), "待確認")
+    market_name = {"TWSE": "上市", "TPEX": "上櫃（依行情來源）", "ESB": "興櫃", "TPEX_UNKNOWN":"市場別待查", "US":"美股", "INDEX_TW":"台股大盤", "INDEX_US":"美股大盤"}.get(r.get("market"), "待確認")
     st.caption(f"{r['name']} {r['code']}｜{market_name}｜日K基準：{r['date']}｜分析時間：{r['created']} 台北時間")
+    if "elapsed" in r:
+        st.caption(f"{r['mode']}｜查詢耗時 {r['elapsed']:.1f} 秒")
+        if r.get("incomplete"):
+            st.warning("部分來源尚未回應或查無資料，已先顯示可驗證的結果；可選擇「補查完整資料」。")
     if r.get("market") == "ESB":
         st.markdown("[官方興櫃行情](https://www.tpex.org.tw/zh-tw/esb/psb/trading/index.html) · [興櫃月營收資料](https://data.gov.tw/dataset/94025)")
     st.markdown("**首席策略官｜研究決議**")
