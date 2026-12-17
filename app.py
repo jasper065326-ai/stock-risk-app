@@ -3384,20 +3384,127 @@ def _qe_market_validation():
             st.download_button(label,file.read_bytes(),file_name="JQ-2026-12-18-"+filename,mime="application/json" if filename.endswith(".json") else "text/csv",key="qe_real_download_"+filename)
 
 
+def _q8_render():
+    import quant_exit as q8
+    st.subheader("📈 進出場研究")
+    st.caption("V8.0-r1｜六套固定進場策略 × 七種進出場紀律；收盤確認、下一有效開盤模擬，不是即時交易指令。")
+    screen=st.radio("進出場研究功能",["歷史驗證紀錄","單股出場比較"],horizontal=True,key="q8_screen")
+    root=Path(__file__).resolve().parent/"research"/"2026-12-18-v8"
+    if screen=="歷史驗證紀錄":
+        try:
+            report=json.loads((root/"summary.json").read_text(encoding="utf-8"))
+            stats=pd.read_csv(root/"policy_summary.csv")
+            quality=pd.read_csv(root/"quality.csv",dtype={"code":str})
+        except Exception:
+            st.warning("V8 封存尚未可讀，請稍後再試。")
+            return
+        t=report["totals"]
+        a,b=st.columns(2);a.metric("取得行情",f"{t['downloaded_stocks']} 檔");b.metric("有效日K",f"{t['eligible_daily_rows']:,}")
+        a,b=st.columns(2);a.metric("比較組數",f"{t['comparable_cases']:,} / {t['attempted_policy_cases']:,}");b.metric("雙方至少10筆平倉",f"{t['paired_min_10_trades']:,}")
+        st.warning("⚠️ 不是策略已獲利的證明。美股使用較早歷史；台股樣本短且成交量口徑待核對，興櫃暫不推論成交；非全市場、非真正前瞻。")
+        market=st.selectbox("市場",["US","listed","otc"],format_func=lambda x:{"US":"美股","listed":"台股上市","otc":"台股上櫃"}[x],key="q8_market")
+        st.caption("美股固定切分驗證期 2015-10-28 至 2018-06-29；台股固定切分驗證期 2026-08-24 至 2026-12-17。")
+        cases=pd.read_csv(root/f"cases_{market}.csv",dtype={"code":str})
+        strategies=list(_JQ_STRATEGIES)
+        strategy=st.selectbox("進場策略",["全部"]+strategies,key="q8_strategy_archive")
+        if strategy!="全部": cases=cases[cases.strategy==strategy]
+        rows=[]
+        for policy in q8.SPECS:
+            g=cases[(cases.policy==policy)&(cases["資料狀態"]=="可研究")]
+            h=g[g["報酬差百分點"].notna()]
+            strong=h[(h["平倉筆數"]>=10)&(h["原規則平倉筆數"]>=10)]
+            rows.append({"出場規則":policy,"可研究組數":len(g),"雙方≥10筆":len(strong),
+                         "報酬改善組數":int((h["報酬差百分點"]>1e-9).sum()),
+                         "回撤改善組數":int((h["回撤改善百分點"]>1e-9).sum()),
+                         "兩者均改善":int(((h["報酬差百分點"]>1e-9)&(h["回撤改善百分點"]>1e-9)).sum()),
+                         "報酬差中位數":h["報酬差百分點"].median(),"回撤改善中位數":h["回撤改善百分點"].median()})
+        df=pd.DataFrame(rows)
+        fig=go.Figure()
+        fig.add_bar(x=df["出場規則"],y=df["報酬改善組數"],name="報酬改善")
+        fig.add_bar(x=df["出場規則"],y=df["回撤改善組數"],name="回撤改善")
+        fig.update_layout(barmode="group",height=340,margin=dict(l=10,r=10,t=15,b=10),yaxis_title="組數")
+        st.plotly_chart(fig,width="stretch",key="q8_arch_fig")
+        st.dataframe(df,hide_index=True,width="stretch")
+        st.caption("改善為與同標的、同進場規則的 V7 比較；一組是標的×策略×規則，不是獨立交易。正的回撤改善表示最大回撤較小。少交易及零交易也納入可比較組數。")
+        code=st.text_input("篩選股票代號（留空顯示全部）",key="q8_code_filter").strip().upper()
+        if code: cases=cases[cases.code.str.upper()==code.split(".")[0]]
+        st.dataframe(cases[["code","strategy","policy","資料狀態","淨報酬%","最大回撤%","平倉筆數","報酬差百分點","回撤改善百分點","比較證據"]].rename(columns={"code":"代號","strategy":"進場策略","policy":"出場規則"}),hide_index=True,width="stretch")
+        st.markdown("### 資料品質與不通過項目")
+        st.dataframe(quality[["code","market","有效日K","品質","原因"]].rename(columns={"code":"代號","market":"市場"}),hide_index=True,width="stretch")
+        for note in report["limitations"]: st.caption("・"+note)
+        st.caption("6945 轉板前的興櫃資料已排除；6814 未取得可核對日K。2330 與官方13日成交量未完全一致，故台股量價結論須再核對。")
+        for filename,label in [("summary.json","版本與來源"),("policy_summary.csv","策略統計"),(f"cases_{market}.csv","所選市場完整比較"),("quality.csv","資料品質"),("market_regime.csv","市場環境統計")]:
+            st.download_button(label+"下載",(root/filename).read_bytes(),file_name="JQ8-"+filename,key="q8_dl_"+filename)
+        return
+    code=_jq_research_input("q8")
+    strategy=st.selectbox("固定進場策略",list(_JQ_STRATEGIES),key="q8_strategy")
+    buy,sell=_jq_costs("q8")
+    cfg=(code,strategy,buy,sell)
+    if st.button("執行七種規則比較",key="q8_run",type="primary"):
+        st.session_state.pop("q8_result",None)
+        if not code: st.warning("請輸入代號。");return
+        if code.split(".")[0]=="6814": st.warning("6814 為興櫃樣本，尚無經核對的成交模型，不套用一般次日開盤模擬。");return
+        with st.spinner("讀取日K與市場基準，並行等待上限25秒…"):
+            item=_jq_fetch_many([code],25,history="5y").get(code,{"error":"行情未取得"})
+        if "error" in item: st.warning(item["error"]);return
+        if code.split(".")[0]=="6945":
+            item=dict(item);item["d"]=item["d"].loc["2026-06-05":]
+            if item["d"].empty: st.warning("轉上櫃後尚無可用資料。");return
+        d=item["d"];q=_qe_quality(item)
+        if q["status"]=="資料不足":
+            st.warning("；".join(q["reasons"]));return
+        try:
+            setup=_qe_safe_setup(item);sig,ex,ready,_=setup["rules"][strategy]
+            start=80+int((len(d)-80)*.6)
+            prepared=q8.prepare(d)
+            results={k:q8.simulate(d,sig,ex,ready,setup["regime"],start,len(d),buy/100,sell/100,k,use_volume=item["ticker"] not in _JQ_INDEXES,prepared=prepared) for k in q8.SPECS}
+            st.session_state["q8_result"]=(cfg,item,q,results,start)
+        except (ValueError,KeyError) as err: st.warning("行情或必要規則資料不符："+str(err));return
+    saved=st.session_state.get("q8_result")
+    if not saved or saved[0]!=cfg: return
+    _,item,q,results,start=saved
+    _jq_source_caption(item)
+    st.caption(f"歷史固定切分比較：{item['d'].index[start]:%Y-%m-%d} 起；基礎資料品質：{q['status']}。市場身分與還原行情尚未全面獨立核對。")
+    if q["reasons"]: st.warning("；".join(q["reasons"]))
+    base=results[q8.BASE];rows=[]
+    for name,p in results.items():
+        row={"規則":name,"狀態":"☑️ 可研究" if p["available"] else "⚠️ 資料不足","規則覆蓋%":round(p["coverage"]*100,1)}
+        if p["available"]:
+            row.update({"淨報酬%":p["return"],"最大回撤%":p["drawdown"],"平倉筆數":p["count"],"期末持倉":"有" if p["open"] else "無","報酬差百分點":p["return"]-base["return"] if base["available"] else None,"回撤改善百分點":p["drawdown"]-base["drawdown"] if base["available"] else None})
+        rows.append(row)
+    st.dataframe(pd.DataFrame(rows),hide_index=True,width="stretch")
+    st.caption("停損為收盤觸發，下一有效開盤執行；跳空、漲跌停及低流動性可造成更大損失。單標的各自模擬，未計入完整市場微結構。")
+    chosen=st.selectbox("查看進出場紀錄",list(q8.SPECS),key="q8_detail")
+    st.caption(q8.SPECS[chosen])
+    p=results[chosen]
+    if not p["available"]: st.warning(p["reason"]);return
+    trades=p["trades"];d=item["d"].iloc[start:]
+    fig=go.Figure(go.Scatter(x=d.index,y=d.Close,name="還原收盤價"))
+    if not trades.empty:
+        fig.add_scatter(x=trades["進場日期"],y=trades["進場價"],mode="markers",marker=dict(symbol="triangle-up",size=10,color="#e35865"),name="模擬進場")
+        fig.add_scatter(x=trades["出場日期"],y=trades["出場價"],mode="markers",marker=dict(symbol="triangle-down",size=10,color="#36a079"),name="模擬出場")
+    fig.update_layout(height=360,margin=dict(l=10,r=10,t=10,b=10))
+    st.plotly_chart(fig,width="stretch",key="q8_trade_fig")
+    st.dataframe(trades,hide_index=True,width="stretch")
+    if not trades.empty: st.download_button("交易紀錄 CSV",trades.to_csv(index=False).encode("utf-8-sig"),file_name="JQ8-trades.csv",key="q8_trades_dl")
+    st.caption("三角標記為已平倉的歷史模擬成交，不是現時買賣建議。")
+
+
 def _qe_render():
     st.subheader("🧪 完整量化研究引擎")
-    st.caption("V7.0｜資料品質・大樣本・敏感度・滾動驗證・風險・衰退・版本")
-    mode=st.radio("研究模組",["批次研究","深度驗證","版本與追蹤","真實市場驗證"],horizontal=True,key="qe_mode",
-                  format_func=lambda x:{"批次研究":"📚 批次研究","深度驗證":"🔬 深度驗證","版本與追蹤":"🗂️ 版本與追蹤","真實市場驗證":"📊 真實市場驗證"}[x])
+    st.caption("V7.0 / V8.0｜資料品質・大樣本・風險・進出場")
+    mode=st.radio("研究模組",["批次研究","深度驗證","版本與追蹤","真實市場驗證","進出場研究"],horizontal=True,key="qe_mode",
+                  format_func=lambda x:{"批次研究":"📚 批次研究","深度驗證":"🔬 深度驗證","版本與追蹤":"🗂️ 版本與追蹤","真實市場驗證":"📊 真實市場驗證","進出場研究":"📈 進出場研究"}[x])
     if mode=="批次研究": _qe_batch()
     elif mode=="深度驗證": _qe_deep()
     elif mode=="真實市場驗證": _qe_market_validation()
+    elif mode=="進出場研究": _q8_render()
     else: _qe_versions()
 
 
 def _jq_render():
     st.subheader("J 量化研究引擎")
-    st.caption("V7.0｜量化研究・統計驗證・風險與追蹤")
+    st.caption("V8.0｜量化研究・統計驗證・進出場與風險")
     page=st.radio("研究功能",["單股策略","規律驗證","跨市場雷達","前瞻實驗","研究會議","完整研究"],horizontal=True,key="jq6_page",label_visibility="collapsed",format_func=lambda x:{"單股策略":"📈 單股策略","規律驗證":"🔎 規律驗證","跨市場雷達":"🌐 跨市場雷達","前瞻實驗":"📋 前瞻實驗","研究會議":"👥 研究會議","完整研究":"🧪 完整研究"}[x])
     if page=="單股策略":
         _jq_single()
