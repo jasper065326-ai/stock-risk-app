@@ -2921,6 +2921,8 @@ def _qe_quality(item):
     if gap: reasons.append(f"{gap}處日期間隔超過7日，可能停牌或缺漏")
     if age>7: reasons.append("最近日K距市場當地日期超過7天")
     if missing is not None and missing>max(5,len(d)*.05): reasons.append(f"市場日曆內{missing}日個股資料缺列")
+    if b.empty: reasons.append("所屬市場基準未取得，市場環境與相對研究不可確認")
+    elif align<.85: reasons.append("市場基準日期覆蓋低於85%，市場環境研究證據不足")
     if not b.empty and (pd.Series(b.index).diff().dt.days>14).any(): reasons.append("市場基準存在超過14日缺口，自適應研究遮蔽相關暖機期")
     raw=item.get("raw_rows")
     removed=item.get("excluded_rows")
@@ -3089,7 +3091,7 @@ def _qe_status_icon(status):
 def _qe_status_chart(rows,key):
     if not rows: return
     counts=pd.Series([x.get("審查","資料不足") for x in rows]).value_counts()
-    fig=go.Figure(go.Bar(x=counts.index,y=counts.values,marker_color=["#d4a72c" if k in ("證據不足","待核對") else "#cf4c55" if k=="暫停候選" else "#89949e" if k=="資料不足" else "#2e926d" for k in counts.index],text=counts.values,textposition="auto"))
+    fig=go.Figure(go.Bar(x=counts.index,y=counts.values,marker_color=["#d4a72c" if k in ("證據不足","待核對","研究保留","保留") else "#cf4c55" if k in ("暫停候選","反對","暫停研究候選") else "#2e926d" if k in ("初步觀察","支持觀察") else "#89949e" for k in counts.index],text=counts.values,textposition="auto"))
     fig.update_layout(height=265,margin=dict(l=10,r=10,t=15,b=10),yaxis_title="組數",xaxis_title=None)
     st.plotly_chart(fig,width="stretch",key=key)
 
@@ -3230,7 +3232,7 @@ def _qe_deep():
     st.markdown("### 策略衰退監測")
     if status=="暫停候選":
         st.error("⛔ 暫停研究候選｜"+reason)
-        st.caption("此標的與固定策略、成本條件不列入新的研究觀察，直到後續驗證重新審查；不會自動買賣。")
+        st.caption("此標的與固定策略、成本條件在本工作階段列入暫停名單，後續批次研究與研究會議會否決；不會自動解除或買賣。")
     else:
         st.warning(_qe_status_icon(status)+"｜"+reason)
     st.markdown("### 蒙地卡羅風險模擬")
