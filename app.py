@@ -1075,7 +1075,6 @@ if st.session_state.get("page_choice") == "技術分析":
     _cur=[k for k,v in _ta_opts.items() if v==st.session_state.get("stock_code")]
     if _cur and st.session_state.get("ta_pick") not in _ta_opts: st.session_state["ta_pick"]=_cur[0]
     _ta_pick = st.selectbox("分析對象（大盤／個股／美股／ETF／加密貨幣）", list(_ta_opts), key="ta_pick")
-    st.caption(f"目前圖表：{st.session_state.get('stock_code')}（選好後按「分析這個」切換）")
     if st.button("分析這個", width="stretch"):
         st.session_state["stock_code"] = _ta_opts[_ta_pick]; st.rerun()
     st.caption("也可以在下面直接輸入代號：台股、ETF、美股、加密貨幣都可以分析。")
