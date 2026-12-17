@@ -1723,24 +1723,34 @@ def _desk_render(code, name):
         st.markdown("[官方興櫃行情](https://www.tpex.org.tw/zh-tw/esb/psb/trading/index.html) · [興櫃月營收資料](https://data.gov.tw/dataset/94025)")
     st.markdown("**首席策略官｜研究決議**")
     if r["veto"]:
-        st.warning(r["decision"])
+        st.warning("⛔ "+r["decision"])
     else:
-        st.success(r["decision"])
+        st.success("✅ "+r["decision"])
     cols = st.columns(2)
     cols[0].metric("日K收盤", f"{r['price']:.2f}")
     cols[1].metric("區間報酬／風險", f"{r['rr']:.2f}" if r["rr"] is not None else "不適用")
-    st.markdown("**多空證據**")
-    for role, vote, detail in r["evidence"]:
+    st.markdown("### 多空證據分類")
+    votes=[v for _,v,_ in r["evidence"]]
+    categories=["偏多","中性","偏空","資料不足","不適用","市場背景"]
+    counts=[sum(v==k for v in votes) if k!="市場背景" else sum(v.startswith("市場背景") for v in votes) for k in categories]
+    icons={"偏多":"📈","中性":"☑️","偏空":"📉","資料不足":"⚠️","不適用":"➖","市場背景":"ℹ️"}
+    cols=st.columns(3)
+    for col,k in zip(cols,["偏多","偏空","資料不足"]):
+        col.metric(icons[k]+" "+k,counts[categories.index(k)])
+    fig=go.Figure(go.Bar(x=categories,y=counts,marker_color=["#ce4854","#8b939d","#288153","#d5a72c","#777777","#537da7"],text=counts,textposition="auto"))
+    fig.update_layout(height=250,margin=dict(l=10,r=10,t=10,b=10),yaxis=dict(title="角色數",dtick=1))
+    st.plotly_chart(fig,width="stretch",key="desk_vote_counts")
+    st.caption("統計各角色的判讀，不是上漲機率或買賣評分。")
+    st.dataframe(pd.DataFrame([{"研究角色":role,"判讀":icons.get(vote,icons["市場背景"])+" "+vote} for role,vote,_ in r["evidence"]]),hide_index=True,width="stretch")
+    selected=st.selectbox("篩選證據",["全部"]+categories,key="desk_vote_filter")
+    for role,vote,detail in r["evidence"]:
+        category="市場背景" if vote.startswith("市場背景") else vote
+        if selected!="全部" and selected!=category: continue
         with st.container(border=True):
-            st.markdown(f"**{role}｜{vote}**")
+            st.markdown(f"**{role}｜{icons.get(category,'ℹ️')} {vote}**")
             st.write(detail)
-    for heading, votes in [("多方研究員", ["偏多"]), ("反方研究員", ["偏空", "資料不足"])]:
-        st.markdown(f"**{heading}**")
-        items = [f"{role}：{detail}" for role, vote, detail in r["evidence"] if vote in votes]
-        for item in items:
-            st.write("・" + item)
-        if not items:
-            st.caption("目前未有符合該方向的證據。")
+    if selected!="全部" and not counts[categories.index(selected)]:
+        st.caption("目前沒有此類證據。")
     st.markdown("**風險管理官｜審查條件**")
     for reason in r["veto"]:
         st.write("・" + reason)
@@ -1916,7 +1926,8 @@ def _jq_fetch_many(codes, seconds=18, history="3y"):
     pool=_desk_workers()
     jobs={t:pool.submit(_jq_yahoo,t,history) for t in order}
     if "^TWOII" in tickers:
-        jobs["official_tpex"]=pool.submit(_desk_otc_index_history)
+        jobs["official_tpex"]=pool.submit(_qe_otc_history,history)
+        jobs["official_tpex_legacy"]=pool.submit(_desk_otc_index_history)
     frames={}
     try:
         wait(list(jobs.values()),timeout=seconds)
@@ -1924,15 +1935,18 @@ def _jq_fetch_many(codes, seconds=18, history="3y"):
             if not f.done():
                 continue
             try:
-                sym="^TWOII" if t=="official_tpex" else t
-                d=_desk_daily(f.result(),_jq_now(sym),is_index=sym in _JQ_INDEXES)
+                sym="^TWOII" if t.startswith("official_tpex") else t
+                raw_frame=f.result()
+                d=_desk_daily(raw_frame,_jq_now(sym),is_index=sym in _JQ_INDEXES)
+                d=d[~d.index.duplicated(keep="last")]
                 if d.empty:
                     continue
-                source=("櫃買中心官方指數日K" if t=="official_tpex" else
+                source=("櫃買中心官方逐月指數日K" if t=="official_tpex" else "櫃買中心官方指數日K" if t=="official_tpex_legacy" else
                         "Yahoo Finance 指數日K" if sym in _JQ_INDEXES else "Yahoo Finance 還原權息日K")
                 previous=frames.get(sym)
-                if not previous or (d.index[-1],len(d))>(previous[0].index[-1],len(previous[0])):
-                    frames[sym]=(d,source)
+                # Prefer breadth over a one-day freshness difference for index history.
+                if not previous or ((len(d),d.index[-1])>(len(previous[0]),previous[0].index[-1]) if sym in _JQ_INDEXES and abs((d.index[-1]-previous[0].index[-1]).days)<=7 else (d.index[-1],len(d))>(previous[0].index[-1],len(previous[0]))):
+                    frames[sym]=(d,source,len(raw_frame),max(0,len(raw_frame)-len(d)))
             except Exception:
                 pass
     finally:
@@ -1946,11 +1960,11 @@ def _jq_fetch_many(codes, seconds=18, history="3y"):
             results[c]={"error":"無有效日K／來源逾時；可能不支援該興櫃或代號。"}
             continue
         # Prefer the most recent valid series; if tied prefer the longer history.
-        t,(d,source)=max(options,key=lambda z:(z[1][0].index[-1],len(z[1][0])))
+        t,(d,source,raw_count,excluded_count)=max(options,key=lambda z:(z[1][0].index[-1],len(z[1][0])))
         b=_jq_market(t)
         bm=frames.get(b)
         results[c]={"ticker":t,"d":d,"source":source,"benchmark":b,
-                    "market":bm[0] if bm else pd.DataFrame(),"market_source":bm[1] if bm else "未取得"}
+                    "market":bm[0] if bm else pd.DataFrame(),"market_source":bm[1] if bm else "未取得","raw_rows":raw_count,"excluded_rows":excluded_count}
     return results
 
 def _jq_factors(d,use_volume):
@@ -2656,6 +2670,7 @@ def _jq_roles(r,plans,forward_results):
             ev,_=forward_results.get(i,(None,None))
             if ev:
                 matched.append(ev)
+    decay_pause=st.session_state.get("qe_pause_registry",{}).get((item["ticker"],r["strategy"],r["buy"],r["sell"]))
     f_pause=any(x["gate"]=="暫停候選" for x in matched)
     f_positive=any(x["gate"]=="初步觀察" for x in matched)
     roles=[
@@ -2676,9 +2691,10 @@ def _jq_roles(r,plans,forward_results):
     if regime=="空頭": reasons.append("市場處於空頭（僅做多研究）。")
     if gate!="初步觀察": reasons.append("時間切分驗證："+why)
     if f_pause: reasons.append("已有同條件前瞻實驗觸發暫停。")
+    if decay_pause: reasons.append("衰退審查暫停："+decay_pause)
     if not f_positive: reasons.append("缺少初步正向前瞻驗證。")
     if not bool(sig.iloc[-1]): reasons.append("當前未符合策略訊號。")
-    decision="暫停研究候選" if f_pause or gate=="暫停候選" else ("保留／證據不足" if reasons else "列入研究觀察（非交易核准）")
+    decision="暫停研究候選" if f_pause or decay_pause or gate=="暫停候選" else ("保留／證據不足" if reasons else "列入研究觀察（非交易核准）")
     return roles,reasons,decision
 
 def _jq_meeting():
@@ -2690,10 +2706,12 @@ def _jq_meeting():
         return
     _jq_source_caption(r["item"])
     roles,reasons,decision=_jq_roles(r,st.session_state.get("jq_plans",[]),st.session_state.get("jq_forward_results",{}))
-    st.markdown("**首席研究官｜"+decision+"**")
+    st.markdown("**首席研究官｜"+_qe_status_icon(decision)+"**")
+    st.dataframe(pd.DataFrame([{"研究角色":a,"判讀":_qe_status_icon(b)} for a,b,c in roles]),hide_index=True,width="stretch")
+    _qe_status_chart([{"審查":b} for _,b,_ in roles],"qe_meeting_status")
     for name,status,detail in roles:
         with st.container(border=True):
-            st.markdown(f"**{name}｜{status}**")
+            st.markdown(f"**{name}｜{_qe_status_icon(status)}**")
             st.write(detail)
     st.markdown("**獨立風控官｜否決理由**")
     if reasons:
@@ -2705,10 +2723,632 @@ def _jq_meeting():
                        [{"角色":"風控官","判斷":decision,"證據":"；".join(reasons)}]).to_csv(index=False).encode("utf-8-sig"),
                        "J-quant-meeting.csv","text/csv",key="jq_meeting_dl")
 
+
+# =========================
+# V7: audited research providers and experiments
+# =========================
+_QE_VERSION="JQ-7.0-r1"
+
+def _qe_otc_parse(obj,year,month):
+    """Decode only explicit date + OHLC fields, rejecting wrong-month responses."""
+    import re
+    candidates=[]
+    def visit(x):
+        if isinstance(x,dict):
+            fields=x.get("fields")
+            data=x.get("data")
+            if isinstance(fields,list) and isinstance(data,list) and data:
+                try:
+                    candidates.append(pd.DataFrame(data,columns=[str(f) for f in fields]))
+                except Exception:
+                    pass
+            for v in x.values():
+                if isinstance(v,dict) or (isinstance(v,list) and v and isinstance(v[0],dict)):
+                    visit(v)
+        elif isinstance(x,list) and x and isinstance(x[0],dict):
+            candidates.append(pd.DataFrame(x))
+            for row in x:
+                if isinstance(row,dict):
+                    visit(row)
+    if isinstance(obj,pd.DataFrame):
+        candidates.append(obj)
+    else:
+        visit(obj)
+    aliases={"Date":["日期","資料日期","Date"],"Open":["開市","開盤","開盤指數","開市指數","Open"],
+        "High":["最高","最高價","最高指數","High"],"Low":["最低","最低價","最低指數","Low"],
+        "Close":["收市","收盤","收盤價","收盤指數","收市指數","Close"]}
+    def to_date(x):
+        parts=re.findall(r"\d+",str(x))
+        if len(parts)==1 and len(parts[0]) in (7,8):
+            z=parts[0];parts=[z[:-4],z[-4:-2],z[-2:]]
+        if len(parts)!=3:
+            return pd.NaT
+        try:
+            y,m,d=map(int,parts)
+            return pd.Timestamp(y+1911 if y<1911 else y,m,d)
+        except Exception:
+            return pd.NaT
+    for df in candidates:
+        cols={str(x).strip().replace("\ufeff","").replace(" ",""):x for x in df.columns}
+        names={k:next((cols[a] for a in al if a in cols),None) for k,al in aliases.items()}
+        if any(v is None for v in names.values()):
+            continue
+        out=pd.DataFrame({"Date":df[names["Date"]].map(to_date)})
+        for name in ("Open","High","Low","Close"):
+            out[name]=pd.to_numeric(df[names[name]].astype(str).str.replace(",","",regex=False),errors="coerce")
+        out=out.dropna()
+        if out.empty:
+            continue
+        out=out[(out["Date"].dt.year==year)&(out["Date"].dt.month==month)]
+        if not out.empty:
+            return out.set_index("Date").sort_index()
+    return pd.DataFrame()
+
+@st.cache_data(ttl=1800,show_spinner=False,max_entries=120)
+def _qe_otc_month(year,month):
+    import io
+    try:
+        r=requests.get("https://www.tpex.org.tw/www/zh-tw/indexInfo/inx",
+                       params={"date":f"{year}/{month:02d}/01","response":"json"},
+                       headers={"User-Agent":"Mozilla/5.0"},timeout=(3,5))
+        r.raise_for_status()
+        try:
+            data=_qe_otc_parse(r.json(),year,month)
+            if not data.empty:
+                return data
+        except Exception:
+            pass
+        for enc in ("utf-8-sig","cp950"):
+            try:
+                body=r.content.decode(enc)
+                lines=body.splitlines()
+                start=next(i for i,l in enumerate(lines) if "日期" in l and ("收市" in l or "收盤" in l))
+                df=pd.read_csv(io.StringIO("\n".join(lines[start:])),on_bad_lines="skip")
+                d=_qe_otc_parse(df,year,month)
+                if not d.empty:
+                    return d
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return pd.DataFrame()
+
+@st.cache_data(ttl=900,show_spinner=False,max_entries=6)
+def _qe_otc_history(history="3y"):
+    """Bounded monthly backfill. Never fabricate absent OHLC or switch to ^TWII."""
+    from concurrent.futures import wait
+    now=pd.Timestamp.now(tz="Asia/Taipei").tz_localize(None).replace(day=1)
+    months=30 if history=="5y" else 18
+    dates=[now-pd.DateOffset(months=i) for i in range(months)]
+    executor=ThreadPoolExecutor(max_workers=4)
+    jobs=[executor.submit(_qe_otc_month,x.year,x.month) for x in dates]
+    try:
+        done,_=wait(jobs,timeout=17)
+        frames=[]
+        for f in done:
+            try:
+                d=f.result()
+                if not d.empty:
+                    frames.append(d)
+            except Exception:
+                pass
+        if not frames:
+            return pd.DataFrame()
+        return pd.concat(frames).sort_index().loc[lambda d:~d.index.duplicated(keep="last")]
+    finally:
+        for f in jobs:
+            if not f.done():
+                f.cancel()
+        executor.shutdown(wait=False,cancel_futures=True)
+
+def _qe_hash_df(d):
+    import hashlib
+    if d.empty:
+        return None
+    return hashlib.sha256(pd.util.hash_pandas_object(d,index=True).values.tobytes()).hexdigest()[:20]
+
+
+def _qe_raw_check(code):
+    """Recent official raw Taiwan prices for diagnosis only; no adjusted series mixing."""
+    from concurrent.futures import wait
+    base=code.split(".")[0]
+    if not base.isdigit() and not (base and base[0].isdigit()):
+        return []
+    market=[("TWSE",".TW")] if code.endswith(".TW") else [("TPEX",".TWO")] if code.endswith(".TWO") else [("TWSE",".TW"),("TPEX",".TWO")]
+    now=pd.Timestamp.now(tz="Asia/Taipei")
+    pool=_desk_workers()
+    jobs={m:pool.submit(_fetch_official_month,m,base,now.year,now.month) for m,_ in market}
+    try:
+        wait(list(jobs.values()),timeout=12)
+        results=[]
+        for m,f in jobs.items():
+            if f.done():
+                try:
+                    n,rows=f.result()
+                    raw=_desk_daily(_rows_to_history(rows),now)
+                    raw=raw[(raw.index.year==now.year)&(raw.index.month==now.month)]
+                    results.append({"市場":m,"原始列":n,"有效列":len(raw),"原始行情截至":raw.index[-1].strftime("%Y-%m-%d") if len(raw) else None,
+                                    "說明":"官方未還原日K，只供核對" if len(raw) else "未取得有效官方行情"})
+                except Exception:
+                    results.append({"市場":m,"說明":"官方來源回覆無法判讀"})
+            else:
+                results.append({"市場":m,"說明":"官方來源逾時"})
+        return results
+    finally:
+        for f in jobs.values():
+            if not f.done(): f.cancel()
+
+def _qe_safe_setup(item):
+    d=item["d"];market=item["market"];use_vol=item["ticker"] not in _JQ_INDEXES
+    setup=_jq_setup(d,market,use_vol)
+    if market.empty:
+        return setup
+    # A long provider gap breaks the historical moving-average window.
+    gap=(pd.Series(market.index,index=market.index).diff().dt.days>14).rolling(60,min_periods=1).max().astype(bool)
+    broken=gap.reindex(d.index,fill_value=True)
+    if broken.any():
+        sig,ex,ready,checks=setup["rules"]["市場自適應"]
+        basic_exit=d["Close"]<d["Close"].rolling(20).mean()
+        setup["rules"]["市場自適應"]=(sig&~broken,ex.where(~broken,basic_exit),ready&~broken,checks)
+        setup["regime"]=setup["regime"].where(~broken,"資料不足")
+    return setup
+
+
+def _qe_quality(item):
+    """Quality controls are vetoes on research promotion, not automatic data repairs."""
+    if "error" in item:
+        return {"status":"資料不足","reasons":[item["error"]],"row":{"品質":"資料不足","原因":item["error"]}}
+    d=item["d"]
+    b=item["market"]
+    idx=item["ticker"] in _JQ_INDEXES
+    ret=d["Close"].pct_change(fill_method=None)
+    jumps=int((ret.abs()>.35).sum())
+    dup=int(d.index.duplicated().sum())
+    gap=int((pd.Series(d.index).diff().dt.days>7).sum())
+    age=(_jq_now(item["ticker"]).date()-d.index[-1].date()).days
+    volume=float((d["Volume"]>0).mean()) if not idx else None
+    align=float(d.index.isin(b.index).mean()) if not b.empty else 0.
+    # Count known benchmark sessions absent in the asset, within covered dates only.
+    missing=None
+    if not b.empty:
+        sessions=b.index[(b.index>=d.index[0])&(b.index<=d.index[-1])]
+        missing=int((~sessions.isin(d.index)).sum())
+    reasons=[]
+    base=_jq_quality(item)
+    if base: reasons.append(base)
+    if dup: reasons.append("重複交易日")
+    if jumps: reasons.append(f"{jumps}根日K絕對變動逾35%，須核對公司行動/行情")
+    if gap: reasons.append(f"{gap}處日期間隔超過7日，可能停牌或缺漏")
+    if age>7: reasons.append("最近日K距市場當地日期超過7天")
+    if missing is not None and missing>max(5,len(d)*.05): reasons.append(f"市場日曆內{missing}日個股資料缺列")
+    if not b.empty and (pd.Series(b.index).diff().dt.days>14).any(): reasons.append("市場基準存在超過14日缺口，自適應研究遮蔽相關暖機期")
+    raw=item.get("raw_rows")
+    removed=item.get("excluded_rows")
+    if removed is not None and raw and removed>max(3,raw*.02):
+        reasons.append("來源排除列超過2%，含可能未完成/格式無效列")
+    status="資料不足" if base else "☑️ 待核對" if reasons else "✅ 基本檢查通過"
+    row={"代號":item["ticker"],"來源":item["source"],"日K起日":d.index[0].strftime("%Y-%m-%d"),
+         "日K迄日":d.index[-1].strftime("%Y-%m-%d"),"有效日K":len(d),"來源列":raw,"排除列":removed,
+         "正成交量%":None if volume is None else round(volume*100,2),"異常變動":jumps,"日期間隔>7日":gap,
+         "基準":item["benchmark"],"基準來源":item["market_source"],"基準日期覆蓋%":round(align*100,2),
+         "基準日缺列":missing,"品質":status,"原因":"；".join(reasons) or "未觸發基本檢查",
+         "行情指紋":_qe_hash_df(d),"基準指紋":_qe_hash_df(b)}
+    return {"status":status,"reasons":reasons,"row":row}
+
+def _qe_gate(item,p,cover,quality):
+    old,why=_jq_gate(p,cover)
+    if quality["status"]=="資料不足":
+        return "資料不足","；".join(quality["reasons"])
+    if quality["reasons"] and old=="初步觀察":
+        return "待核對","資料品質警示："+ "；".join(quality["reasons"])
+    return old,why
+
+def _qe_evaluate(item,strategy,buy,sell,setup=None):
+    d=item["d"]
+    if setup is None:
+        setup=_qe_safe_setup(item)
+    signal,ex,ready,_=setup["rules"][strategy]
+    warm=80
+    cut=warm+int((len(d)-warm)*.6)
+    p=_jq_simulate(d,signal,ex,cut,len(d),buy/100,sell/100)
+    cov=float(ready.iloc[cut:].mean())
+    quality=_qe_quality(item)
+    state,why=_qe_gate(item,p,cov,quality)
+    return {"p":p,"cut":cut,"cover":cov,"gate":state,"why":why,"setup":setup,"quality":quality}
+
+def _qe_sensitivity(item,strategy,buy,sell,setup,cut):
+    d=item["d"];sig,ex,_,_=setup["rules"][strategy]
+    cases=[("基準",sig,buy,sell,20)]
+    for days in (15,25):
+        cases.append((f"持有上限{days}日",sig,buy,sell,days))
+    for m in (.5,1.5):
+        cases.append((f"成本×{m:g}",sig,buy*m,sell*m,20))
+    # One parameter changes at a time, training only. No auto-selection.
+    if strategy=="趨勢突破":
+        c=d["Close"]
+        for lookback in (15,25):
+            s=(c>d["High"].shift(1).rolling(lookback).max())&(c>c.rolling(60).mean())
+            if item["ticker"] not in _JQ_INDEXES:
+                s=s&(d["Volume"]>=d["Volume"].shift(1).rolling(20).mean()*1.5)&(d["Volume"]>0)
+            cases.append((f"突破回看{lookback}日",s, buy,sell,20))
+        if item["ticker"] not in _JQ_INDEXES:
+            for x in (1.2,1.8):
+                s=(c>d["High"].shift(1).rolling(20).max())&(c>c.rolling(60).mean())&(d["Volume"]>=d["Volume"].shift(1).rolling(20).mean()*x)&(d["Volume"]>0)
+                cases.append((f"量比{x:g}倍",s,buy,sell,20))
+    elif strategy=="多因子共識":
+        for x in (70,80):
+            s=(setup["score"]>=x)&setup["factors"]["趨勢"]&setup["factors"]["動能"]&setup["factor_ready"]
+            cases.append((f"因子分數≥{x}",s,buy,sell,20))
+    rows=[]
+    for label,s,b,c,days in cases:
+        p=_jq_simulate(d,s,ex,80,cut,b/100,c/100,max_days=days)
+        rows.append({"變動項目":label,**_jq_summary(p)})
+    return rows
+
+def _qe_walk(item,strategy,buy,sell,setup):
+    d=item["d"];sig,ex,ready,_=setup["rules"][strategy]
+    rows=[]
+    # 252 preceding research sessions -> next 63 disjoint test sessions. Fixed rules.
+    for a in range(80+252,len(d),63):
+        b=min(a+63,len(d))
+        if b-a<20: break
+        train=_jq_simulate(d,sig,ex,a-252,a,buy/100,sell/100)
+        p=_jq_simulate(d,sig,ex,a,b,buy/100,sell/100)
+        cov=float(ready.iloc[a:b].mean())
+        status,why=_jq_gate(p,cov)
+        rows.append({"研究起日":d.index[a-252].strftime("%Y-%m-%d"),"驗證起日":d.index[a].strftime("%Y-%m-%d"),
+                     "驗證迄日":d.index[b-1].strftime("%Y-%m-%d"),"驗證日數":b-a,"完整窗口":b-a==63,
+                     "研究期報酬%":round(train["return"],2),**_jq_summary(p),"覆蓋%":round(cov*100,2),"審查":status,"理由":why})
+    return rows
+
+def _qe_lossrun(values):
+    best=run=0
+    for v in values:
+        run=run+1 if v<0 else 0
+        best=max(best,run)
+    return best
+
+def _qe_mc(p,seed=42,n=2000,horizon=126):
+    import numpy as np
+    curve=p["equity"]["策略"].astype(float)
+    daily=curve.pct_change(fill_method=None)
+    daily.iloc[0]=curve.iloc[0]-1
+    x=daily.dropna().to_numpy()
+    trades=p["trades"]["淨報酬%"].tolist() if p["count"] else []
+    result={"historical_lossrun":_qe_lossrun(trades),"trade_count":len(trades),"return_samples":len(x)}
+    rng=np.random.default_rng(seed)
+    if len(x)>=126 and len(trades)>=10 and np.isfinite(x).all() and (x>-1).all():
+        block=5
+        starts=rng.integers(0,len(x)-block+1,size=(n,math.ceil(horizon/block)))
+        indexes=(starts[:,:,None]+np.arange(block)).reshape(n,-1)[:,:horizon]
+        sim=np.cumprod(1+x[indexes],axis=1)
+        peak=np.maximum.accumulate(np.concatenate([np.ones((n,1)),sim],axis=1),axis=1)[:,1:]
+        draw=(sim/peak-1).min(axis=1)*100
+        ends=(sim[:,-1]-1)*100
+        result.update({"ends":ends,"draw":draw,"loss_pct":float((ends<0).mean()*100),
+                       "dd20_pct":float((draw<=-20).mean()*100),"p5":float(np.quantile(ends,.05)),
+                       "p50":float(np.quantile(ends,.5)),"p95":float(np.quantile(ends,.95)),
+                       "worstdd95":float(np.quantile(draw,.05))})
+    if len(trades)>=20:
+        t=np.asarray(trades)
+        # 3 consecutive-trade blocks retain short clusters; estimate longest streak over 30 trades.
+        starts=rng.integers(0,len(t)-3+1,size=(n,10))
+        tidx=(starts[:,:,None]+np.arange(3)).reshape(n,30)
+        runs=[_qe_lossrun(row) for row in t[tidx]]
+        result.update({"runs":runs,"streak95":float(np.quantile(runs,.95)),"streak5pct":100*sum(r>=5 for r in runs)/n})
+    return result
+
+def _qe_decay(rows):
+    complete=[x for x in rows if x["完整窗口"] and x["覆蓋%"]>=85]
+    if len(complete)<5:
+        return "證據不足","需要至少5個完整且覆蓋充分的窗口。"
+    prior,recent=complete[-5:-2],complete[-2:]
+    if any(x["最大回撤%"]<=-20 for x in recent):
+        return "暫停候選","近期兩窗至少一窗回撤達20%。"
+    if sum(x["平倉筆數"] for x in prior)<10 or sum(x["平倉筆數"] for x in recent)<5:
+        return "證據不足","前3窗至少10筆、近2窗至少5筆平倉才比較。"
+    prior_ret=float(pd.Series([x["策略報酬%"] for x in prior]).median())
+    recent_ret=float(pd.Series([x["策略報酬%"] for x in recent]).median())
+    if recent_ret<=0 and prior_ret>0:
+        return "暫停候選",f"窗口中位淨報酬由{prior_ret:.2f}%降至{recent_ret:.2f}%。"
+    if recent_ret<=0:
+        return "研究保留",f"近兩窗中位淨報酬{recent_ret:.2f}%非正。"
+    return "持續觀察",f"近期{recent_ret:.2f}%對先前{prior_ret:.2f}%；未證明穩定。"
+
+def _qe_id(obj):
+    import hashlib
+    return hashlib.sha256(json.dumps(obj,sort_keys=True,ensure_ascii=False,separators=(",",":"),allow_nan=False).encode()).hexdigest()[:20]
+
+def _qe_dataframe_records(rows):
+    return json.loads(pd.DataFrame(rows).to_json(orient="records",force_ascii=False))
+
+def _qe_manifest(config,quality,metrics):
+    body={"engine":_QE_VERSION,"config":config,"quality":_qe_dataframe_records(quality),
+          "metrics":_qe_dataframe_records(metrics),"saved":pd.Timestamp.now(tz="Asia/Taipei").isoformat()}
+    return {"id":_qe_id(body),**body}
+
+def _qe_valid_manifest(x):
+    if not isinstance(x,dict) or x.get("engine")!=_QE_VERSION or not isinstance(x.get("config"),dict):
+        return False
+    if not isinstance(x.get("quality"),list) or not isinstance(x.get("metrics"),list) or len(x["quality"])>100 or len(x["metrics"])>600:
+        return False
+    try:
+        return x.get("id")==_qe_id({k:v for k,v in x.items() if k!="id"})
+    except Exception:
+        return False
+
+def _qe_status_icon(status):
+    if status in ("初步觀察","✅ 基本檢查通過","持續觀察"):
+        return "✅ "+status.replace("✅ ","")
+    if status in ("暫停候選","反對","暫停研究候選"):
+        return "⛔ "+status
+    if status in ("資料不足","證據不足","待核對","研究保留"):
+        return "⚠️ "+status
+    return "☑️ "+status
+
+def _qe_status_chart(rows,key):
+    if not rows: return
+    counts=pd.Series([x.get("審查","資料不足") for x in rows]).value_counts()
+    fig=go.Figure(go.Bar(x=counts.index,y=counts.values,marker_color=["#d4a72c" if k in ("證據不足","待核對") else "#cf4c55" if k=="暫停候選" else "#89949e" if k=="資料不足" else "#2e926d" for k in counts.index],text=counts.values,textposition="auto"))
+    fig.update_layout(height=265,margin=dict(l=10,r=10,t=15,b=10),yaxis_title="組數",xaxis_title=None)
+    st.plotly_chart(fig,width="stretch",key=key)
+
+def _qe_batch():
+    st.subheader("📚 大樣本研究與資料品質")
+    st.caption("固定6套策略，每批最多10檔、累積最多100檔自選樣本。5年日K（依來源可用範圍）；不是全市場或無偏抽樣。")
+    raw=st.text_area("研究名單",value="2330,0050,AAPL,NVDA,2454,2317,6140,MSFT",key="qe_symbols")
+    buy,sell=_jq_costs("qe_batch")
+    import re
+    tokens=list(dict.fromkeys(x.upper() for x in re.split(r"[,，\s]+",raw.strip()) if x))
+    valid=[_jq_normalize(x) for x in tokens]
+    cfg={"symbols":tokens,"buy":buy,"sell":sell,"history":"5y","rules":list(_JQ_STRATEGIES),"engine":_QE_VERSION}
+    if st.button("建立／重置本次研究",type="primary",width="stretch",key="qe_batch_start"):
+        if not valid or len(valid)>100 or any(x is None for x in valid):
+            st.warning("請輸入1至100個有效代號。")
+        else:
+            st.session_state["qe_batch_data"]={"config":cfg,"quality":[],"metrics":[],"offset":0,"at":pd.Timestamp.now(tz="Asia/Taipei").isoformat()}
+    r=st.session_state.get("qe_batch_data")
+    if not r or r["config"]!=cfg:
+        return
+    offset=r["offset"]
+    st.progress(offset/len(valid),text=f"已處理 {offset}/{len(valid)} 檔")
+    if offset<len(valid) and st.button(f"研究下一批（{min(10,len(valid)-offset)}檔）",width="stretch",key="qe_next"):
+        with st.spinner("平行取資料及固定規則研究，行情等待上限約25秒…"):
+            items=_jq_fetch_many(valid[offset:offset+10],25,history="5y")
+            newquality=[];newmetrics=[]
+            for code,item in items.items():
+                q=_qe_quality(item)
+                newquality.append({"輸入":code,**q["row"]})
+                if _jq_quality(item):
+                    for strategy in _JQ_STRATEGIES:
+                        newmetrics.append({"輸入":code,"策略":strategy,"審查":"資料不足","原因":"；".join(q["reasons"])})
+                    continue
+                d=item["d"];setup=_qe_safe_setup(item)
+                for strategy in _JQ_STRATEGIES:
+                    rr=_qe_evaluate(item,strategy,buy,sell,setup)
+                    pause=st.session_state.get("qe_pause_registry",{}).get((item["ticker"],strategy,buy,sell))
+                    if pause:
+                        rr["gate"]="暫停候選";rr["why"]="衰退審查暫停："+pause
+                    newmetrics.append({"輸入":code,"代號":item["ticker"],"策略":strategy,**_jq_summary(rr["p"]),
+                        "覆蓋%":round(rr["cover"]*100,2),"審查":rr["gate"],"原因":rr["why"]})
+                if item["ticker"] not in _JQ_INDEXES:
+                    reg=_jq_regularity(item,buy,sell)["second"]["stats"][-1]
+                    newquality[-1].update({"20日有效預警":reg["有效預警數"],"突破數":reg["突破數"],"基準突破率%":reg["基準突破率%"]})
+            r["quality"].extend(newquality);r["metrics"].extend(newmetrics);r["offset"]+=len(items)
+        st.rerun()
+    if not r["quality"]:
+        return
+    a,b,c=st.columns(3)
+    a.metric("處理標的",f"{r['offset']}/{len(valid)}")
+    b.metric("研究組數",len(r["metrics"]))
+    c.metric("初步觀察",sum(x["審查"]=="初步觀察" for x in r["metrics"]))
+    _qe_status_chart(r["metrics"],"qe_batch_status")
+    st.markdown("### 資料品質")
+    st.dataframe(pd.DataFrame(r["quality"]),hide_index=True,width="stretch")
+    st.markdown("### 策略對照")
+    df=pd.DataFrame(r["metrics"])
+    choice=st.selectbox("篩選策略",["全部"]+list(_JQ_STRATEGIES),key="qe_filter")
+    if choice!="全部": df=df[df["策略"]==choice]
+    df=df.copy()
+    df["審查"]=df["審查"].map(_qe_status_icon)
+    st.dataframe(df,hide_index=True,width="stretch")
+    st.caption("⚠️ 資料不足與無訊號不是零風險；行情異常不自動刪除，阻止初步觀察標記。")
+    st.download_button("下載完整批次結果 CSV",pd.DataFrame(r["metrics"]).to_csv(index=False).encode("utf-8-sig"),"J-research-batch.csv","text/csv",key="qe_dl_batch")
+    if st.button("🔒 封存本次研究版本",key="qe_archive",width="stretch"):
+        registry=st.session_state.setdefault("qe_registry",[])
+        if len(registry)>=20:
+            st.warning("已達20份工作階段封存，請下載備份。")
+        else:
+            manifest=_qe_manifest({**cfg,"已處理":r["offset"]},r["quality"],r["metrics"])
+            registry.append(manifest)
+            st.success("已封存："+manifest["id"])
+
+def _qe_deep():
+    st.subheader("🔬 深度驗證・敏感度・風險")
+    code=_jq_research_input("qe_deep")
+    strategy=st.selectbox("固定研究策略",list(_JQ_STRATEGIES),key="qe_deep_rule")
+    buy,sell=_jq_costs("qe_deep")
+    cfg=(code,strategy,buy,sell)
+    if st.button("執行深度研究",type="primary",width="stretch",key="qe_deep_run"):
+        st.session_state.pop("qe_deep_result",None)
+        if not code:
+            st.warning("請輸入有效代號。")
+        else:
+            with st.spinner("查詢5年日K及基準，執行固定規則驗證…"):
+                item=_jq_fetch_many([code],25,history="5y")[code]
+                q=_qe_quality(item)
+                if _jq_quality(item):
+                    st.warning("；".join(q["reasons"]))
+                else:
+                    r=_qe_evaluate(item,strategy,buy,sell)
+                    walk=_qe_walk(item,strategy,buy,sell,r["setup"])
+                    decay=_qe_decay(walk)
+                    pauses=st.session_state.setdefault("qe_pause_registry",{})
+                    pk=(item["ticker"],strategy,buy,sell)
+                    if decay[0]=="暫停候選":
+                        pauses[pk]=decay[1]
+                    if pk in pauses:
+                        r["gate"]="暫停候選"
+                        r["why"]="衰退審查暫停："+pauses[pk]
+                    st.session_state["qe_deep_result"]={"config":cfg,"item":item,"r":r,"walk":walk,
+                       "sensitivity":_qe_sensitivity(item,strategy,buy,sell,r["setup"],r["cut"]),
+                       "mc":_qe_mc(r["p"]),"decay":decay}
+    if code and code[0].isdigit():
+        if st.button("核對台股官方近月原始行情",key="qe_official_check"):
+            with st.spinner("核對官方行情，最多等待約12秒…"):
+                st.session_state["qe_raw_result"]=(code,_qe_raw_check(code))
+        official=st.session_state.get("qe_raw_result")
+        if official and official[0]==code:
+            st.dataframe(pd.DataFrame(official[1]),hide_index=True,width="stretch")
+            st.caption("未還原官方價格只供資料核對，不替代還原價回測。")
+    h=st.session_state.get("qe_deep_result")
+    if not h or h["config"]!=cfg: return
+    r=h["r"];p=r["p"];item=h["item"]
+    _jq_source_caption(item)
+    st.write(_qe_status_icon(r["gate"])+"｜"+r["why"])
+    st.dataframe(pd.DataFrame([r["quality"]["row"]]),hide_index=True,width="stretch")
+    _jq_show_perf(p,"鎖定參考策略・時間切分驗證期","qe_deep_perf")
+    st.markdown("### 參數敏感度｜僅研究期")
+    sens=pd.DataFrame(h["sensitivity"])
+    fig=go.Figure(go.Bar(x=sens["變動項目"],y=sens["策略報酬%"],marker_color=["#cc4850" if v>=0 else "#248454" for v in sens["策略報酬%"]]))
+    fig.update_layout(height=300,margin=dict(l=10,r=10,t=15,b=15),yaxis_title="研究期淨報酬%")
+    st.plotly_chart(fig,width="stretch",key="qe_sens_chart")
+    st.dataframe(sens,hide_index=True,width="stretch")
+    st.caption("一次只改一個參數；不依驗證期調參，不自動挑最高報酬。收斂與階段等複合策略僅研究持有上限及成本敏感度。")
+    st.markdown("### 滾動式樣本外檢驗")
+    walk=pd.DataFrame(h["walk"])
+    if not walk.empty:
+        fig=go.Figure()
+        fig.add_bar(x=walk["驗證起日"],y=walk["策略報酬%"],name="固定策略")
+        fig.add_scatter(x=walk["驗證起日"],y=walk["同標的持有%"],mode="lines+markers",name="同標的持有")
+        fig.update_layout(height=300,margin=dict(l=10,r=10,t=15,b=15),yaxis_title="各窗淨報酬%")
+        st.plotly_chart(fig,width="stretch",key="qe_walk_chart")
+        st.dataframe(walk,hide_index=True,width="stretch")
+    else: st.info("歷史不足252日研究＋63日驗證。")
+    st.caption("每窗先252日研究，再63日不重疊驗證；固定參數、不重新最佳化；各窗從空倉開始。與60/40時間切分為不同描述，不是新的獨立前瞻。")
+    status,reason=h["decay"]
+    st.markdown("### 策略衰退監測")
+    if status=="暫停候選":
+        st.error("⛔ 暫停研究候選｜"+reason)
+        st.caption("此標的與固定策略、成本條件不列入新的研究觀察，直到後續驗證重新審查；不會自動買賣。")
+    else:
+        st.warning(_qe_status_icon(status)+"｜"+reason)
+    st.markdown("### 蒙地卡羅風險模擬")
+    m=h["mc"]
+    st.caption(f"驗證期 {m['return_samples']} 日、{m['trade_count']} 筆平倉。歷史最長連虧 {m['historical_lossrun']} 筆。")
+    if "ends" not in m:
+        st.warning("⚠️ 至少126個日報酬及10筆平倉，才執行日報酬區塊重抽樣。樣本不足，不顯示機率。")
+    else:
+        cols=st.columns(2);cols[0].metric("模擬虧損比例",f"{m['loss_pct']:.1f}%");cols[1].metric("回撤達20%比例",f"{m['dd20_pct']:.1f}%")
+        cols=st.columns(3)
+        for col,label,val in zip(cols,["5%分位","中位數","95%分位"],[m["p5"],m["p50"],m["p95"]]):
+            col.metric(label,f"{val:.2f}%")
+        for key,title,arr,c in [("qe_mc_return","126日模擬累計報酬%",m["ends"],"#a98d54"),("qe_mc_dd","126日模擬最大回撤%",m["draw"],"#b86e76")]:
+            fig=go.Figure(go.Histogram(x=arr,nbinsx=35,marker_color=c))
+            fig.update_layout(height=280,margin=dict(l=10,r=10,t=15,b=10),xaxis_title=title,yaxis_title="情境次數")
+            st.plotly_chart(fig,width="stretch",key=key)
+    if "runs" in m:
+        st.write(f"30筆模擬交易最長連虧95%分位 {m['streak95']:.0f} 筆；連虧至少5筆情境 {m['streak5pct']:.1f}%。")
+    else:
+        st.caption("連虧情境需至少20筆實際歷史平倉，未達門檻時僅顯示歷史連虧。")
+    st.caption("2,000情境、固定種子42；每日5日區塊及交易3筆區塊重抽樣。以過去資料估計情境，不是未來機率；未覆蓋極端事件及市場結構改變。")
+
+def _qe_track_update():
+    plans=st.session_state.get("jq_plans",[])
+    if not plans: return
+    # Refresh up to 10 distinct tickers per cycle, rotate remaining tracked names.
+    tickers=list(dict.fromkeys(p["ticker"] for p in plans))
+    offset=int(st.session_state.get("qe_track_offset",0))%len(tickers)
+    batch=tickers[offset:offset+10]
+    st.session_state["qe_track_offset"]=(offset+len(batch))%len(tickers)
+    found=_jq_fetch_many(batch,22)
+    results=st.session_state.setdefault("jq_forward_results",{})
+    for i,p in enumerate(plans):
+        if p["ticker"] in found:
+            item=found[p["ticker"]]
+            ev,error=_jq_forward_eval(item,p)
+            results[i]=(ev,error)
+    st.session_state["qe_track_at"]=pd.Timestamp.now(tz="Asia/Taipei").isoformat()
+
+@st.fragment(run_every=900)
+def _qe_auto_panel():
+    plans=st.session_state.get("jq_plans",[])
+    if not plans:
+        st.info("沒有前瞻實驗，先到「前瞻實驗」登記。")
+        return
+    last=st.session_state.get("qe_track_at")
+    now=pd.Timestamp.now(tz="Asia/Taipei")
+    if not last or (now-pd.Timestamp(last)).total_seconds()>=895:
+        with st.spinner("更新前瞻追蹤…"):
+            _qe_track_update()
+    if st.button("立即更新前瞻追蹤",key="qe_track_now"):
+        with st.spinner("查詢後續已確認日K…"):
+            _qe_track_update()
+    rows=[]
+    res=st.session_state.get("jq_forward_results",{})
+    for i,p in enumerate(plans):
+        ev,err=res.get(i,(None,"待更新"))
+        rows.append({"代號":p["ticker"],"策略":p["strategy"],"鎖定截止日":p["anchor"],"版本":p["version"],
+                     "追蹤日":ev["days"] if ev else 0,"審查":ev["gate"] if ev else "等待／資料不足",
+                     "最新資料":ev["asof"] if ev else "—","證據":ev["why"] if ev else err})
+    st.caption("上次嘗試："+str(st.session_state.get("qe_track_at","尚未更新")))
+    st.dataframe(pd.DataFrame(rows),hide_index=True,width="stretch")
+
+def _qe_versions():
+    st.subheader("🗂️ 研究版本與自動追蹤")
+    st.caption("封存固定規則、成本、觀察名單、資料指紋、統計結果及時間。指紋可核對內容一致性，但不是數位簽章或原始行情備份。")
+    registry=st.session_state.setdefault("qe_registry",[])
+    if registry:
+        rows=[{"版本指紋":x["id"],"引擎":x["engine"],"封存時間":x["saved"],"標的":len(x["quality"]),"研究組":len(x["metrics"])} for x in registry]
+        st.dataframe(pd.DataFrame(rows),hide_index=True,width="stretch")
+        st.download_button("下載研究版本 JSON",json.dumps(registry,ensure_ascii=False,indent=2,allow_nan=False),
+                           "J-quant-registry.json","application/json",key="qe_reg_dl")
+    else: st.info("先在大樣本研究執行並封存版本。")
+    upload=st.file_uploader("匯入研究版本 JSON",type=["json"],key="qe_reg_upload")
+    if upload is not None and st.button("核對並匯入",key="qe_reg_import"):
+        try:
+            if upload.size>2000000: raise ValueError()
+            x=json.loads(upload.getvalue())
+            if not isinstance(x,list) or len(x)>20 or not all(_qe_valid_manifest(y) for y in x):
+                raise ValueError()
+            ids={y["id"] for y in registry}
+            add=[]
+            for y in x:
+                if y["id"] not in ids:
+                    add.append(y);ids.add(y["id"])
+            if len(registry)+len(add)>20: raise ValueError()
+            registry.extend(add)
+            st.success(f"匯入 {len(add)} 份；檔案來源與歷史不具防竄改保證。")
+        except Exception: st.warning("檔案格式、指紋或筆數不符合。")
+    st.markdown("### 暫停研究名單")
+    pauses=st.session_state.get("qe_pause_registry",{})
+    if pauses:
+        st.dataframe(pd.DataFrame([{"代號":k[0],"策略":k[1],"買入成本%":k[2],"賣出成本%":k[3],"狀態":"⛔ 暫停候選","原因":v} for k,v in pauses.items()]),hide_index=True,width="stretch")
+        st.caption("暫停名單僅本瀏覽器工作階段保留。無自動解除或交易；重新研究需人工審查。")
+    else:
+        st.caption("尚無本工作階段衰退審查暫停的策略。")
+    st.markdown("### 自動追蹤")
+    st.caption("開啟後本頁每15分鐘自動檢查已登記前瞻實驗（每輪最多10檔）；離開頁面或雲端休眠即停止。沒有全天背景服務；登記仍須下載備份。")
+    if st.checkbox("啟用本頁自動追蹤",key="qe_tracking_enable"):
+        _qe_auto_panel()
+    else:
+        st.info("☑️ 尚未啟用。")
+    st.caption("所有研究不儲存個資或券商帳密，不自動交易。")
+
+def _qe_render():
+    st.subheader("🧪 完整量化研究引擎")
+    st.caption("V7.0｜資料品質・大樣本・敏感度・滾動驗證・風險・衰退・版本")
+    mode=st.radio("研究模組",["批次研究","深度驗證","版本與追蹤"],horizontal=True,key="qe_mode",
+                  format_func=lambda x:{"批次研究":"📚 批次研究","深度驗證":"🔬 深度驗證","版本與追蹤":"🗂️ 版本與追蹤"}[x])
+    if mode=="批次研究": _qe_batch()
+    elif mode=="深度驗證": _qe_deep()
+    else: _qe_versions()
+
+
 def _jq_render():
     st.subheader("J 量化研究引擎")
-    st.caption("V6.1 規律驗證版｜多因子・分階段預警・時間切分驗證・前瞻追蹤")
-    page=st.radio("研究功能",["單股策略","規律驗證","跨市場雷達","前瞻實驗","研究會議"],horizontal=True,key="jq6_page",label_visibility="collapsed")
+    st.caption("V7.0｜量化研究・統計驗證・風險與追蹤")
+    page=st.radio("研究功能",["單股策略","規律驗證","跨市場雷達","前瞻實驗","研究會議","完整研究"],horizontal=True,key="jq6_page",label_visibility="collapsed",format_func=lambda x:{"單股策略":"📈 單股策略","規律驗證":"🔎 規律驗證","跨市場雷達":"🌐 跨市場雷達","前瞻實驗":"📋 前瞻實驗","研究會議":"👥 研究會議","完整研究":"🧪 完整研究"}[x])
     if page=="單股策略":
         _jq_single()
     elif page=="規律驗證":
@@ -2717,13 +3357,15 @@ def _jq_render():
         _jq_scan()
     elif page=="前瞻實驗":
         _jq_forward()
+    elif page=="完整研究":
+        _qe_render()
     else:
         _jq_meeting()
     st.caption("研究限制：歷史還原價可能修訂；模擬可使用零碎部位，無實際漲跌停、停牌、容量、股息現金帳或逐筆滑價模型；資料可能未完整、無倖存偏差控制。門檻皆為研究假設，未證實獲利；不提供真實下單、自動調參或投資建議。")
 
 if st.session_state.get("page_choice") == "AI 操盤室":
     st.header("AI 操盤室")
-    _desk_mode = st.radio("操盤室功能", ["投資會議", "智能選股", "量化研究", "研究紀錄"], horizontal=True, key="desk_mode", label_visibility="collapsed")
+    _desk_mode = st.radio("操盤室功能", ["投資會議", "智能選股", "量化研究", "研究紀錄"], horizontal=True, key="desk_mode", label_visibility="collapsed", format_func=lambda x:{"投資會議":"👥 投資會議","智能選股":"🔍 智能選股","量化研究":"📊 量化研究","研究紀錄":"🗂️ 研究紀錄"}[x])
     if _desk_mode == "投資會議":
         idx_choice = st.selectbox("分析對象", ["個股（台股／美股）"] + list(_DESK_INDEXES), key="desk_index_choice")
         if idx_choice == "個股（台股／美股）":
