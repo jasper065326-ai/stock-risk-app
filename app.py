@@ -1108,6 +1108,538 @@ stock_names = {
 if "stock_code" not in st.session_state:
     st.session_state["stock_code"] = "2330"
 
+def _desk_daily(frame, now, is_index=False):
+    """只使用有效日K；盤中先排除今日尚未確認的日K。"""
+    cols = ["Open", "High", "Low", "Close", "Volume"]
+    if not isinstance(frame, pd.DataFrame) or not set(cols[:4]).issubset(frame.columns):
+        return pd.DataFrame(columns=cols)
+    data = frame.reindex(columns=cols).apply(pd.to_numeric, errors="coerce").replace([float("inf"), -float("inf")], float("nan")).dropna(subset=cols[:4] if is_index else cols).sort_index()
+    data = data[~data.index.duplicated(keep="last")]
+    data = data[(data[["Open", "High", "Low", "Close"]] > 0).all(axis=1)
+                & ((data["Volume"] >= 0) | (is_index & data["Volume"].isna())) & (data["High"] >= data["Low"])
+                & (data["High"] >= data[["Open", "Close"]].max(axis=1))
+                & (data["Low"] <= data[["Open", "Close"]].min(axis=1))]
+    dates = pd.DatetimeIndex(data.index)
+    if dates.tz is not None:
+        dates = dates.tz_convert(now.tz)
+    data = data.copy()
+    data.index = dates.tz_localize(None).normalize()
+    cutoff = now.date()
+    if (now.hour, now.minute) < ((16, 30) if str(now.tz) == "America/New_York" else (14, 30)):
+        data = data[data.index.date < cutoff]
+    else:
+        data = data[data.index.date <= cutoff]
+    return data
+
+
+def _desk_market_daily(frame, now):
+    if not isinstance(frame, pd.DataFrame) or "Close" not in frame:
+        return pd.DataFrame(columns=["Close"])
+    close = pd.to_numeric(frame["Close"], errors="coerce")
+    close = close[close.map(math.isfinite) & (close > 0)].sort_index()
+    dates = pd.DatetimeIndex(close.index)
+    if dates.tz is not None:
+        dates = dates.tz_convert(now.tz)
+    close.index = dates.tz_localize(None).normalize()
+    close = close[~close.index.duplicated(keep="last")]
+    if (now.hour, now.minute) < ((16, 30) if str(now.tz) == "America/New_York" else (14, 30)):
+        close = close[close.index.date < now.date()]
+    else:
+        close = close[close.index.date <= now.date()]
+    return close.to_frame("Close")
+
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _desk_emerging_table(kind):
+    """興櫃公司資料：證交所/櫃買中心官方開放資料，CSV備援。"""
+    import io
+    if kind not in ("03", "05"):
+        return {}
+    path = f"t187ap{kind}_R"
+    urls = [
+        f"https://www.tpex.org.tw/openapi/v1/mopsfin_{path}",
+        f"https://openapi.twse.com.tw/v1/opendata/{path}",
+        f"https://mopsfin.twse.com.tw/opendata/{path}.csv",
+    ]
+    for url in urls:
+        try:
+            response = requests.get(url, timeout=8, headers={"User-Agent": "Mozilla/5.0"})
+            response.raise_for_status()
+            if url.endswith(".csv"):
+                rows = None
+                for encoding in ("utf-8-sig", "cp950"):
+                    try:
+                        rows = pd.read_csv(io.BytesIO(response.content), encoding=encoding,
+                                           dtype=str, keep_default_na=False).to_dict("records")
+                        break
+                    except (UnicodeError, ValueError):
+                        continue
+            else:
+                rows = response.json()
+            if not isinstance(rows, list):
+                continue
+            out = {}
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                ticker = str(row.get("公司代號", "")).strip()
+                if ticker:
+                    out[ticker] = row
+            if out:
+                return out
+        except Exception:
+            continue
+    return {}
+
+
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def _desk_otc_index_history():
+    """政府開放資料平台列出的櫃買指數歷史CSV，缺量保留空值。"""
+    import io
+    try:
+        url = "https://www.tpex.org.tw/www/zh-tw/indexInfo/inx?response=data"
+        r = requests.get(url, timeout=12, headers={"User-Agent":"Mozilla/5.0"})
+        r.raise_for_status()
+        body = None
+        for encoding in ("utf-8-sig", "cp950"):
+            try:
+                body = r.content.decode(encoding)
+                break
+            except UnicodeError:
+                continue
+        if not body:
+            return pd.DataFrame()
+        start = next(i for i,line in enumerate(body.splitlines()) if "日期" in line and ("收市" in line or "收盤" in line))
+        raw = pd.read_csv(io.StringIO("\n".join(body.splitlines()[start:])), dtype=str, on_bad_lines="skip")
+        raw.columns = [str(c).strip() for c in raw.columns]
+        def choose(*aliases):
+            for k in aliases:
+                if k in raw:
+                    return raw[k]
+            return pd.Series(index=raw.index, dtype=str)
+        def roc_date(value):
+            import re
+            parts = re.findall(r"\d+", str(value))
+            if len(parts) != 3:
+                return pd.NaT
+            y,m,d = map(int,parts)
+            try:
+                return pd.Timestamp(year=y+1911 if y<1911 else y,month=m,day=d)
+            except ValueError:
+                return pd.NaT
+        out = pd.DataFrame({"Date":choose("資料日期","日期").map(roc_date),
+                             "Open":choose("開市","開盤","開盤指數").map(_num),
+                             "High":choose("最高價","最高","最高指數").map(_num),
+                             "Low":choose("最低價","最低","最低指數").map(_num),
+                             "Close":choose("收市","收盤","收盤指數").map(_num)})
+        return out.dropna().set_index("Date").sort_index()
+    except Exception:
+        return pd.DataFrame()
+
+
+def _desk_otc_flow_day(code, day):
+    """櫃買中心逐檔法人資料：檢核官方三大法人加總恆等式。"""
+    from urllib.parse import quote
+    date = pd.Timestamp(day)
+    roc = f"{date.year-1911}/{date.month:02d}/{date.day:02d}"
+    for requested in (roc, date.strftime("%Y/%m/%d")):
+        obj = _fetch_json("https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade?type=Daily&sect=EW&date="
+                          +quote(requested,safe="")+"&id=&response=json")
+        if not isinstance(obj,dict):
+            continue
+        for table in obj.get("tables") or []:
+            for row in table.get("data") or []:
+                if len(row)!=24 or str(row[0]).strip()!=code:
+                    continue
+                vals = [_num(v) for v in row[2:24]]
+                if not all(math.isfinite(v) for v in (vals[2],vals[11],vals[14],vals[17],vals[20],vals[21])):
+                    continue
+                if vals[14]+vals[17] != vals[20] or vals[2]+vals[11]+vals[20] != vals[21]:
+                    continue
+                return {"日期":date,"合計買賣超":vals[21]/1000}
+    return None
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def _desk_otc_flows(code, days):
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        rows=list(pool.map(lambda d:_desk_otc_flow_day(code,d),days))
+    return pd.DataFrame([r for r in rows if r is not None])
+
+
+def _desk_us_fundamental(fund, now):
+    if not isinstance(fund, dict):
+        return "資料不足", "未取得美股年度財報。"
+    statement = fund.get("annual")
+    if not isinstance(statement, pd.DataFrame) or "Total Revenue" not in statement.index:
+        return "資料不足", "未取得美股年度營收；不以台股月營收替代。"
+    revenue = pd.to_numeric(statement.loc["Total Revenue"], errors="coerce").dropna()
+    revenue.index = pd.to_datetime(revenue.index, errors="coerce")
+    revenue = revenue[~revenue.index.isna()].sort_index(ascending=False)
+    if len(revenue) < 2 or revenue.iloc[1] <= 0 or not 0 <= (now.date()-revenue.index[0].date()).days <= 550:
+        return "資料不足", "年度財報日期過舊或不足兩期，無法比較。"
+    yoy = (revenue.iloc[0]/revenue.iloc[1]-1)*100
+    cashflow = fund.get("cashflow")
+    ocf = None
+    if isinstance(cashflow, pd.DataFrame) and "Operating Cash Flow" in cashflow.index:
+        vals = pd.to_numeric(cashflow.loc["Operating Cash Flow"], errors="coerce")
+        vals.index = pd.to_datetime(vals.index, errors="coerce")
+        if revenue.index[0] in vals.index and pd.notna(vals.loc[revenue.index[0]]):
+            ocf = float(vals.loc[revenue.index[0]])
+    vote = "偏多" if yoy > 0 and ocf is not None and ocf > 0 else "偏空" if yoy < 0 or (ocf is not None and ocf < 0) else "中性"
+    return vote, f"年度截止 {revenue.index[0]:%Y-%m-%d}｜營收年增 {yoy:+.2f}%｜營業現金流 " + (f"{ocf:,.0f}（原幣）" if ocf is not None else "未取得同期間資料") + "｜Yahoo Finance 年報資料，需核對SEC申報。"
+
+
+_DESK_INDEXES = {"台股加權指數": "^TWII", "櫃買指數": "^TWOII", "標普500": "^GSPC", "道瓊工業": "^DJI", "那斯達克": "^IXIC"}
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _desk_foreign_history(ticker):
+    try:
+        return yf.Ticker(ticker).history(period="18mo", interval="1d", auto_adjust=False)
+    except Exception:
+        return pd.DataFrame()
+
+
+def _desk_assess(daily, market_daily, insti, revenue, now, market="TWSE", market_label="市場指數", context_only=False):
+    """以可重現的規則整理證據，不使用生成式AI、不預測報酬。"""
+    if len(daily) < 60:
+        return None
+    c = daily["Close"]
+    price = float(c.iloc[-1])
+    ma20 = float(c.tail(20).mean())
+    ma60 = float(c.tail(60).mean())
+    dif = c.ewm(span=12, adjust=False).mean() - c.ewm(span=26, adjust=False).mean()
+    hist = dif - dif.ewm(span=9, adjust=False).mean()
+    h, prev_h = float(hist.iloc[-1]), float(hist.iloc[-2])
+    avgvol = float(daily["Volume"].iloc[-21:-1].mean())
+    vol_ratio = float(daily["Volume"].iloc[-1]) / avgvol if math.isfinite(avgvol) and avgvol > 0 and math.isfinite(float(daily["Volume"].iloc[-1])) else None
+    support = float(daily["Low"].iloc[-21:-1].min())
+    resistance = float(daily["High"].iloc[-21:-1].max())
+    rr = (resistance-price)/(price-support) if support < price < resistance else None
+    date = daily.index[-1].date()
+    stale = (now.date() - date).days > 5
+    trend = "偏多" if price > ma20 > ma60 else "偏空" if price < ma20 < ma60 else "中性"
+    momentum = "偏多" if h > 0 and h > prev_h else "偏空" if h < 0 and h < prev_h else "中性"
+    evidence = [
+        ("技術分析師", trend, f"收盤 {price:.2f}｜MA20 {ma20:.2f}｜MA60 {ma60:.2f}"),
+        ("量價研究員", momentum, f"MACD柱 {h:+.3f}（前日 {prev_h:+.3f}）｜前20日均量比 " +
+         (f"{vol_ratio:.2f}倍" if vol_ratio is not None else "缺資料")),
+    ]
+    market_vote = "資料不足"
+    market_text = f"{market_label}日K不足或與個股日期未對齊。"
+    if len(market_daily) >= 20 and market_daily.index[-1].date() == date:
+        mc = market_daily["Close"]
+        mp, mm = float(mc.iloc[-1]), float(mc.tail(20).mean())
+        market_vote = "偏多" if mp > mm else "偏空" if mp < mm else "中性"
+        market_text = f"{market_label} {mp:.2f}｜MA20 {mm:.2f}｜{date}"
+        if context_only:
+            market_vote = "市場背景（" + market_vote + "）"
+    evidence.append(("大盤分析師", market_vote, market_text))
+    inst_vote = "資料不足"
+    inst_text = "無法確認最近5個交易日完整法人資料。"
+    if isinstance(insti, pd.DataFrame) and {"日期","合計買賣超"}.issubset(insti.columns):
+        flow = insti.copy()
+        flow["日期"] = pd.to_datetime(flow["日期"], errors="coerce").dt.strftime("%Y-%m-%d")
+        flow["合計買賣超"] = pd.to_numeric(flow["合計買賣超"], errors="coerce")
+        days = daily.index[-5:].strftime("%Y-%m-%d").tolist()
+        flow = flow.drop_duplicates("日期").set_index("日期").reindex(days)["合計買賣超"]
+        if len(flow) == 5 and flow.notna().all():
+            net = float(flow.sum())
+            inst_vote = "偏多" if net > 0 else "偏空" if net < 0 else "中性"
+            inst_text = f"{days[0]}～{days[-1]}，三大法人合計 {net:+,.0f} 張"
+        else:
+            inst_text = f"近5交易日取得 {flow.notna().sum()}/5 筆有效資料；不推定買賣超。"
+    if market == "US":
+        inst_vote = "不適用"
+        inst_text = "美股無此台股每日三大法人欄位；未接入美股機構持股申報或資金流資料。"
+    if market in ("INDEX_TW", "INDEX_US"):
+        inst_vote = "不適用"
+        inst_text = "指數不是單一公司，個股三大法人買賣超不適用。"
+    if market == "ESB":
+        inst_vote = "不適用"
+        inst_text = "興櫃股票並非一般上櫃股票，目前未接入可驗證的個股三大法人明細；不可將全市場匯總當作個股買賣超。"
+    evidence.append(("籌碼分析師", inst_vote, inst_text))
+    rev_vote = "資料不足"
+    rev_text = "未取得可確認年月（近2個月內）的月營收資料。"
+    if isinstance(revenue, dict):
+        rev_yoy = _num(revenue.get("營業收入-去年同月增減(%)"))
+        rev_period = str(revenue.get("資料年月") or "").strip()
+        digits = "".join(c for c in rev_period if c.isdigit())
+        period_valid = False
+        if len(digits) in (5, 6):
+            yr, mo = int(digits[:-2]), int(digits[-2:])
+            if len(digits) == 5:
+                yr += 1911
+            age = (now.year - yr) * 12 + now.month - mo
+            period_valid = 1 <= mo <= 12 and 0 <= age <= 2
+        if math.isfinite(rev_yoy) and period_valid:
+            rev_vote = "偏多" if rev_yoy > 0 else "偏空" if rev_yoy < 0 else "中性"
+            rev_text = f"公告年月 {rev_period}｜月營收年增 {rev_yoy:+.2f}%（非獲利/現金流）"
+    if market == "US":
+        rev_vote, rev_text = _desk_us_fundamental(revenue, now)
+    elif market in ("INDEX_TW", "INDEX_US"):
+        rev_vote, rev_text = "不適用", "指數沒有公司月營收；尚未接入成分股獲利及估值彙總。"
+    evidence.append(("基本面研究員", rev_vote, rev_text))
+    veto = []
+    if market == "ESB":
+        veto.append("興櫃交易制度與流動性不同，個股法人證據尚未接入；本版僅供研究觀察。")
+    if market in ("INDEX_TW", "INDEX_US"):
+        veto.append("指數只提供市場研判，不是個股交易計畫。")
+    if market == "US":
+        veto.append("美股機構持股與重大公告尚未完整查證；本版僅供研究觀察。")
+    if context_only and market == "TPEX":
+        veto.append("原市場指數尚未確認；替代市場僅供背景參考。")
+    if stale:
+        veto.append("日K距今超過5個日曆日，須查核是否休市或行情延遲。")
+    if any(v == "資料不足" for _, v, _ in evidence):
+        veto.append("關鍵資料未完整取得，暫不通過研究門檻。")
+    if sum(v == "偏空" for _, v, _ in evidence) >= 2:
+        veto.append("兩項或以上偏空證據，停止進場規劃。")
+    if trend != "偏多":
+        veto.append("價格與均線未形成多頭排列。")
+    if rr is None or rr < 3:
+        veto.append("以過去20日區間估算，風險報酬比未確認達1:3。")
+    if market not in ("INDEX_TW", "INDEX_US") and (vol_ratio is None or daily["Volume"].iloc[-1] <= 0):
+        veto.append("成交量無法確認。")
+    return {"date": str(date), "price": price, "support": support, "resistance": resistance,
+            "rr": rr, "evidence": evidence, "veto": veto,
+            "decision": "暫不通過研究門檻" if veto else "通過初步研究門檻，列入觀察"}
+
+
+def _desk_render(code, name):
+    st.subheader(f"投資會議｜{code}")
+    st.caption("規則版 v1.1：使用公開數據與固定門檻，多角色為研究視角，非獨立LLM或真人投顧。先查證，再做決策。")
+    st.caption("台灣及美國日K依各自市場時區排除當日未確認資料；非即時監控、不自動交易。")
+    if st.button("召開投資會議", key="desk_run", width="stretch", type="primary"):
+        st.session_state.pop("desk_result", None)
+        import re
+        is_index = code in _DESK_INDEXES.values()
+        is_tw = bool(re.fullmatch(r"[0-9][0-9A-Z]{3,5}", code))
+        is_us = bool(re.fullmatch(r"[A-Z][A-Z0-9.-]{0,9}", code)) and not is_index
+        if not (is_tw or is_us or is_index):
+            st.warning("請輸入台股代號、美股代號或從上方選擇大盤指數。")
+        elif is_tw and code.startswith("00"):
+            st.warning("ETF尚未導入適用的基本面規則，請使用ETF專區。")
+        else:
+            now = pd.Timestamp.now(tz="Asia/Taipei")
+            us_market = is_us or code in ("^GSPC", "^DJI", "^IXIC")
+            local_now = now.tz_convert("America/New_York") if us_market else now
+            with st.spinner("收集行情與適用市場的研究資料…"):
+                try:
+                    rev, flows = None, pd.DataFrame()
+                    context_only = False
+                    if is_index:
+                        market = "INDEX_US" if us_market else "INDEX_TW"
+                        hist = _desk_foreign_history(code)
+                        if code == "^TWOII" and len(hist) < 60:
+                            hist = _desk_otc_index_history()
+                            if len(hist) < 60:
+                                hist = _tpex_index_history()
+                        daily = _desk_daily(hist, local_now, is_index=True)
+                        market_daily = daily
+                        market_label = "該指數"
+                        name = next(k for k,v in _DESK_INDEXES.items() if v == code)
+                        context_only = True
+                    elif is_us:
+                        market = "US"
+                        daily = _desk_daily(_desk_foreign_history(code), local_now)
+                        market_daily = _desk_market_daily(_desk_foreign_history("^GSPC"), local_now)
+                        market_label = "標普500指數"
+                        rev = _fundamentals(code)
+                        name = str((rev.get("info") or {}).get("shortName") or code) if isinstance(rev, dict) else code
+                    else:
+                        sym, hist = get_daily_history(code)
+                        daily = _desk_daily(hist, local_now)
+                        if not str(sym).endswith((".TW", ".TWO")):
+                            st.warning("無法確認台灣股票行情。")
+                            return
+                        market = "TWSE" if str(sym).endswith(".TW") else "TPEX"
+                        if market == "TPEX":
+                            esb_rev = _desk_emerging_table("05").get(code)
+                            esb_info = None if esb_rev else _desk_emerging_table("03").get(code)
+                            if esb_rev or esb_info:
+                                market, rev = "ESB", esb_rev
+                                name = str((esb_rev or esb_info).get("公司簡稱") or (esb_rev or esb_info).get("公司名稱") or name)
+                        idx = "^TWOII" if market == "TPEX" else "^TWII"
+                        market_label = "櫃買指數" if market == "TPEX" else "加權指數"
+                        context_only = market == "ESB"
+                        if context_only:
+                            market_label += "（市場背景，非興櫃指數）"
+                        market_daily = _desk_market_daily(_index_history(idx), local_now)
+                        if len(daily) >= 60:
+                            day = daily.index[-1].date()
+                            if market == "TPEX" and (len(market_daily) < 20 or market_daily.index[-1].date() != day):
+                                official = _desk_market_daily(_desk_otc_index_history(), local_now)
+                                if len(official) < 20:
+                                    official = _desk_market_daily(_tpex_index_history(), local_now)
+                                if len(official) >= 20 and official.index[-1].date() == day:
+                                    market_daily = official
+                                else:
+                                    market_daily = _desk_market_daily(_index_history("^TWII"), local_now)
+                                    market_label = "加權指數（市場背景，非櫃買指數）"
+                                    context_only = True
+                            if market != "ESB":
+                                days = tuple(daily.index[-5:].strftime("%Y-%m-%d"))
+                                try:
+                                    flows = _desk_otc_flows(code, days) if market == "TPEX" else get_insti_history(market, code, days)
+                                except Exception:
+                                    pass
+                                try:
+                                    rev = _monthly_revenue(code, market)
+                                except Exception:
+                                    pass
+                    if len(daily) < 60:
+                        st.warning(f"有效日K只有 {len(daily)} 根，未達60根研究門檻；請確認代號或稍後再試。")
+                    else:
+                        result = _desk_assess(daily, market_daily, flows, rev, local_now, market, market_label, context_only)
+                        result.update(code=code, name=name, market=market, created=now.strftime("%Y-%m-%d %H:%M"))
+                        st.session_state["desk_result"] = result
+                        history = st.session_state.get("desk_history", [])
+                        st.session_state["desk_history"] = [result] + history[:19]
+                except Exception:
+                    st.error("分析暫時無法完成，請確認代號、重新整理後再試。")
+    r = st.session_state.get("desk_result")
+    if not r or r["code"] != code:
+        st.info("請輸入股票代號或選擇大盤，再召開會議。")
+        return
+    market_name = {"TWSE": "上市", "TPEX": "上櫃（依行情來源）", "ESB": "興櫃", "US":"美股", "INDEX_TW":"台股大盤", "INDEX_US":"美股大盤"}.get(r.get("market"), "待確認")
+    st.caption(f"{r['name']} {r['code']}｜{market_name}｜日K基準：{r['date']}｜分析時間：{r['created']} 台北時間")
+    if r.get("market") == "ESB":
+        st.markdown("[官方興櫃行情](https://www.tpex.org.tw/zh-tw/esb/psb/trading/index.html) · [興櫃月營收資料](https://data.gov.tw/dataset/94025)")
+    st.markdown("**首席策略官｜研究決議**")
+    if r["veto"]:
+        st.warning(r["decision"])
+    else:
+        st.success(r["decision"])
+    cols = st.columns(2)
+    cols[0].metric("日K收盤", f"{r['price']:.2f}")
+    cols[1].metric("區間報酬／風險", f"{r['rr']:.2f}" if r["rr"] is not None else "不適用")
+    st.markdown("**多空證據**")
+    for role, vote, detail in r["evidence"]:
+        with st.container(border=True):
+            st.markdown(f"**{role}｜{vote}**")
+            st.write(detail)
+    for heading, votes in [("多方研究員", ["偏多"]), ("反方研究員", ["偏空", "資料不足"])]:
+        st.markdown(f"**{heading}**")
+        items = [f"{role}：{detail}" for role, vote, detail in r["evidence"] if vote in votes]
+        for item in items:
+            st.write("・" + item)
+        if not items:
+            st.caption("目前未有符合該方向的證據。")
+    st.markdown("**風險管理官｜審查條件**")
+    for reason in r["veto"]:
+        st.write("・" + reason)
+    if not r["veto"]:
+        st.caption("初步規則未觸發否決；仍須核對重大消息、財報、流動性與交易成本。")
+    st.markdown("**交易助理｜區間參考**")
+    st.write(f"過去20日區間低點 {r['support']:.2f}｜高點 {r['resistance']:.2f}")
+    st.caption("不含最新一根K線；非買賣指令。報酬／風險以區間高低點及最新收盤計算，未含手續費、稅及跳空。突破區間時不硬套目標價。")
+    st.caption("來源：日K依既有Yahoo Finance／證交所／櫃買中心資料；市場指數依既有行情；法人為交易所公開資料；月營收為公開資訊觀測站。")
+    if r.get("market") in ("US", "INDEX_US"):
+        st.caption("美股行情及年度財報來源：Yahoo Finance；可至 SEC EDGAR 核對原始申報。")
+        st.markdown("[SEC EDGAR 公司申報查詢](https://www.sec.gov/edgar/search/)")
+    st.caption("營收不是完整財報評估；未實施回測或勝率估計，不代表可獲利。")
+
+
+def _desk_records():
+    st.subheader("研究紀錄")
+    st.caption("本次瀏覽工作階段最多20筆；未同步雲端或儲存個資。可下載備份。")
+    data = []
+    for r in st.session_state.get("desk_history", []):
+        data.append({"代號": r["code"], "名稱": r["name"], "日K日期": r["date"],
+                     "分析時間": r["created"], "收盤": r["price"], "決議": r["decision"],
+                     "報酬風險比": r["rr"], "研究證據": "；".join(f"{role} {vote}：{detail}" for role, vote, detail in r["evidence"]),
+                     "否決理由": "；".join(r["veto"])})
+    if not data:
+        st.info("尚無研究紀錄，請先召開投資會議。")
+        return
+    table = pd.DataFrame(data)
+    st.dataframe(table, hide_index=True, width="stretch")
+    st.download_button("下載研究紀錄 CSV", table.to_csv(index=False).encode("utf-8-sig"),
+                       file_name="J-investment-research.csv", mime="text/csv", width="stretch")
+
+
+if st.session_state.get("page_choice") == "AI 操盤室":
+    st.header("AI 操盤室")
+    _desk_mode = st.radio("操盤室功能", ["投資會議", "智能選股", "研究紀錄"], horizontal=True, key="desk_mode", label_visibility="collapsed")
+    if _desk_mode == "投資會議":
+        idx_choice = st.selectbox("分析對象", ["個股（台股／美股）"] + list(_DESK_INDEXES), key="desk_index_choice")
+        if idx_choice == "個股（台股／美股）":
+            typed_desk = st.text_input("股票代號", value=st.session_state.get("stock_code", "2330"), key="desk_symbol", placeholder="2330 / 6814 / AAPL / NVDA")
+            desk_code = typed_desk.strip().upper()
+            if desk_code.endswith((".TW", ".TWO")):
+                desk_code = desk_code.split(".")[0]
+        else:
+            desk_code = _DESK_INDEXES[idx_choice]
+        st.caption("台股：上市／上櫃／興櫃；美股：AAPL、NVDA 等；大盤：可直接選擇。")
+        if desk_code:
+            _desk_render(desk_code, stock_names.get(desk_code, desk_code))
+        else:
+            st.info("請輸入代號。")
+    elif _desk_mode == "研究紀錄":
+        _desk_records()
+    else:
+        st.header("選股器（上市為主，上櫃部分欄位缺）")
+        st.caption(f"依證交所／櫃買中心公開資料篩選，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M}。僅供參考，不構成投資建議。")
+        _preset = st.pills("大師選股（簡化版）",
+                           ["自訂", "巴菲特", "葛拉漢", "彼得林區", "歐尼爾", "高股息", "法人跟單"],
+                           default="自訂", key="screen_preset") or "自訂"
+        _presets = {"巴菲特": (25, 2.0, 0, False),
+                    "葛拉漢": (15, 3.0, -20, False),
+                    "彼得林區": (30, 0.0, 10, True),
+                    "歐尼爾": (40, 0.0, 20, True),
+                    "高股息": (20, 5.0, -10, False),
+                    "法人跟單": (60, 0.0, -50, True)}
+        if _preset in _presets:
+            _pe_max, _yield_min, _rev_min, _insti_buy = _presets[_preset]
+            st.caption(f"{_preset}簡化條件：本益比≤{_pe_max}、殖利率≥{_yield_min}%、"
+                       f"月營收年增≥{_rev_min}%"
+                       + ("、法人買超" if _insti_buy else "")
+                       + "。完整大師條件含負債比/ROE/自由現金流，需財報資料庫，"
+                         "此為公開資料近似版，僅供參考。")
+        else:
+            _pe_max = st.slider("本益比上限", 5, 60, 20)
+            _yield_min = st.slider("殖利率下限（%）", 0.0, 10.0, 3.0, step=0.5)
+            _rev_min = st.slider("月營收年增下限（%）", -50, 100, 0, step=5)
+            _insti_buy = st.checkbox("只要三大法人買超", value=True)
+        with st.spinner("查詢選股資料…"):
+            _screen = pd.DataFrame()
+            for _d in reversed(pd.bdate_range(end=pd.Timestamp.now(tz="Asia/Taipei").date(), periods=5)):
+                _screen = _screener_data(_d.strftime("%Y-%m-%d"))
+                if not _screen.empty:
+                    break
+        if _screen.empty:
+            st.info("選股資料暫時無法取得，請稍後再試。")
+        else:
+            _hit = _screen[
+                (_screen["本益比"] > 0) & (_screen["本益比"] <= _pe_max)
+                & (_screen["殖利率%"] >= _yield_min)
+                & (_screen["月營收年增%"] >= _rev_min)]
+            if _insti_buy:
+                _hit = _hit[_hit["法人買賣超（張）"] > 0]
+            _hit = _hit.sort_values("法人買賣超（張）", ascending=False)
+            st.write(f"符合條件：{len(_hit)} 檔（顯示前 30 檔，依法人買賣超排序）")
+            if _hit.empty:
+                st.info("沒有符合條件的股票，放寬條件再試。")
+            else:
+                st.dataframe(_hit.head(30), hide_index=True, width="stretch")
+                st.caption("點下方代號直接查看該股（含本益比河流圖，在基本財報頁）：")
+                _top = list(_hit.head(9)["代號"])
+                for _rs in range(0, len(_top), 3):
+                    _cols = st.columns(3)
+                    for _col, _code in zip(_cols, _top[_rs:_rs + 3]):
+                        _nm = _hit.loc[_hit["代號"] == _code, "名稱"].iloc[0]
+                        if _col.button(f"{_nm} {_code}", width="stretch",
+                                       key=f"screen_{_code}"):
+                            st.session_state["stock_code"] = _code
+                            st.session_state["page_choice"] = "個股概況"
+                            st.rerun()
+    st.stop()
+
 if st.session_state.get("page_choice") == "個股概況":
     _heatmap()
 if st.session_state.get("page_choice") == "技術分析":
@@ -2616,291 +3148,6 @@ if page == "基本財報":
                             st.write("股價與近四季EPS對齊後，最後5筆")
                         st.dataframe(river.tail(5).rename(columns={"Close":"收盤價"}).rename_axis("日期"))
 
-
-def _desk_daily(frame, now):
-    """只使用有效日K；盤中先排除今日尚未確認的日K。"""
-    cols = ["Open", "High", "Low", "Close", "Volume"]
-    if not isinstance(frame, pd.DataFrame) or not set(cols).issubset(frame.columns):
-        return pd.DataFrame(columns=cols)
-    data = frame[cols].apply(pd.to_numeric, errors="coerce").replace([float("inf"), -float("inf")], float("nan")).dropna().sort_index()
-    data = data[~data.index.duplicated(keep="last")]
-    data = data[(data[["Open", "High", "Low", "Close"]] > 0).all(axis=1)
-                & (data["Volume"] >= 0) & (data["High"] >= data["Low"])
-                & (data["High"] >= data[["Open", "Close"]].max(axis=1))
-                & (data["Low"] <= data[["Open", "Close"]].min(axis=1))]
-    dates = pd.DatetimeIndex(data.index)
-    if dates.tz is not None:
-        dates = dates.tz_convert("Asia/Taipei")
-    data = data.copy()
-    data.index = dates.tz_localize(None).normalize()
-    cutoff = now.date()
-    if now.hour < 14 or (now.hour == 14 and now.minute < 30):
-        data = data[data.index.date < cutoff]
-    else:
-        data = data[data.index.date <= cutoff]
-    return data
-
-
-def _desk_market_daily(frame, now):
-    if not isinstance(frame, pd.DataFrame) or "Close" not in frame:
-        return pd.DataFrame(columns=["Close"])
-    close = pd.to_numeric(frame["Close"], errors="coerce")
-    close = close[close.map(math.isfinite) & (close > 0)].sort_index()
-    dates = pd.DatetimeIndex(close.index)
-    if dates.tz is not None:
-        dates = dates.tz_convert("Asia/Taipei")
-    close.index = dates.tz_localize(None).normalize()
-    close = close[~close.index.duplicated(keep="last")]
-    if now.hour < 14 or (now.hour == 14 and now.minute < 30):
-        close = close[close.index.date < now.date()]
-    else:
-        close = close[close.index.date <= now.date()]
-    return close.to_frame("Close")
-
-
-def _desk_assess(daily, market_daily, insti, revenue, now):
-    """以可重現的規則整理證據，不使用生成式AI、不預測報酬。"""
-    if len(daily) < 60:
-        return None
-    c = daily["Close"]
-    price = float(c.iloc[-1])
-    ma20 = float(c.tail(20).mean())
-    ma60 = float(c.tail(60).mean())
-    dif = c.ewm(span=12, adjust=False).mean() - c.ewm(span=26, adjust=False).mean()
-    hist = dif - dif.ewm(span=9, adjust=False).mean()
-    h, prev_h = float(hist.iloc[-1]), float(hist.iloc[-2])
-    avgvol = float(daily["Volume"].iloc[-21:-1].mean())
-    vol_ratio = float(daily["Volume"].iloc[-1]) / avgvol if avgvol > 0 else None
-    support = float(daily["Low"].iloc[-21:-1].min())
-    resistance = float(daily["High"].iloc[-21:-1].max())
-    rr = (resistance-price)/(price-support) if support < price < resistance else None
-    date = daily.index[-1].date()
-    stale = (now.date() - date).days > 5
-    trend = "偏多" if price > ma20 > ma60 else "偏空" if price < ma20 < ma60 else "中性"
-    momentum = "偏多" if h > 0 and h > prev_h else "偏空" if h < 0 and h < prev_h else "中性"
-    evidence = [
-        ("技術分析師", trend, f"收盤 {price:.2f}｜MA20 {ma20:.2f}｜MA60 {ma60:.2f}"),
-        ("量價研究員", momentum, f"MACD柱 {h:+.3f}（前日 {prev_h:+.3f}）｜前20日均量比 " +
-         (f"{vol_ratio:.2f}倍" if vol_ratio is not None else "缺資料")),
-    ]
-    market_vote = "資料不足"
-    market_text = "市場日K不足或與個股日期未對齊。"
-    if len(market_daily) >= 20 and market_daily.index[-1].date() == date:
-        mc = market_daily["Close"]
-        mp, mm = float(mc.iloc[-1]), float(mc.tail(20).mean())
-        market_vote = "偏多" if mp > mm else "偏空" if mp < mm else "中性"
-        market_text = f"市場指數 {mp:.2f}｜MA20 {mm:.2f}｜{date}"
-    evidence.append(("大盤分析師", market_vote, market_text))
-    inst_vote = "資料不足"
-    inst_text = "無法確認最近5個交易日完整法人資料。"
-    if isinstance(insti, pd.DataFrame) and {"日期","合計買賣超"}.issubset(insti.columns):
-        flow = insti.copy()
-        flow["日期"] = pd.to_datetime(flow["日期"], errors="coerce").dt.strftime("%Y-%m-%d")
-        flow["合計買賣超"] = pd.to_numeric(flow["合計買賣超"], errors="coerce")
-        days = daily.index[-5:].strftime("%Y-%m-%d").tolist()
-        flow = flow.drop_duplicates("日期").set_index("日期").reindex(days)["合計買賣超"]
-        if len(flow) == 5 and flow.notna().all():
-            net = float(flow.sum())
-            inst_vote = "偏多" if net > 0 else "偏空" if net < 0 else "中性"
-            inst_text = f"{days[0]}～{days[-1]}，三大法人合計 {net:+,.0f} 張"
-        else:
-            inst_text = f"近5交易日取得 {flow.notna().sum()}/5 筆有效資料；不推定買賣超。"
-    evidence.append(("籌碼分析師", inst_vote, inst_text))
-    rev_vote = "資料不足"
-    rev_text = "未取得可確認年月（近2個月內）的月營收資料。"
-    if isinstance(revenue, dict):
-        rev_yoy = _num(revenue.get("營業收入-去年同月增減(%)"))
-        rev_period = str(revenue.get("資料年月") or "").strip()
-        digits = "".join(c for c in rev_period if c.isdigit())
-        period_valid = False
-        if len(digits) in (5, 6):
-            yr, mo = int(digits[:-2]), int(digits[-2:])
-            if len(digits) == 5:
-                yr += 1911
-            age = (now.year - yr) * 12 + now.month - mo
-            period_valid = 1 <= mo <= 12 and 0 <= age <= 2
-        if math.isfinite(rev_yoy) and period_valid:
-            rev_vote = "偏多" if rev_yoy > 0 else "偏空" if rev_yoy < 0 else "中性"
-            rev_text = f"公告年月 {rev_period}｜月營收年增 {rev_yoy:+.2f}%（非獲利/現金流）"
-    evidence.append(("基本面研究員", rev_vote, rev_text))
-    veto = []
-    if stale:
-        veto.append("日K距今超過5個日曆日，須查核是否休市或行情延遲。")
-    if any(v == "資料不足" for _, v, _ in evidence):
-        veto.append("關鍵資料未完整取得，暫不通過研究門檻。")
-    if sum(v == "偏空" for _, v, _ in evidence) >= 2:
-        veto.append("兩項或以上偏空證據，停止進場規劃。")
-    if trend != "偏多":
-        veto.append("價格與均線未形成多頭排列。")
-    if rr is None or rr < 3:
-        veto.append("以過去20日區間估算，風險報酬比未確認達1:3。")
-    if vol_ratio is None or daily["Volume"].iloc[-1] <= 0:
-        veto.append("成交量無法確認。")
-    return {"date": str(date), "price": price, "support": support, "resistance": resistance,
-            "rr": rr, "evidence": evidence, "veto": veto,
-            "decision": "暫不通過研究門檻" if veto else "通過初步研究門檻，列入觀察"}
-
-
-def _desk_render(code, name):
-    st.subheader(f"投資會議｜{name} {code}")
-    st.caption("規則版 v1：使用公開數據與固定門檻，多角色為研究視角，非獨立LLM或真人投顧。先查證，再做決策。")
-    st.caption("日K盤中排除當日未確認資料；非即時監控、不自動交易。")
-    if st.button("召開投資會議", key="desk_run", width="stretch", type="primary"):
-        st.session_state.pop("desk_result", None)
-        if not code.isalnum() or not code[0].isdigit() or not 4 <= len(code) <= 6:
-            st.warning("目前僅支援台灣上市櫃股票代號。")
-        elif code.startswith("00"):
-            st.warning("ETF尚未導入適用的基本面規則，請使用ETF專區。")
-        else:
-            now = pd.Timestamp.now(tz="Asia/Taipei")
-            with st.spinner("收集日K、大盤、法人與月營收資料…"):
-                try:
-                    sym, hist = get_daily_history(code)
-                    daily = _desk_daily(hist, now)
-                    if len(daily) < 60 or not str(sym).endswith((".TW", ".TWO")):
-                        st.warning("有效日K不足60根或無法確認上市櫃市場。")
-                    else:
-                        market = "TWSE" if str(sym).endswith(".TW") else "TPEX"
-                        idx = "^TWII" if market == "TWSE" else "^TWOII"
-                        idx_data = _index_history(idx)
-                        market_daily = _desk_market_daily(idx_data, now)
-                        if market == "TPEX" and len(market_daily) < 20:
-                            market_daily = _desk_market_daily(_tpex_index_history(), now)
-                        days = tuple(daily.index[-5:].strftime("%Y-%m-%d"))
-                        try:
-                            flows = get_insti_history(market, code, days)
-                        except Exception:
-                            flows = pd.DataFrame()
-                        try:
-                            rev = _monthly_revenue(code, market)
-                        except Exception:
-                            rev = None
-                        result = _desk_assess(daily, market_daily, flows, rev, now)
-                        result.update(code=code, name=name, market=market,
-                                      created=now.strftime("%Y-%m-%d %H:%M"))
-                        st.session_state["desk_result"] = result
-                        history = st.session_state.get("desk_history", [])
-                        st.session_state["desk_history"] = [result] + history[:19]
-                except Exception:
-                    st.error("分析暫時無法完成，請確認代號、重新整理後再試。")
-    r = st.session_state.get("desk_result")
-    if not r or r["code"] != code:
-        st.info("請使用上方搜尋欄選股，再召開會議。")
-        return
-    st.caption(f"日K基準：{r['date']}｜分析時間：{r['created']} 台北時間")
-    st.markdown("**首席策略官｜研究決議**")
-    if r["veto"]:
-        st.warning(r["decision"])
-    else:
-        st.success(r["decision"])
-    cols = st.columns(2)
-    cols[0].metric("日K收盤", f"{r['price']:.2f}")
-    cols[1].metric("區間報酬／風險", f"{r['rr']:.2f}" if r["rr"] is not None else "不適用")
-    st.markdown("**多空證據**")
-    for role, vote, detail in r["evidence"]:
-        with st.container(border=True):
-            st.markdown(f"**{role}｜{vote}**")
-            st.write(detail)
-    for heading, votes in [("多方研究員", ["偏多"]), ("反方研究員", ["偏空", "資料不足"])]:
-        st.markdown(f"**{heading}**")
-        items = [f"{role}：{detail}" for role, vote, detail in r["evidence"] if vote in votes]
-        for item in items:
-            st.write("・" + item)
-        if not items:
-            st.caption("目前未有符合該方向的證據。")
-    st.markdown("**風險管理官｜審查條件**")
-    for reason in r["veto"]:
-        st.write("・" + reason)
-    if not r["veto"]:
-        st.caption("初步規則未觸發否決；仍須核對重大消息、財報、流動性與交易成本。")
-    st.markdown("**交易助理｜區間參考**")
-    st.write(f"過去20日區間低點 {r['support']:.2f}｜高點 {r['resistance']:.2f}")
-    st.caption("不含最新一根K線；非買賣指令。報酬／風險以區間高低點及最新收盤計算，未含手續費、稅及跳空。突破區間時不硬套目標價。")
-    st.caption("來源：日K依既有Yahoo Finance／證交所／櫃買中心資料；市場指數依既有行情；法人為交易所公開資料；月營收為公開資訊觀測站。")
-    st.caption("營收不是完整財報評估；未實施回測或勝率估計，不代表可獲利。")
-
-
-def _desk_records():
-    st.subheader("研究紀錄")
-    st.caption("本次瀏覽工作階段最多20筆；未同步雲端或儲存個資。可下載備份。")
-    data = []
-    for r in st.session_state.get("desk_history", []):
-        data.append({"代號": r["code"], "名稱": r["name"], "日K日期": r["date"],
-                     "分析時間": r["created"], "收盤": r["price"], "決議": r["decision"],
-                     "報酬風險比": r["rr"], "研究證據": "；".join(f"{role} {vote}：{detail}" for role, vote, detail in r["evidence"]),
-                     "否決理由": "；".join(r["veto"])})
-    if not data:
-        st.info("尚無研究紀錄，請先召開投資會議。")
-        return
-    table = pd.DataFrame(data)
-    st.dataframe(table, hide_index=True, width="stretch")
-    st.download_button("下載研究紀錄 CSV", table.to_csv(index=False).encode("utf-8-sig"),
-                       file_name="J-investment-research.csv", mime="text/csv", width="stretch")
-
-
-if page == "AI 操盤室":
-    st.header("AI 操盤室")
-    _desk_mode = st.radio("操盤室功能", ["投資會議", "智能選股", "研究紀錄"], horizontal=True, key="desk_mode", label_visibility="collapsed")
-    if _desk_mode == "投資會議":
-        _desk_render(shown_code, display_name)
-    elif _desk_mode == "研究紀錄":
-        _desk_records()
-    else:
-        st.header("選股器（上市為主，上櫃部分欄位缺）")
-        st.caption(f"依證交所／櫃買中心公開資料篩選，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M}。僅供參考，不構成投資建議。")
-        _preset = st.pills("大師選股（簡化版）",
-                           ["自訂", "巴菲特", "葛拉漢", "彼得林區", "歐尼爾", "高股息", "法人跟單"],
-                           default="自訂", key="screen_preset") or "自訂"
-        _presets = {"巴菲特": (25, 2.0, 0, False),
-                    "葛拉漢": (15, 3.0, -20, False),
-                    "彼得林區": (30, 0.0, 10, True),
-                    "歐尼爾": (40, 0.0, 20, True),
-                    "高股息": (20, 5.0, -10, False),
-                    "法人跟單": (60, 0.0, -50, True)}
-        if _preset in _presets:
-            _pe_max, _yield_min, _rev_min, _insti_buy = _presets[_preset]
-            st.caption(f"{_preset}簡化條件：本益比≤{_pe_max}、殖利率≥{_yield_min}%、"
-                       f"月營收年增≥{_rev_min}%"
-                       + ("、法人買超" if _insti_buy else "")
-                       + "。完整大師條件含負債比/ROE/自由現金流，需財報資料庫，"
-                         "此為公開資料近似版，僅供參考。")
-        else:
-            _pe_max = st.slider("本益比上限", 5, 60, 20)
-            _yield_min = st.slider("殖利率下限（%）", 0.0, 10.0, 3.0, step=0.5)
-            _rev_min = st.slider("月營收年增下限（%）", -50, 100, 0, step=5)
-            _insti_buy = st.checkbox("只要三大法人買超", value=True)
-        with st.spinner("查詢選股資料…"):
-            _screen = pd.DataFrame()
-            for _d in reversed(df.index[-5:]):
-                _screen = _screener_data(_d.strftime("%Y-%m-%d"))
-                if not _screen.empty:
-                    break
-        if _screen.empty:
-            st.info("選股資料暫時無法取得，請稍後再試。")
-        else:
-            _hit = _screen[
-                (_screen["本益比"] > 0) & (_screen["本益比"] <= _pe_max)
-                & (_screen["殖利率%"] >= _yield_min)
-                & (_screen["月營收年增%"] >= _rev_min)]
-            if _insti_buy:
-                _hit = _hit[_hit["法人買賣超（張）"] > 0]
-            _hit = _hit.sort_values("法人買賣超（張）", ascending=False)
-            st.write(f"符合條件：{len(_hit)} 檔（顯示前 30 檔，依法人買賣超排序）")
-            if _hit.empty:
-                st.info("沒有符合條件的股票，放寬條件再試。")
-            else:
-                st.dataframe(_hit.head(30), hide_index=True, width="stretch")
-                st.caption("點下方代號直接查看該股（含本益比河流圖，在基本財報頁）：")
-                _top = list(_hit.head(9)["代號"])
-                for _rs in range(0, len(_top), 3):
-                    _cols = st.columns(3)
-                    for _col, _code in zip(_cols, _top[_rs:_rs + 3]):
-                        _nm = _hit.loc[_hit["代號"] == _code, "名稱"].iloc[0]
-                        if _col.button(f"{_nm} {_code}", width="stretch",
-                                       key=f"screen_{_code}"):
-                            st.session_state["stock_code"] = _code
-                            st.session_state["page_choice"] = "個股概況"
-                            st.rerun()
 
 # =========================
 # 4. 技術分析判讀
