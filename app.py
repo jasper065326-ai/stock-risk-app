@@ -3335,6 +3335,8 @@ if page == "AI操盤室":
                 _fig=go.Figure(); _fig.add_trace(go.Scatter(x=_trades["日期"],y=(_eq-1)*100,mode="lines+markers",name="累計報酬%")); _fig.update_layout(title="訊號累計報酬曲線（%）",height=300,margin=dict(l=10,r=10,t=40,b=10)); st.plotly_chart(_fig,width="stretch")
                 _fig2=go.Figure(go.Bar(x=_trades["日期"].astype(str),y=_trades["未來報酬%"],marker_color=["#d32f2f" if x>0 else "#2e7d32" for x in _trades["未來報酬%"]])); _fig2.update_layout(title="每次訊號未來報酬（%）紅賺綠賠",height=300,margin=dict(l=10,r=10,t=40,b=10)); st.plotly_chart(_fig2,width="stretch")
                 st.dataframe(_trades.tail(30),hide_index=True,width="stretch")
+                st.subheader("專業數據報表")
+                st.dataframe(pd.DataFrame([["資料期間",f"{_d.index[0]:%Y-%m-%d} 至 {_d.index[-1]:%Y-%m-%d}"],["樣本日數",len(_d)],["訊號次數",len(_trades)],["勝率",f"{_win:.1f}%"],["期望值/次",f"{_r.mean()*100:+.2f}%"],["平均獲利",f"{_r[_r>0].mean()*100:+.2f}%" if (_r>0).any() else "無"],["平均虧損",f"{_r[_r<0].mean()*100:+.2f}%" if (_r<0).any() else "無"],["最大回撤",f"{_dd:.1f}%"],["樣本外平均",f"{_oos.mean():+.2f}%"],["蒙地卡羅中位",f"{_np.median(_mc)*100:+.1f}%"],["證據等級","不足（訊號<30）" if len(_trades)<30 else "可參考"]],columns=["項目","數值"]),hide_index=True,width="stretch")
                 st.caption("策略衰退監測：若樣本外期望值轉負或連續虧損擴大，應暫停使用並重新研究，不因情緒改規則。")
 
 
