@@ -2691,7 +2691,7 @@ if page == "ETF專區":
                 _fig=go.Figure(go.Treemap(labels=[f"{x['Name']}<br>{x['Code']}<br>{c:+.2f}%" for x,c in zip(_top,_chg)],parents=[""]*len(_top),values=[max(_num(x.get("TradeValue")) or 0,1) for x in _top],marker=dict(colors=_chg,colorscale=[[0,"#2e7d32"],[0.5,"#616161"],[1,"#d32f2f"]],cmid=0,cmin=-5,cmax=5),textfont=dict(size=12,color="white")))
                 _fig.update_layout(height=480,margin=dict(l=2,r=2,t=2,b=2)); st.plotly_chart(_fig,width="stretch",config={"displayModeBar":False})
                 st.caption(f"方塊大小＝成交值，紅漲綠跌。來源：證交所公開資料，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M} 台北時間，僅供參考，非投資建議。")
-        _etf_df=pd.DataFrame([{"代號":x["Code"],"名稱":x["Name"],"收盤":_num(x.get("ClosingPrice")),"成交量":(0 if pd.isna(_num(x.get("TradeVolume"))) else int(_num(x.get("TradeVolume"))))} for x in _rows]); st.caption("點上面任一列代號，直接看成分股佔比。代號、名稱、收盤、成交量。"); _sel=st.dataframe(_etf_df, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key="etf_table")
+        _etf_df=pd.DataFrame([{"代號":x["Code"],"名稱":x["Name"],"收盤":(_num(x.get("ClosingPrice")) if pd.notna(_num(x.get("ClosingPrice"))) else 0),"成交量":(0 if pd.isna(_num(x.get("TradeVolume"))) else int(_num(x.get("TradeVolume"))))} for x in _rows]); st.caption("點上面任一列代號，直接看成分股佔比。代號、名稱、收盤、成交量。"); _sel=st.dataframe(_etf_df, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key="etf_table")
         with st.expander("ETF X光（點選開合）", expanded=False):
             st.caption("選2到4檔ETF，看有沒有重複買到同一家公司。以前十大成分股估算，非完整持股。僅供參考，非投資建議。")
             _opts=[f"{x['Code']} {x['Name']}" for x in _rows]
@@ -3561,7 +3561,7 @@ if page == "遊戲區":
             if _bc[0].button("🚀 看漲／會飆",width="stretch",type="primary"): st.session_state["blind_ans"]="up"; st.rerun()
             if _bc[1].button("🐢 看跌／不會飆",width="stretch"): st.session_state["blind_ans"]="down"; st.rerun()
         else:
-            _chg=(float(_d["Close"].iloc[64])/100-1)*100; _up=_chg>0; _m=st.session_state.get("blind_mode",""); _hit=_chg>0 if _m.startswith("弱") else _chg>10 if _m.startswith("中") else any(float(_d["Close"].iloc[i])/float(_d["Close"].iloc[i-1])-1>=0.095 for i in range(60,65)); _ok=(st.session_state["blind_ans"]=="up")==_hit
+            _chg=(float(_d["Close"].iloc[64])/100-1)*100; _up=_chg>0; _m=st.session_state.get("blind_mode","弱"); _hit=_chg>0 if _m.startswith("弱") else _chg>10 if _m.startswith("中") else any(float(_d["Close"].iloc[i])/float(_d["Close"].iloc[i-1])-1>=0.095 for i in range(60,65)); _ok=(st.session_state["blind_ans"]=="up")==_hit
             if not st.session_state.get("blind_counted"):
                 st.session_state["blind_total"]+=1; st.session_state["blind_score"]+=1 if _ok else 0
                 st.session_state["blind_streak"]=st.session_state["blind_streak"]+1 if _ok else 0
