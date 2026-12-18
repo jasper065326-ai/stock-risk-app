@@ -105,8 +105,8 @@ _tc.title("J台股看盤")
 if _rc.button("🔄 重新整理"):
     st.cache_data.clear()
     st.rerun()
-_NAV_PAGES = ["大盤總覽", "熱力圖", "加密貨幣", "個股概況", "ETF專區", "技術分析", "AI操盤室", "遊戲區", "法人動態", "資券變化", "基本財報", "選股器", "資金管理", "模擬交易"]
-_OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報"}
+_NAV_PAGES = ["大盤總覽", "熱力圖", "加密貨幣", "個股概況", "ETF專區", "技術分析", "AI操盤室", "模擬練習", "法人動態", "資券變化", "基本財報", "選股器"]
+_OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報", "遊戲區": "模擬練習", "模擬交易": "模擬練習", "資金管理": "模擬練習"}
 if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
     st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
 if st.session_state.get("page_choice") not in _NAV_PAGES:
@@ -2888,9 +2888,14 @@ if page == "技術分析":
     st.caption("技術指標僅供分析，不代表必然漲跌，不構成投資建議。")
 
 # =========================
-# 5. 資金管理
+# 模擬練習（遊戲區＋模擬交易＋資金管理整合）
 # =========================
-if page == "資金管理":
+_practice_section = st.session_state.get("practice_section", "遊戲區")
+if page == "模擬練習":
+    st.header("模擬練習")
+    st.caption("先練習再說：遊戲區 K線盲測、模擬交易、資金管理，虛擬練習不真下單。")
+    _practice_section = st.radio("練習區塊", ["遊戲區", "模擬交易", "資金管理"], horizontal=True, key="practice_section")
+if page == "模擬練習" and _practice_section == "資金管理":
 
     st.header("股票資金管理")
 
@@ -3456,7 +3461,7 @@ if page == "加密貨幣":
     if _b[0].button(f"看 {_sel} K線", width="stretch", type="primary"):
         st.session_state["stock_code"] = _sel; st.session_state["page_choice"] = "個股概況"; st.rerun()
     if _b[1].button("模擬交易", width="stretch"):
-        st.session_state["stock_code"] = _sel; st.session_state["page_choice"] = "模擬交易"; st.rerun()
+        st.session_state["stock_code"] = _sel; st.session_state["page_choice"] = "模擬練習"; st.session_state["practice_section"] = "模擬交易"; st.rerun()
     with st.expander("加密貨幣熱力圖（24小時）（點選開合）", expanded=True):
         if _tick:
             _labels=[];_vals=[];_cols=[]
@@ -3480,16 +3485,18 @@ if page == "加密貨幣":
         if _cc[1].button("看K線", key=f"crypto_k_{_coin}", width="stretch"):
             st.session_state["stock_code"] = _coin; st.session_state["page_choice"] = "個股概況"; st.rerun()
     st.subheader("常用功能")
-    _funcs = [("現貨行情","加密貨幣"),("模擬交易","模擬交易"),("選股器","選股器"),("ETF專區","ETF專區"),("大盤總覽","大盤總覽"),("資金管理","資金管理")]
+    _funcs = [("現貨行情","加密貨幣",None),("模擬交易","模擬練習","模擬交易"),("選股器","選股器",None),("ETF專區","ETF專區",None),("大盤總覽","大盤總覽",None),("資金管理","模擬練習","資金管理")]
     _fc = st.columns(3)
-    for _i, (_label, _target) in enumerate(_funcs):
+    for _i, (_label, _target, _section) in enumerate(_funcs):
         if _fc[_i % 3].button(_label, key=f"crypto_func_{_label}", width="stretch"):
-            st.session_state["page_choice"] = _target; st.rerun()
+            st.session_state["page_choice"] = _target
+            if _section: st.session_state["practice_section"] = _section
+            st.rerun()
     with st.expander("合約／跟單（概念）"):
         st.write("合約：永續合約可做多/做空與槓桿，風險高。跟單：複製專家下單，專家分潤、跟單者承擔虧損。兩者本站先不開放真交易，需用戶自己的交易所帳戶授權。")
     st.caption("行情來源：OKX 公開 API，K線為 Yahoo Finance 公開資料，僅供參考。")
 
-if page == "模擬交易":
+if page == "模擬練習" and _practice_section == "模擬交易":
     st.header("模擬交易"); st.subheader(f"{shown_code} 最後資料價 {_fp(latest_price)}")
     st.caption("虛擬資金練習，不真下單；市價成交，限價未支援。台股以張計（×1000股），美股以股計，加密貨幣以顆計可小數。")
     if "paper_cash" not in st.session_state:
@@ -3542,7 +3549,7 @@ if page == "模擬交易":
         st.session_state["paper_cash"]=10000000.0; st.session_state["paper_hold"]={}; st.session_state["paper_log"]=[]
         st.rerun()
 
-if page == "資金管理":
+if page == "模擬練習" and _practice_section == "資金管理":
     with st.expander("投資鬧鈴・投資筆記（點開展開）", expanded=False):
         st.caption("鬧鈴僅在開啟本頁時檢查，不會主動推播；筆記只存在本次瀏覽。")
         _alarm_cols = st.columns([1, 2, 1])
@@ -3635,7 +3642,8 @@ if page == "個股概況":
             _db_save(_user_email)
             st.session_state["cloud_last_sync"] = _sync_state
 
-if page == "遊戲區":
+if page == "模擬練習" and _practice_section == "遊戲區":
+    st.subheader("遊戲區：K線盲測")
     import random as _rnd
     _mode="弱：猜漲跌"
     _pool=["2330","2317","2454","2308","2382","2881","2891","1301","2002","2603","3008","3711","2303","2412","1216"]
