@@ -3318,6 +3318,8 @@ if page == "量化研究":
             _fwd=_c.shift(-_hold)/_c-1
             _trades=pd.DataFrame({"日期":_d.index,"收盤":_c,"未來報酬%":_fwd*100})[_cond & _fwd.notna()]
             st.caption(f"資料 {_d.index[0]:%Y-%m-%d} 至 {_d.index[-1]:%Y-%m-%d}，共 {len(_d)} 日；條件：布林收斂＋爆量1.5倍＋MACD柱連縮＋站上MA20＋收紅。")
+            _miss=int(_d[["Open","High","Low","Close","Volume"]].isna().sum().sum())
+            st.caption(f"資料品質檢查：缺值 {_miss}，重複日期 {int(_d.index.duplicated().sum())}，來源官網優先、Yahoo備援。證據不足時標未驗證。")
             if _trades.empty:
                 st.info("這段期間沒有同時符合五條件的訊號。沒有訊號也是結果，不放寬條件湊數。")
             else:
