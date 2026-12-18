@@ -3550,6 +3550,9 @@ if page == "模擬練習" and _practice_section == "模擬交易":
         st.rerun()
 
 if page == "模擬練習" and _practice_section == "資金管理":
+    # _alarm 原本只在個股概況分支定義，直接進此區塊會 NameError，先在此補定義
+    _alarms = st.session_state.setdefault("price_alarms", {})
+    _alarm = _alarms.get(shown_code)
     with st.expander("投資鬧鈴・投資筆記（點開展開）", expanded=False):
         st.caption("鬧鈴僅在開啟本頁時檢查，不會主動推播；筆記只存在本次瀏覽。")
         _alarm_cols = st.columns([1, 2, 1])
