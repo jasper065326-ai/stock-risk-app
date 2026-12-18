@@ -3307,112 +3307,150 @@ if page == "模擬練習" and _practice_section == "資金管理":
 if page == "AI操盤室":
     st.header("J 量化研究引擎")
     st.caption("邏輯性・規律性・數據化・可驗證性・紀律性。歷史回測僅供研究，非投資建議，不保證未來獲利。")
-    _qc = st.text_input("研究代號", value=st.session_state.get("stock_code","2330"), key="quant_code").strip().upper()
-    _hold = st.selectbox("持有天數", [5,10,20], index=0, key="quant_hold")
-    _volx = st.slider("爆量倍數",1.0,3.0,1.5,0.1,key="quant_vol")
-    _sq = st.slider("布林收斂百分位",0.1,0.9,0.3,0.1,key="quant_sq")
-    if st.button("執行回測", width="stretch") or True:
-        _sym,_df = get_daily_history(_qc, months=14)
-        if _df is None or len(_df)<80:
-            st.warning("資料不足或暫時無法取得，不編造結果。")
-        else:
-            _d=_df.copy(); _c=_d["Close"]; _v=_d["Volume"]
-            _ma20=_c.rolling(20).mean(); _sd=_c.rolling(20).std()
-            _bw=(4*_sd/_ma20); _squeeze=_bw<_bw.rolling(60).quantile(_sq)
-            _ema12=_c.ewm(span=12,adjust=False).mean(); _ema26=_c.ewm(span=26,adjust=False).mean()
-            _macd=_ema12-_ema26; _sig=_macd.ewm(span=9,adjust=False).mean(); _hist=_macd-_sig
-            _cond=_squeeze & (_v>_v.rolling(20).mean()*_volx) & (_hist>_hist.shift(1)) & (_hist.shift(1)>_hist.shift(2)) & (_c>_ma20) & (_c>_c.shift(1))
-            _fwd=_c.shift(-_hold)/_c-1
-            _trades=pd.DataFrame({"日期":_d.index,"收盤":_c,"未來報酬%":_fwd*100})[_cond & _fwd.notna()]
-            st.caption(f"資料 {_d.index[0]:%Y-%m-%d} 至 {_d.index[-1]:%Y-%m-%d}，共 {len(_d)} 日；條件：布林收斂＋爆量1.5倍＋MACD柱連縮＋站上MA20＋收紅。")
-            _miss=int(_d[["Open","High","Low","Close","Volume"]].isna().sum().sum())
-            st.caption(f"資料品質檢查：缺值 {_miss}，重複日期 {int(_d.index.duplicated().sum())}，來源官網優先、Yahoo備援。證據不足時標未驗證。")
-            if _trades.empty:
-                st.info("這段期間沒有同時符合五條件的訊號。沒有訊號也是結果，不放寬條件湊數。")
+    _ai_section = st.radio("研究區塊", ["五條件回測", "波段回測", "AI解讀"], horizontal=True, key="ai_section")
+    if _ai_section == "五條件回測":
+        _qc = st.text_input("研究代號", value=st.session_state.get("stock_code","2330"), key="quant_code").strip().upper()
+        _hold = st.selectbox("持有天數", [5,10,20], index=0, key="quant_hold")
+        _volx = st.slider("爆量倍數",1.0,3.0,1.5,0.1,key="quant_vol")
+        _sq = st.slider("布林收斂百分位",0.1,0.9,0.3,0.1,key="quant_sq")
+        if st.button("執行回測", width="stretch") or True:
+            _sym,_df = get_daily_history(_qc, months=14)
+            if _df is None or len(_df)<80:
+                st.warning("資料不足或暫時無法取得，不編造結果。")
             else:
-                _r=_trades["未來報酬%"]/100; _win=(_r>0).mean()*100
-                _eq=(1+_r).cumprod(); _dd=(_eq/_eq.cummax()-1).min()*100
-                _half=len(_trades)//2; _oos=_trades.iloc[_half:]["未來報酬%"] if _half else _trades["未來報酬%"]
-                import numpy as _np; _rng=_np.random.default_rng(42)
-                _mc=[_np.prod(1+_rng.choice(_r.values,size=len(_r),replace=True))-1 for _ in range(500)]
-                _cols=st.columns(4)
-                _cols[0].metric("訊號次數",len(_trades)); _cols[1].metric("勝率",f"{_win:.1f}%")
-                _cols[2].metric("期望值/次",f"{_r.mean()*100:+.2f}%"); _cols[3].metric("最大回撤",f"{_dd:.1f}%")
-                st.write(f"樣本外（後半段）平均報酬 {_oos.mean():+.2f}%，次數 {len(_oos)}。蒙地卡羅500次：中位總報酬 {_np.median(_mc)*100:+.1f}%，最差5% {_np.percentile(_mc,5)*100:+.1f}%。")
-                _fig=go.Figure(); _fig.add_trace(go.Scatter(x=_trades["日期"],y=(_eq-1)*100,mode="lines+markers",name="累計報酬%")); _fig.update_layout(title="訊號累計報酬曲線（%）",height=300,margin=dict(l=10,r=10,t=40,b=10)); st.plotly_chart(_fig,width="stretch")
-                _fig2=go.Figure(go.Bar(x=_trades["日期"].astype(str),y=_trades["未來報酬%"],marker_color=["#d32f2f" if x>0 else "#2e7d32" for x in _trades["未來報酬%"]])); _fig2.update_layout(title="每次訊號未來報酬（%）紅賺綠賠",height=300,margin=dict(l=10,r=10,t=40,b=10)); st.plotly_chart(_fig2,width="stretch")
-                st.dataframe(_trades.tail(30),hide_index=True,width="stretch")
-                st.subheader("參數敏感度（爆量倍數）")
-                _sens=[]
-                for _vx in (1.0,1.5,2.0,2.5):
-                    _cd=_squeeze & (_v>_v.rolling(20).mean()*_vx) & (_hist>_hist.shift(1)) & (_c>_ma20)
-                    _rr=_fwd[_cd & _fwd.notna()]*100
-                    _sens.append([_vx,len(_rr),f"{(_rr>0).mean()*100:.0f}%" if len(_rr) else "-",f"{_rr.mean():+.2f}%" if len(_rr) else "-"])
-                st.dataframe(pd.DataFrame(_sens,columns=["爆量倍數","訊號","勝率","期望值"]),hide_index=True,width="stretch")
-                st.subheader("專業數據報表")
-                st.dataframe(pd.DataFrame([["資料期間",f"{_d.index[0]:%Y-%m-%d} 至 {_d.index[-1]:%Y-%m-%d}"],["樣本日數",len(_d)],["訊號次數",len(_trades)],["勝率",f"{_win:.1f}%"],["期望值/次",f"{_r.mean()*100:+.2f}%"],["平均獲利",f"{_r[_r>0].mean()*100:+.2f}%" if (_r>0).any() else "無"],["平均虧損",f"{_r[_r<0].mean()*100:+.2f}%" if (_r<0).any() else "無"],["最大回撤",f"{_dd:.1f}%"],["樣本外平均",f"{_oos.mean():+.2f}%"],["蒙地卡羅中位",f"{_np.median(_mc)*100:+.1f}%"],["證據等級","不足（訊號<30）" if len(_trades)<30 else "可參考"]],columns=["項目","數值"]),hide_index=True,width="stretch")
-                st.caption("策略衰退監測：若樣本外期望值轉負或連續虧損擴大，應暫停使用並重新研究，不因情緒改規則。")
+                _d=_df.copy(); _c=_d["Close"]; _v=_d["Volume"]
+                _ma20=_c.rolling(20).mean(); _sd=_c.rolling(20).std()
+                _bw=(4*_sd/_ma20); _squeeze=_bw<_bw.rolling(60).quantile(_sq)
+                _ema12=_c.ewm(span=12,adjust=False).mean(); _ema26=_c.ewm(span=26,adjust=False).mean()
+                _macd=_ema12-_ema26; _sig=_macd.ewm(span=9,adjust=False).mean(); _hist=_macd-_sig
+                _cond=_squeeze & (_v>_v.rolling(20).mean()*_volx) & (_hist>_hist.shift(1)) & (_hist.shift(1)>_hist.shift(2)) & (_c>_ma20) & (_c>_c.shift(1))
+                _fwd=_c.shift(-_hold)/_c-1
+                _trades=pd.DataFrame({"日期":_d.index,"收盤":_c,"未來報酬%":_fwd*100})[_cond & _fwd.notna()]
+                st.caption(f"資料 {_d.index[0]:%Y-%m-%d} 至 {_d.index[-1]:%Y-%m-%d}，共 {len(_d)} 日；條件：布林收斂＋爆量1.5倍＋MACD柱連縮＋站上MA20＋收紅。")
+                _miss=int(_d[["Open","High","Low","Close","Volume"]].isna().sum().sum())
+                st.caption(f"資料品質檢查：缺值 {_miss}，重複日期 {int(_d.index.duplicated().sum())}，來源官網優先、Yahoo備援。證據不足時標未驗證。")
+                if _trades.empty:
+                    st.info("這段期間沒有同時符合五條件的訊號。沒有訊號也是結果，不放寬條件湊數。")
+                else:
+                    _r=_trades["未來報酬%"]/100; _win=(_r>0).mean()*100
+                    _eq=(1+_r).cumprod(); _dd=(_eq/_eq.cummax()-1).min()*100
+                    _half=len(_trades)//2; _oos=_trades.iloc[_half:]["未來報酬%"] if _half else _trades["未來報酬%"]
+                    import numpy as _np; _rng=_np.random.default_rng(42)
+                    _mc=[_np.prod(1+_rng.choice(_r.values,size=len(_r),replace=True))-1 for _ in range(500)]
+                    _cols=st.columns(4)
+                    _cols[0].metric("訊號次數",len(_trades)); _cols[1].metric("勝率",f"{_win:.1f}%")
+                    _cols[2].metric("期望值/次",f"{_r.mean()*100:+.2f}%"); _cols[3].metric("最大回撤",f"{_dd:.1f}%")
+                    st.write(f"樣本外（後半段）平均報酬 {_oos.mean():+.2f}%，次數 {len(_oos)}。蒙地卡羅500次：中位總報酬 {_np.median(_mc)*100:+.1f}%，最差5% {_np.percentile(_mc,5)*100:+.1f}%。")
+                    _fig=go.Figure(); _fig.add_trace(go.Scatter(x=_trades["日期"],y=(_eq-1)*100,mode="lines+markers",name="累計報酬%")); _fig.update_layout(title="訊號累計報酬曲線（%）",height=300,margin=dict(l=10,r=10,t=40,b=10)); st.plotly_chart(_fig,width="stretch")
+                    _fig2=go.Figure(go.Bar(x=_trades["日期"].astype(str),y=_trades["未來報酬%"],marker_color=["#d32f2f" if x>0 else "#2e7d32" for x in _trades["未來報酬%"]])); _fig2.update_layout(title="每次訊號未來報酬（%）紅賺綠賠",height=300,margin=dict(l=10,r=10,t=40,b=10)); st.plotly_chart(_fig2,width="stretch")
+                    st.dataframe(_trades.tail(30),hide_index=True,width="stretch")
+                    st.subheader("參數敏感度（爆量倍數）")
+                    _sens=[]
+                    for _vx in (1.0,1.5,2.0,2.5):
+                        _cd=_squeeze & (_v>_v.rolling(20).mean()*_vx) & (_hist>_hist.shift(1)) & (_c>_ma20)
+                        _rr=_fwd[_cd & _fwd.notna()]*100
+                        _sens.append([_vx,len(_rr),f"{(_rr>0).mean()*100:.0f}%" if len(_rr) else "-",f"{_rr.mean():+.2f}%" if len(_rr) else "-"])
+                    st.dataframe(pd.DataFrame(_sens,columns=["爆量倍數","訊號","勝率","期望值"]),hide_index=True,width="stretch")
+                    st.subheader("專業數據報表")
+                    st.dataframe(pd.DataFrame([["資料期間",f"{_d.index[0]:%Y-%m-%d} 至 {_d.index[-1]:%Y-%m-%d}"],["樣本日數",len(_d)],["訊號次數",len(_trades)],["勝率",f"{_win:.1f}%"],["期望值/次",f"{_r.mean()*100:+.2f}%"],["平均獲利",f"{_r[_r>0].mean()*100:+.2f}%" if (_r>0).any() else "無"],["平均虧損",f"{_r[_r<0].mean()*100:+.2f}%" if (_r<0).any() else "無"],["最大回撤",f"{_dd:.1f}%"],["樣本外平均",f"{_oos.mean():+.2f}%"],["蒙地卡羅中位",f"{_np.median(_mc)*100:+.1f}%"],["證據等級","不足（訊號<30）" if len(_trades)<30 else "可參考"]],columns=["項目","數值"]),hide_index=True,width="stretch")
+                    st.caption("策略衰退監測：若樣本外期望值轉負或連續虧損擴大，應暫停使用並重新研究，不因情緒改規則。")
 
+        if page=="AI操盤室" and st.button("大樣本掃描（20檔大型股）", width="stretch"):
+            _pool=["2330","2317","2454","2308","2382","2881","2882","2891","2412","2303","3711","2357","2395","3034","2886","2892","5880","2002","1301","1303"]
+            _all=[]
+            for _code in _pool:
+                _sym,_df2=get_daily_history(_code,months=14)
+                if _df2 is None or len(_df2)<80: continue
+                _c2=_df2["Close"]; _v2=_df2["Volume"]; _ma=_c2.rolling(20).mean(); _bw2=4*_c2.rolling(20).std()/_ma
+                _macd2=_c2.ewm(span=12,adjust=False).mean()-_c2.ewm(span=26,adjust=False).mean(); _hist2=_macd2-_macd2.ewm(span=9,adjust=False).mean()
+                _cond2=(_bw2<_bw2.rolling(60).quantile(_sq)) & (_v2>_v2.rolling(20).mean()*_volx) & (_hist2>_hist2.shift(1)) & (_hist2.shift(1)>_hist2.shift(2)) & (_c2>_ma) & (_c2>_c2.shift(1))
+                _fwd2=_c2.shift(-_hold)/_c2-1
+                for _dt,_rr in _fwd2[_cond2 & _fwd2.notna()].items(): _all.append([_code,str(_dt)[:10],round(_rr*100,2)])
+            if _all:
+                _adf=pd.DataFrame(_all,columns=["代號","日期","未來報酬%"]); _r2=_adf["未來報酬%"]/100
+                _net=_r2-0.00585; _h=len(_net)//2
+                st.write(f"大樣本結果（嚴格五條件）：{len(_pool)}檔、訊號{len(_adf)}次、勝率{(_r2>0).mean()*100:.1f}%、期望值{_r2.mean()*100:+.2f}%/次。扣成本0.585%後勝率{(_net>0).mean()*100:.1f}%、期望值{_net.mean()*100:+.2f}%/次；前半段{_net.iloc[:_h].mean()*100:+.2f}%、後半段{_net.iloc[_h:].mean()*100:+.2f}%。")
+                st.dataframe(_adf.tail(50),hide_index=True,width="stretch")
+            else: st.info("大樣本無訊號，不放寬條件。")
 
-    st.divider()
-    st.subheader("波段回測")
-    st.error("⚠️ 全市場回測結果：負期望、未證明有效。僅供研究參考，非投資建議，不可當成有效策略使用。")
-    st.write("規則：跌深打底 A → 第一波 B → 回測頸線 C 不破進場 → 跌破 C 停損、到 2N 止盈。以下為固定定義 v1 的全市場歷史回測，數據不好看也照實顯示。")
-    _nc=st.columns(2)
-    _nc[0].metric("交易筆數","6,057"); _nc[1].metric("勝率（扣成本）","18.7%")
-    _nc=st.columns(2)
-    _nc[0].metric("淨期望值/筆","-1.08%"); _nc[1].metric("中位數","-5.64%")
-    _nfig=go.Figure(go.Bar(x=["停損出場","2N止盈","滿60日出場"],y=[79,6,15],
-        marker_color=["#2e7d32","#d32f2f","#757575"],text=["79%（4,789筆）","6%（362筆）","15%（906筆）"],textposition="outside"))
-    _nfig.update_layout(title="出場原因比例（%）：大多數被停損",height=300,margin=dict(l=10,r=10,t=40,b=10),yaxis=dict(range=[0,90]))
-    st.plotly_chart(_nfig,width="stretch")
-    st.subheader("專業數據報表（波段回測 v1）")
-    st.dataframe(pd.DataFrame([
-        ["訊號期間","2024-08-05 至 2026-12-10"],
-        ["範圍","上市+上櫃 4碼普通股 1,960 檔，抓到 1,952 檔（99.6%）"],
-        ["交易筆數（同股不重疊）","6,057"],
-        ["勝率（扣成本）","18.7%"],
-        ["期望值 毛 / 淨","-0.49% / -1.08% 每筆"],
-        ["中位數（淨）","-5.64%"],
-        ["平均賺 / 平均賠（淨）","+23.98% / -6.83%"],
-        ["平均持有 / 1N觸及率","23.1 交易日 / 16.6%"],
-        ["出場","停損 79%（4,789）/ 2N止盈 6%（362）/ 滿60日 15%（906）"],
-        ["前半段 3,028筆","勝率 17.1%、淨期望值 -2.31%"],
-        ["後半段 3,029筆（樣本外概念）","勝率 20.2%、淨期望值 +0.15%"],
-        ["上市 4,146筆 / 上櫃 1,911筆","淨期望值 -0.87% / -1.54%"],
-        ["成本","來回 0.585%（手續費各0.1425%+證交稅0.3%，未含滑價）"],
-        ["敏感度","回檔放寬 -1.04% / EMA價差放寬 -1.09% / 回檔收緊 -0.78%，三組全為負"],
-        ["結論","負期望、未證明有效，靠少數大賺撐平均"],
-        ["資料來源","Yahoo Finance 公開日K（非官方，可能延遲或有誤）；清單為 TWSE/TPEx 官方"],
-    ],columns=["項目","數值"]),hide_index=True,width="stretch")
-    st.caption("定義 v1（事前固定）：第一波漲15%到80%、回檔38%到78%不破A、現價在C上方0%到8%、站上EMA5、EMA(5,10,30,60)價差<10%、MACD OSC>0或連2日改善、20日均量≥300張；次日開盤進場，收盤破C停損，2N=C+2(B-A)止盈，最長60日。1N高度定義有歧義，本次用 B-A 版。")
-    st.subheader("2026-12-18 C點掃描（盤中 provisional，僅觀察）")
-    st.dataframe(pd.DataFrame([
-        ["5522","遠雄",63.3,59.6,68.9,78.2],["2069","運錩",23.5,22.2,32.55,42.9],
-        ["2618","長榮航",45.2,42.15,52.9,63.65],["3227","原相",189.5,175.5,213.5,251.5],
-        ["3023","信邦",284.5,268.5,337.0,405.5],["6186","新潤",29.55,28.15,32.5,36.85],
-        ["3703","欣陸",21.9,20.7,25.95,31.2],["2006","東和鋼鐵",88.2,84.0,101.5,119.0],
-        ["2851","中再保",43.25,41.3,59.55,77.8],["2385","群光",95.2,91.7,106.9,122.1],
-    ],columns=["代號","名稱","現價","C(停損參考)","1N","2N"]),hide_index=True,width="stretch")
-    st.caption("掃描為 2026-12-18 盤中值，收盤後會變，須以官方收盤再確認。符合共11檔，列前10。僅觀察名單，非買賣建議；且上方回測顯示此定義整體負期望。")
+    if _ai_section == "波段回測":
+        st.divider()
+        st.subheader("波段回測")
+        st.error("⚠️ 全市場回測結果：負期望、未證明有效。僅供研究參考，非投資建議，不可當成有效策略使用。")
+        st.write("規則：跌深打底 A → 第一波 B → 回測頸線 C 不破進場 → 跌破 C 停損、到 2N 止盈。以下為固定定義 v1 的全市場歷史回測，數據不好看也照實顯示。")
+        _nc=st.columns(2)
+        _nc[0].metric("交易筆數","6,057"); _nc[1].metric("勝率（扣成本）","18.7%")
+        _nc=st.columns(2)
+        _nc[0].metric("淨期望值/筆","-1.08%"); _nc[1].metric("中位數","-5.64%")
+        _nfig=go.Figure(go.Bar(x=["停損出場","2N止盈","滿60日出場"],y=[79,6,15],
+            marker_color=["#2e7d32","#d32f2f","#757575"],text=["79%（4,789筆）","6%（362筆）","15%（906筆）"],textposition="outside"))
+        _nfig.update_layout(title="出場原因比例（%）：大多數被停損",height=300,margin=dict(l=10,r=10,t=40,b=10),yaxis=dict(range=[0,90]))
+        st.plotly_chart(_nfig,width="stretch")
+        st.subheader("專業數據報表（波段回測 v1）")
+        st.dataframe(pd.DataFrame([
+            ["訊號期間","2024-08-05 至 2026-12-10"],
+            ["範圍","上市+上櫃 4碼普通股 1,960 檔，抓到 1,952 檔（99.6%）"],
+            ["交易筆數（同股不重疊）","6,057"],
+            ["勝率（扣成本）","18.7%"],
+            ["期望值 毛 / 淨","-0.49% / -1.08% 每筆"],
+            ["中位數（淨）","-5.64%"],
+            ["平均賺 / 平均賠（淨）","+23.98% / -6.83%"],
+            ["平均持有 / 1N觸及率","23.1 交易日 / 16.6%"],
+            ["出場","停損 79%（4,789）/ 2N止盈 6%（362）/ 滿60日 15%（906）"],
+            ["前半段 3,028筆","勝率 17.1%、淨期望值 -2.31%"],
+            ["後半段 3,029筆（樣本外概念）","勝率 20.2%、淨期望值 +0.15%"],
+            ["上市 4,146筆 / 上櫃 1,911筆","淨期望值 -0.87% / -1.54%"],
+            ["成本","來回 0.585%（手續費各0.1425%+證交稅0.3%，未含滑價）"],
+            ["敏感度","回檔放寬 -1.04% / EMA價差放寬 -1.09% / 回檔收緊 -0.78%，三組全為負"],
+            ["結論","負期望、未證明有效，靠少數大賺撐平均"],
+            ["資料來源","Yahoo Finance 公開日K（非官方，可能延遲或有誤）；清單為 TWSE/TPEx 官方"],
+        ],columns=["項目","數值"]),hide_index=True,width="stretch")
+        st.caption("定義 v1（事前固定）：第一波漲15%到80%、回檔38%到78%不破A、現價在C上方0%到8%、站上EMA5、EMA(5,10,30,60)價差<10%、MACD OSC>0或連2日改善、20日均量≥300張；次日開盤進場，收盤破C停損，2N=C+2(B-A)止盈，最長60日。1N高度定義有歧義，本次用 B-A 版。")
+        st.subheader("2026-12-18 C點掃描（盤中 provisional，僅觀察）")
+        st.dataframe(pd.DataFrame([
+            ["5522","遠雄",63.3,59.6,68.9,78.2],["2069","運錩",23.5,22.2,32.55,42.9],
+            ["2618","長榮航",45.2,42.15,52.9,63.65],["3227","原相",189.5,175.5,213.5,251.5],
+            ["3023","信邦",284.5,268.5,337.0,405.5],["6186","新潤",29.55,28.15,32.5,36.85],
+            ["3703","欣陸",21.9,20.7,25.95,31.2],["2006","東和鋼鐵",88.2,84.0,101.5,119.0],
+            ["2851","中再保",43.25,41.3,59.55,77.8],["2385","群光",95.2,91.7,106.9,122.1],
+        ],columns=["代號","名稱","現價","C(停損參考)","1N","2N"]),hide_index=True,width="stretch")
+        st.caption("掃描為 2026-12-18 盤中值，收盤後會變，須以官方收盤再確認。符合共11檔，列前10。僅觀察名單，非買賣建議；且本頁回測顯示此定義整體負期望。")
 
-    if page=="AI操盤室" and st.button("大樣本掃描（20檔大型股）", width="stretch"):
-        _pool=["2330","2317","2454","2308","2382","2881","2882","2891","2412","2303","3711","2357","2395","3034","2886","2892","5880","2002","1301","1303"]
-        _all=[]
-        for _code in _pool:
-            _sym,_df2=get_daily_history(_code,months=14)
-            if _df2 is None or len(_df2)<80: continue
-            _c2=_df2["Close"]; _v2=_df2["Volume"]; _ma=_c2.rolling(20).mean(); _bw2=4*_c2.rolling(20).std()/_ma
-            _macd2=_c2.ewm(span=12,adjust=False).mean()-_c2.ewm(span=26,adjust=False).mean(); _hist2=_macd2-_macd2.ewm(span=9,adjust=False).mean()
-            _cond2=(_bw2<_bw2.rolling(60).quantile(_sq)) & (_v2>_v2.rolling(20).mean()*_volx) & (_hist2>_hist2.shift(1)) & (_hist2.shift(1)>_hist2.shift(2)) & (_c2>_ma) & (_c2>_c2.shift(1))
-            _fwd2=_c2.shift(-_hold)/_c2-1
-            for _dt,_rr in _fwd2[_cond2 & _fwd2.notna()].items(): _all.append([_code,str(_dt)[:10],round(_rr*100,2)])
-        if _all:
-            _adf=pd.DataFrame(_all,columns=["代號","日期","未來報酬%"]); _r2=_adf["未來報酬%"]/100
-            _net=_r2-0.00585; _h=len(_net)//2
-            st.write(f"大樣本結果（嚴格五條件）：{len(_pool)}檔、訊號{len(_adf)}次、勝率{(_r2>0).mean()*100:.1f}%、期望值{_r2.mean()*100:+.2f}%/次。扣成本0.585%後勝率{(_net>0).mean()*100:.1f}%、期望值{_net.mean()*100:+.2f}%/次；前半段{_net.iloc[:_h].mean()*100:+.2f}%、後半段{_net.iloc[_h:].mean()*100:+.2f}%。")
-            st.dataframe(_adf.tail(50),hide_index=True,width="stretch")
-        else: st.info("大樣本無訊號，不放寬條件。")
+    if _ai_section == "AI解讀":
+        st.subheader("AI解讀（規則式，免費）")
+        st.caption("規則式AI解讀、僅供參考非投資建議、不是買賣訊號。無API、無成本，數字只用本頁既有回測數據自動整理，不編造。")
+        _ai_code = str(st.session_state.get("quant_code") or st.session_state.get("stock_code") or "2330").strip().upper()
+        _ai_hold = st.session_state.get("quant_hold", 5)
+        _ai_volx = st.session_state.get("quant_vol", 1.5)
+        _ai_sq = st.session_state.get("quant_sq", 0.3)
+        _ai_n = None; _ai_win = None; _ai_exp = None
+        try:
+            _ai_sym, _ai_df = get_daily_history(_ai_code, months=14)
+            if _ai_df is not None and len(_ai_df) >= 80:
+                _ac = _ai_df["Close"]; _av = _ai_df["Volume"]
+                _ama20 = _ac.rolling(20).mean(); _abw = 4 * _ac.rolling(20).std() / _ama20
+                _ahist = (_ac.ewm(span=12, adjust=False).mean() - _ac.ewm(span=26, adjust=False).mean())
+                _ahist = _ahist - _ahist.ewm(span=9, adjust=False).mean()
+                _acond = (_abw < _abw.rolling(60).quantile(_ai_sq)) & (_av > _av.rolling(20).mean() * _ai_volx) & (_ahist > _ahist.shift(1)) & (_ahist.shift(1) > _ahist.shift(2)) & (_ac > _ama20) & (_ac > _ac.shift(1))
+                _afwd = (_ac.shift(-_ai_hold) / _ac - 1)[_acond & (_ac.shift(-_ai_hold) / _ac - 1).notna()]
+                _ai_n = len(_afwd)
+                if _ai_n:
+                    _ai_win = (_afwd > 0).mean() * 100; _ai_exp = _afwd.mean() * 100
+        except Exception:
+            _ai_n = None
+        st.markdown("**1. 五條件回測怎麼看**")
+        if _ai_n is None:
+            st.write(f"目前研究代號 {_ai_code} 資料不足或暫時無法取得，不編造結論。單檔訊號通常只有 1-2 次，樣本太小、未證明有效。")
+        elif _ai_n == 0:
+            st.write(f"{_ai_code} 這段期間五條件訊號 0 次。沒有訊號也是結果，不放寬條件湊數；樣本太小、未證明有效。")
+        else:
+            st.write(f"{_ai_code} 五條件訊號 {_ai_n} 次、勝率 {_ai_win:.1f}%、期望值 {_ai_exp:+.2f}%/次（持有 {_ai_hold} 天，未扣成本）。" + ("訊號少於 30 次，樣本太小、未證明有效，勝率再高也不能當證據。" if _ai_n < 30 else "訊號達 30 次以上，可參考但仍要看樣本外與扣成本後結果。"))
+        st.markdown("**2. 波段回測結論**")
+        st.write("全市場 6,057 筆、勝率 18.7%、扣成本淨期望值 -1.08%/筆、中位數 -5.64%，停損出場 79%。白話：照這套固定規則機械式操作，長期是負期望、未證明有效，靠少數大賺（平均賺 +23.98%）撐平均，大多數交易被停損（平均賠 -6.83%）。前半段 -2.31%、後半段 +0.15%，前後不一致，更不能說有效。")
+        st.markdown("**3. 怎麼讀勝率／期望值／樣本數**")
+        st.write("勝率只說贏的比例，不說贏多少；期望值才是每筆平均賺賠，負的長期就賠。樣本數決定可不可信：幾次訊號的 100% 勝率沒有統計意義，幾千筆的負期望才是真證據。還要扣成本（來回約 0.585%）、看中位數和樣本外，數字才完整。")
+        st.markdown("**4. 結論**")
+        st.write("目前兩套規則都未證明有效。下一步是改定義、擴大樣本、做樣本外驗證，不是拿真錢試。規則式AI解讀、僅供參考非投資建議、不是買賣訊號。")
 
 if page == "熱力圖":
     _heatmap()
