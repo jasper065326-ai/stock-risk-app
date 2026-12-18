@@ -3307,7 +3307,7 @@ if page == "模擬練習" and _practice_section == "資金管理":
 if page == "AI操盤室":
     st.header("J 量化研究引擎")
     st.caption("邏輯性・規律性・數據化・可驗證性・紀律性。歷史回測僅供研究，非投資建議，不保證未來獲利。")
-    _ai_section = st.radio("研究區塊", ["五條件回測", "波段回測", "AI解讀"], horizontal=True, key="ai_section")
+    _ai_section = st.radio("研究區塊", ["五條件回測", "波段回測", "量化儀表板", "AI解讀"], horizontal=True, key="ai_section")
     if _ai_section == "五條件回測":
         _qc = st.text_input("研究代號", value=st.session_state.get("stock_code","2330"), key="quant_code").strip().upper()
         _hold = st.selectbox("持有天數", [5,10,20], index=0, key="quant_hold")
@@ -3415,6 +3415,120 @@ if page == "AI操盤室":
             ["2851","中再保",43.25,41.3,59.55,77.8],["2385","群光",95.2,91.7,106.9,122.1],
         ],columns=["代號","名稱","現價","C(停損參考)","1N","2N"]),hide_index=True,width="stretch")
         st.caption("掃描為 2026-12-18 盤中值，收盤後會變，須以官方收盤再確認。符合共11檔，列前10。僅觀察名單，非買賣建議；且本頁回測顯示此定義整體負期望。")
+
+    if _ai_section == "量化儀表板":
+        import random as _rnd
+        import statistics as _stat
+        _rows = [
+            ("2607","榮運",55.4,52.0,63.95),("2069","運錩",23.4,22.2,32.55),
+            ("2618","長榮航",45.05,42.15,52.9),("2603","長榮",251.5,233.0,299.5),
+            ("2461","光群雷",16.65,16.0,18.45),("3023","信邦",284.0,268.5,337.0),
+            ("3045","台灣大",128.5,122.0,151.0),("2006","東和鋼鐵",87.1,84.0,101.5),
+            ("3703","欣陸",21.75,20.7,25.95),("6186","新潤",29.7,28.15,32.5),
+        ]
+        _ladder = ""
+        for _code,_name,_close,_c,_n1 in _rows:
+            _dist = (_close/_c-1)*100
+            _space = (_n1/_close-1)*100
+            _score = max(40, round(99-_dist*7))
+            _bg = "#1b7a43" if _score>=70 else ("#c98a00" if _score>=55 else "#b3261e")
+            _ladder += (f"<tr><td><span class='qd-score' style='background:{_bg}'>{_score}</span></td>"
+                        f"<td class='qd-l'><b>{_code}</b> {_name}</td><td>{_close:g}</td><td>{_c:g}</td>"
+                        f"<td>{_n1:g}</td><td>+{_dist:.1f}%</td><td>+{_space:.1f}%</td><td>觀察</td></tr>")
+        # 蜂群圓環（SVG 示意，節點代表掃描股票）
+        _rng = _rnd.Random(42); _pts = []
+        for _i in range(700):
+            _a = _rng.uniform(0, 6.2832); _r = 78 + _rng.gauss(0, 16)
+            _pts.append((160+_r*math.cos(_a), 160+_r*math.sin(_a)))
+        _swarm = "".join(f"<circle cx='{x:.0f}' cy='{y:.0f}' r='1' fill='#222'/>" for x,y in _pts)
+        _chords = ""
+        for _i in range(0, 700, 7):
+            _x1,_y1 = _pts[_i]; _x2,_y2 = _pts[(_i+37) % 700]
+            _chords += f"<line x1='{_x1:.0f}' y1='{_y1:.0f}' x2='{_x2:.0f}' y2='{_y2:.0f}' stroke='#999' stroke-width='.4'/>"
+        _ticks = ""
+        for _i in range(72):
+            _a = _i*6.2832/72
+            _ticks += (f"<line x1='{160+138*math.cos(_a):.0f}' y1='{160+138*math.sin(_a):.0f}' "
+                       f"x2='{160+148*math.cos(_a):.0f}' y2='{160+148*math.sin(_a):.0f}' stroke='#333' stroke-width='.7'/>")
+        _swarm_svg = (f"<svg viewBox='0 0 320 320' style='width:100%;max-width:340px;display:block;margin:auto'>"
+                      f"{_chords}{_swarm}{_ticks}<circle cx='160' cy='160' r='34' fill='#fff'/></svg>")
+        # 蒙地卡羅：勝率18.7%、平均賺+23.98%、平均賠-6.83%（期望值約-1.08%/筆），200路徑×100筆複利
+        _mrng = _rnd.Random(7); _paths = []
+        for _p in range(200):
+            _eq = 1.0; _path = [1.0]
+            for _t in range(100):
+                _eq *= 1 + (0.2398 if _mrng.random() < 0.187 else -0.0683)
+                _path.append(max(_eq, 0.001))
+            _paths.append(_path)
+        _med = [_stat.median(_paths[p][t] for p in range(200)) for t in range(101)]
+        _pos = sum(1 for _path in _paths if _path[-1] > 1)
+        def _xy(_path):
+            return " ".join(f"{8+i*6.24:.0f},{205-min(v,2.2)/2.2*190:.0f}" for i,v in enumerate(_path))
+        _mc_lines = "".join(f"<polyline points='{_xy(_paths[p])}' fill='none' stroke='#bbb' stroke-width='.6'/>"
+                            for p in range(0, 200, 3))
+        _mc_svg = (f"<svg viewBox='0 0 640 220' style='width:100%;display:block'>"
+                   f"<line x1='8' y1='{205-1/2.2*190:.0f}' x2='632' y2='{205-1/2.2*190:.0f}' stroke='#333' stroke-dasharray='4 3'/>"
+                   f"{_mc_lines}<polyline points='{_xy(_med)}' fill='none' stroke='#b3261e' stroke-width='2'/></svg>")
+        _html = f"""
+<style>
+.qd{{background:#fff;color:#111;font-family:ui-monospace,Menlo,Consolas,monospace;border:1px solid #111}}
+.qd *{{box-sizing:border-box}}
+.qd-head{{display:flex;flex-wrap:wrap;gap:0;border-bottom:1px solid #111;font-size:11px;letter-spacing:.08em}}
+.qd-head span{{padding:6px 10px;border-right:1px solid #ccc}}
+.qd-grid{{display:grid;grid-template-columns:1fr 1fr}}
+.qd-panel{{border-right:1px solid #ccc;border-bottom:1px solid #ccc;padding:10px;min-width:0}}
+.qd-title{{font-size:11px;letter-spacing:.14em;color:#444;border-bottom:1px solid #ddd;padding-bottom:5px;margin-bottom:8px}}
+.qd-big{{font-size:42px;font-weight:700;line-height:1.1}}
+.qd-red{{color:#b3261e}} .qd-green{{color:#1b7a43}}
+.qd-nums{{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;margin-top:6px}}
+.qd-nums b{{font-size:20px;display:block}}
+.qd table{{width:100%;border-collapse:collapse;font-size:12px}}
+.qd td,.qd th{{padding:5px 3px;border-bottom:1px solid #e3e3e3;text-align:right;white-space:nowrap}}
+.qd th{{font-size:10px;letter-spacing:.1em;color:#555}}
+.qd .qd-l{{text-align:left}}
+.qd-score{{color:#fff;font-weight:700;padding:2px 6px;border-radius:2px}}
+.qd-bar{{height:14px;background:#eee;position:relative;margin:4px 0 10px}}
+.qd-bar i{{position:absolute;left:0;top:0;bottom:0}}
+.qd-note{{font-size:11px;color:#555;line-height:1.6}}
+.qd-foot{{border-top:1px solid #111;padding:7px 10px;font-size:11px;letter-spacing:.06em;overflow-x:auto;white-space:nowrap}}
+@media(max-width:640px){{.qd-grid{{grid-template-columns:1fr}}.qd-big{{font-size:36px}}.qd table{{font-size:11px}}}}
+</style>
+<div class="qd">
+<div class="qd-head"><span><b>AI操盤室 • 量化儀表板</b></span><span>原型</span><span>非投資建議</span><span>不上實盤</span><span>資料 2026-12-18 收盤</span></div>
+<div class="qd-grid">
+<div class="qd-panel"><div class="qd-title">波段回測 v1 • 全市場</div>
+<div class="qd-big qd-red">-1.08%</div><div class="qd-note">淨期望值/筆 • <b class="qd-red">負期望・未證明有效</b></div>
+<div class="qd-nums"><span>交易筆數<b>6,057</b></span><span>勝率（扣成本）<b>18.7%</b></span><span>中位數<b>-5.64%</b></span></div>
+<div class="qd-note">訊號期間 2024-08-05 至 2026-12-10，上市+上櫃 1,960 檔。來源 Yahoo Finance 公開日K（非官方）。</div></div>
+<div class="qd-panel"><div class="qd-title">五條件回測 • 嚴格版</div>
+<div class="qd-big">+1.53%</div><div class="qd-note">扣成本期望值/次 • <b>未證明有效</b>（前後半段不穩）</div>
+<div class="qd-nums"><span>訊號<b>41</b></span><span>樣本<b>20 檔大型股</b></span><span>2330 單檔<b>僅 2 次</b></span></div>
+<div class="qd-note">樣本小、穩定性不足。下一步是擴大樣本與樣本外驗證，不是拿真錢試。</div></div>
+<div class="qd-panel"><div class="qd-title">掃描蜂群 • 示意圖</div>{_swarm_svg}
+<div class="qd-note">視覺化示意：節點代表全市場掃描股票，不是即時運算中的 AI 代理。</div></div>
+<div class="qd-panel"><div class="qd-title">出場原因 • 波段回測 v1</div>
+<div>停損出場 79%（4,789 筆）</div><div class="qd-bar"><i style="width:79%;background:#2e7d32"></i></div>
+<div>滿 60 日出場 15%（906 筆）</div><div class="qd-bar"><i style="width:15%;background:#757575"></i></div>
+<div>2N 止盈 6%（362 筆）</div><div class="qd-bar"><i style="width:6%;background:#d32f2f"></i></div>
+<div class="qd-note">大多數交易被停損，靠少數大賺（平均 +23.98%）撐平均。</div></div>
+</div>
+<div class="qd-panel" style="border-right:none"><div class="qd-title">決策評分表 • 2026-12-18 收盤 C 點符合 13 檔列前 10 • 僅觀察</div>
+<div style="overflow-x:auto"><table><tr><th>評分</th><th class="qd-l">代號 名稱</th><th>收盤</th><th>C</th><th>1N</th><th>離C</th><th>距1N</th><th>狀態</th></tr>{_ladder}</table></div>
+<div class="qd-note">評分為原型示意算法（離 C 越近分數越高），未經回測驗證，不可當買進依據。資料日期 2026-12-18 收盤，來源 Yahoo Finance 公開日K（非官方）；之後由每日掃描更新，本頁不假裝即時。僅觀察名單，非買賣建議。</div></div>
+<div class="qd-panel" style="border-right:none"><div class="qd-title">蒙地卡羅模擬 • 勝率 18.7% / 平均賺 +23.98% / 平均賠 -6.83%</div>
+{_mc_svg}
+<div class="qd-note">模擬 200 條路徑 × 100 筆複利（紅線為中位數路徑，中位終值 {(_med[-1]-1)*100:+.1f}%，正報酬路徑 {_pos}/200）。參數來自波段回測 v1，期望值約 -1.08%/筆；模擬結果多數向下，符合負期望。虛線為本金。</div></div>
+<div class="qd-panel" style="border-right:none"><div class="qd-title">研究紀錄 • LOG</div>
+<div class="qd-note">
+2026-12-18 全市場波段回測 v1 完成：6,057 筆、勝率 18.7%、淨期望值 -1.08%，判定負期望未證明有效。<br>
+2026-12-18 五條件嚴格版複核：41 訊號、扣成本 +1.53%/次，前後半段不穩，未證明有效。<br>
+2026-12-18 收盤 C 點掃描：符合 13 檔，列前 10 觀察（上表）。<br>
+下一步：改定義、擴大樣本、樣本外驗證；負期望策略不上實盤。</div></div>
+<div class="qd-foot">風控：單筆風險上限寫死 • 跌破 C 停損 • 樣本 &lt;30 不下結論 • 負期望不上實盤 • 不連券商不下單 • 僅供參考非投資建議</div>
+</div>
+"""
+        st.markdown(_html, unsafe_allow_html=True)
+        st.caption("資料來源與限制：回測與 C 點名單為 Yahoo Finance 公開日K（非官方，可能延遲或有誤），上市清單日期 2026-12-18、上櫃清單日期 2026-12-17。本頁為研究原型，不連接券商、不下單、不收個資；僅供參考，非投資建議。")
 
     if _ai_section == "AI解讀":
         st.subheader("AI解讀（規則式，免費）")
