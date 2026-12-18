@@ -349,8 +349,7 @@ def _rows_to_history(rows):
 def get_daily_history(code, months=14):  # 14個月≈285交易日，足夠MA240+顯示60根
     """日K：先平行探測上市/上櫃（最近 2 個月），確定市場後只平行抓該市場。
     舊版上櫃股先白打證交所 24 次，再循序抓櫃買 24 個月（每個月數秒）。"""
-    # 速度優先：Yahoo 一次請求拿 18 個月日K（官方要逐月抓 14 次且常逾時）；
-    # Yahoo 抓不到才退回證交所/櫃買中心官方逐月資料。法人/資券仍用官方。
+    # 台股日K優先證交所/櫃買中心官網逐月資料；官方抓不到才退回 Yahoo。
     if code.startswith("^") or code.isalpha() or code.upper() in ("BTC", "ETH", "SOL", "XRP", "DOGE", "PEPE"):  # 美股/加密貨幣
         try:
             _df = yf.Ticker(code + "-USD" if code.upper() in ("BTC", "ETH", "SOL", "XRP", "DOGE", "PEPE") else code).history(period="18mo", interval="1d",
@@ -374,15 +373,6 @@ def get_daily_history(code, months=14):  # 14個月≈285交易日，足夠MA240
             except Exception:
                 pass
         return None, pd.DataFrame()
-    for _suffix in (".TW", ".TWO"):
-        try:
-            _df = yf.Ticker(code + _suffix).history(
-                period="18mo", interval="1d", auto_adjust=False)
-            _df = _df.dropna(subset=["Close"])
-            if len(_df) >= 60:
-                return code + _suffix, _df
-        except Exception:
-            continue
     month_list = _month_list(months)
     probe_months = month_list[:2]
     with ThreadPoolExecutor(max_workers=8) as pool:
@@ -396,6 +386,15 @@ def get_daily_history(code, months=14):  # 14個月≈285交易日，足夠MA240
     elif any(n for n, _ in tpex_probe):
         market, seed = "TPEX", tpex_probe
     else:
+        for _suffix in (".TW", ".TWO"):
+            try:
+                _df = yf.Ticker(code + _suffix).history(
+                    period="18mo", interval="1d", auto_adjust=False)
+                _df = _df.dropna(subset=["Close"])
+                if len(_df) >= 60:
+                    return code + _suffix, _df
+            except Exception:
+                continue
         return None, pd.DataFrame()
     rows = [row for _, parsed in seed for row in parsed]
     rest = month_list[2:]
@@ -407,7 +406,18 @@ def get_daily_history(code, months=14):  # 14個月≈285交易日，足夠MA240
             ))
         rows += [row for _, parsed in results for row in parsed]
     suffix = ".TW" if market == "TWSE" else ".TWO"
-    return code + suffix, _rows_to_history(rows)
+    _hist=_rows_to_history(rows)
+    if len(_hist)>=60: return code + suffix, _hist
+    for _suffix in (".TW", ".TWO"):
+        try:
+            _df = yf.Ticker(code + _suffix).history(
+                period="18mo", interval="1d", auto_adjust=False)
+            _df = _df.dropna(subset=["Close"])
+            if len(_df) >= 60:
+                return code + _suffix, _df
+        except Exception:
+            continue
+    return (code+suffix,_hist) if len(_hist) else (None,pd.DataFrame())
 
 
 # =========================
@@ -1275,7 +1285,7 @@ if st.session_state.get("page_choice") == "個股概況":
           <div><div class="lab">昨收</div><div class="val">{_fp(prev_price)}</div></div>
           <div><div class="lab">最高</div><div class="val">{_fp(high_price)}</div></div>
           <div><div class="lab">最低</div><div class="val">{_fp(low_price)}</div></div>
-          <div><div class="lab">成交量（{"顆" if _is_crypto else "股" if _is_us else "張·Yahoo"}）</div><div class="val">{volume if _is_crypto else volume / 1000:,.0f}</div></div>
+          <div><div class="lab">成交量（{"顆" if _is_crypto else "股" if _is_us else "張·官網"}）</div><div class="val">{volume if _is_crypto else volume / 1000:,.0f}</div></div>
           <div><div class="lab">振幅</div><div class="val">{_amplitude:.2f}%</div></div>
           <div><div class="lab">離季線</div><div class="val">{_vs_ma60_text}</div></div>
           <div><div class="lab">{_market_label}・資料日期</div>
@@ -3463,7 +3473,7 @@ if page == "個股概況":
             "成交結果可能與試算不同。"
         )
         st.caption(
-            "資料來源：日K優先使用 Yahoo Finance，無法取得時使用證交所／櫃買中心公開資料；"
+            "資料來源：台股日K優先使用證交所／櫃買中心官網公開資料，無法取得時才用 Yahoo Finance；"
             "三大法人、融資融券、月營收與選股器為證交所／櫃買中心官方公開資料。"
             "週K、月K與分K為 Yahoo Finance。"
         )
