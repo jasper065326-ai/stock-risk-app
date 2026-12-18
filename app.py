@@ -3406,6 +3406,16 @@ if page == "AI操盤室":
             ["資料來源","Yahoo Finance 公開日K（非官方，可能延遲或有誤）；清單為 TWSE/TPEx 官方"],
         ],columns=["項目","數值"]),hide_index=True,width="stretch")
         st.caption("定義 v1（事前固定）：第一波漲15%到80%、回檔38%到78%不破A、現價在C上方0%到8%、站上EMA5、EMA(5,10,30,60)價差<10%、MACD OSC>0或連2日改善、20日均量≥300張；次日開盤進場，收盤破C停損，2N=C+2(B-A)止盈，最長60日。1N高度定義有歧義，本次用 B-A 版。")
+        st.subheader("v2 研究結論（2026-12-18，研究中、未證明有效）")
+        st.write("診斷：v1 負期望主因是 C 點猜底勝率太低——勝率 18.7%，賺賠比約 3.5 倍仍需 22.1% 才損益兩平；停損 79% 代表回檔還沒結束就進場，貼著 C 買勝率僅 12.6%，等離 C 5~8% 反而 22.2%。21 個單因子改法（放寬停損、降目標、量比過濾等）沒有一個翻正。")
+        st.dataframe(pd.DataFrame([
+            ["v2 過濾","第一段漲幅 25~60%＋回檔 45~65%＋均量≥1,000張"],
+            ["確認2日+過濾","824 筆、勝率 25.2%、期望值 +0.24%/筆（歷史回測）"],
+            ["突破B+過濾","351 筆、勝率 44.2%、期望值 +1.17%/筆（歷史回測）"],
+            ["證據等級","未證明有效：參數經全樣本挑選、歷史樣本外已污染，敏感度小改就翻正負"],
+            ["下一步","V2 模擬盤自 2026-12-18 累積真樣本外（目標100筆或3個月），見「量化儀表板」子分頁 V2 模擬盤面板"],
+        ],columns=["項目","數值"]),hide_index=True,width="stretch")
+        st.caption("模擬盤為研究用途，非實盤、不連券商、不下單；僅供參考，非投資建議。")
         st.subheader("2026-12-18 C點掃描（盤中 provisional，僅觀察）")
         st.dataframe(pd.DataFrame([
             ["5522","遠雄",63.3,59.6,68.9,78.2],["2069","運錩",23.5,22.2,32.55,42.9],
@@ -3469,6 +3479,47 @@ if page == "AI操盤室":
         _mc_svg = (f"<svg viewBox='0 0 640 220' style='width:100%;display:block'>"
                    f"<line x1='8' y1='{205-1/2.2*190:.0f}' x2='632' y2='{205-1/2.2*190:.0f}' stroke='#333' stroke-dasharray='4 3'/>"
                    f"{_mc_lines}<polyline points='{_xy(_med)}' fill='none' stroke='#b3261e' stroke-width='2'/></svg>")
+        # V2 模擬盤帳本（repo 根目錄 paper_trades.json，初始空帳本，不造假交易）
+        _paper = {"start_date": "2026-12-18", "open_positions": [], "closed_trades": [], "equity_curve": []}
+        try:
+            _paper = json.loads((Path(__file__).resolve().parent / "paper_trades.json").read_text(encoding="utf-8"))
+        except Exception:
+            pass
+        _p_open = _paper.get("open_positions", []); _p_closed = _paper.get("closed_trades", [])
+        _p_rets = [float(t.get("net_return_pct", 0)) for t in _p_closed]
+        if len(_p_closed) >= 30:
+            _p_stats = (f"勝率<b>{sum(1 for r in _p_rets if r > 0)/len(_p_rets)*100:.1f}%</b>　"
+                        f"期望值<b>{sum(_p_rets)/len(_p_rets):+.2f}%/筆</b>")
+        else:
+            _p_stats = "勝率/期望值<b>累積中（樣本&lt;30不下結論）</b>"
+        _eq_pts = [(e.get("date", ""), float(e.get("equity", 1.0))) for e in _paper.get("equity_curve", [])]
+        if len(_eq_pts) >= 2:
+            _lo = min(v for _, v in _eq_pts + [("", 1.0)]); _hi = max(v for _, v in _eq_pts + [("", 1.0)])
+            _span = max(_hi - _lo, 0.02)
+            _line = " ".join(f"{8+i*(624/max(len(_eq_pts)-1,1)):.0f},{105-(v-_lo)/_span*90:.0f}"
+                             for i, (_, v) in enumerate(_eq_pts))
+            _eq_svg = (f"<svg viewBox='0 0 640 120' style='width:100%;display:block'>"
+                       f"<line x1='8' y1='{105-(1.0-_lo)/_span*90:.0f}' x2='632' y2='{105-(1.0-_lo)/_span*90:.0f}' stroke='#333' stroke-dasharray='4 3'/>"
+                       f"<polyline points='{_line}' fill='none' stroke='#111' stroke-width='2'/></svg>"
+                       f"<div class='qd-note'>權益曲線（起始 1.0，虛線為基準；最新 {_eq_pts[-1][0]} = {_eq_pts[-1][1]:.4f}）</div>")
+        else:
+            _eq_svg = ("<svg viewBox='0 0 640 120' style='width:100%;display:block'>"
+                       "<line x1='8' y1='60' x2='632' y2='60' stroke='#333' stroke-dasharray='4 3'/></svg>"
+                       "<div class='qd-note'>權益曲線：尚無已平倉，僅起始基準線 1.0，不造假曲線。</div>")
+        _p_hold = "".join(
+            f"<tr><td class='qd-l'><b>{t.get('code','')}</b> {t.get('name','')}</td>"
+            f"<td>{t.get('entry_type','')}</td><td>{t.get('entry_date','')}</td>"
+            f"<td>{t.get('entry_price','')}</td><td>{t.get('stop_c','')}</td><td>{t.get('target_2n','')}</td></tr>"
+            for t in _p_open)
+        _p_hold_html = (f"<div style='overflow-x:auto'><table><tr><th class='qd-l'>持倉</th><th>進場類型</th>"
+                        f"<th>進場日</th><th>進場價</th><th>停損C</th><th>2N</th></tr>{_p_hold}</table></div>"
+                        if _p_open else "<div class='qd-note'>目前無持倉。</div>")
+        _paper_panel = f"""
+<div class="qd-panel" style="border-right:none"><div class="qd-title">V2 模擬盤 • PAPER • 研究中・未證明有效・非實盤</div>
+<div class="qd-nums"><span>起始日<b>{_paper.get('start_date','2026-12-18')}</b></span><span>已平倉<b>{len(_p_closed)} 筆</b></span><span>持倉<b>{len(_p_open)}</b></span><span>{_p_stats}</span></div>
+{_eq_svg}{_p_hold_html}
+<div class="qd-note">規則（固定，不改參數）：第一段漲幅 25~60%＋回檔 45~65%＋均量≥1,000張過濾；確認2日進場（歷史回測 824 筆、勝率 25.2%、期望值 +0.24%/筆）與突破B進場（351 筆、44.2%、+1.17%/筆）分開記帳；跌破C停損、2N止盈、滿60日出場、成本 0.585%。<b>未證明有效</b>：v2 參數經全樣本挑選，歷史樣本外已被污染；本模擬盤自 2026-12-18 起累積真樣本外，目標 100 筆已平倉或 3 個月。模擬非實盤、不連券商、不下單、非投資建議。帳本 paper_trades.json，每日收盤後依規則更新。</div></div>
+"""
         _html = f"""
 <style>
 .qd{{background:#fff;color:#111;font-family:ui-monospace,Menlo,Consolas,monospace;border:1px solid #111}}
@@ -3518,12 +3569,14 @@ if page == "AI操盤室":
 <div class="qd-panel" style="border-right:none"><div class="qd-title">蒙地卡羅模擬 • 勝率 18.7% / 平均賺 +23.98% / 平均賠 -6.83%</div>
 {_mc_svg}
 <div class="qd-note">模擬 200 條路徑 × 100 筆複利（紅線為中位數路徑，中位終值 {(_med[-1]-1)*100:+.1f}%，正報酬路徑 {_pos}/200）。參數來自波段回測 v1，期望值約 -1.08%/筆；模擬結果多數向下，符合負期望。虛線為本金。</div></div>
+{_paper_panel}
 <div class="qd-panel" style="border-right:none"><div class="qd-title">研究紀錄 • LOG</div>
 <div class="qd-note">
 2026-12-18 全市場波段回測 v1 完成：6,057 筆、勝率 18.7%、淨期望值 -1.08%，判定負期望未證明有效。<br>
 2026-12-18 五條件嚴格版複核：41 訊號、扣成本 +1.53%/次，前後半段不穩，未證明有效。<br>
 2026-12-18 收盤 C 點掃描：符合 13 檔，列前 10 觀察（上表）。<br>
-下一步：改定義、擴大樣本、樣本外驗證；負期望策略不上實盤。</div></div>
+2026-12-18 波段回測 v2 研究完成：診斷 v1 負期望主因是 C 點猜底勝率太低（18.7%，需 22.1% 才損益兩平）；v2 組合（過濾＋確認2日/突破B）歷史期望值 +0.24%/+1.17%，但參數經全樣本挑選、樣本外已污染，未證明有效。V2 模擬盤同日啟動累積真樣本外（上方面板）。<br>
+下一步：模擬盤累積 100 筆或 3 個月再評估；負期望策略不上實盤。</div></div>
 <div class="qd-foot">風控：單筆風險上限寫死 • 跌破 C 停損 • 樣本 &lt;30 不下結論 • 負期望不上實盤 • 不連券商不下單 • 僅供參考非投資建議</div>
 </div>
 """
