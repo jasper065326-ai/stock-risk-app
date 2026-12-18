@@ -3350,7 +3350,7 @@ if page == "AI操盤室":
 
 
     st.divider()
-    st.subheader("N字回測（買C賣D）")
+    st.subheader("波段回測")
     st.error("⚠️ 全市場回測結果：負期望、未證明有效。僅供研究參考，非投資建議，不可當成有效策略使用。")
     st.write("規則：跌深打底 A → 第一波 B → 回測頸線 C 不破進場 → 跌破 C 停損、到 2N 止盈。以下為固定定義 v1 的全市場歷史回測，數據不好看也照實顯示。")
     _nc=st.columns(2)
@@ -3361,7 +3361,7 @@ if page == "AI操盤室":
         marker_color=["#2e7d32","#d32f2f","#757575"],text=["79%（4,789筆）","6%（362筆）","15%（906筆）"],textposition="outside"))
     _nfig.update_layout(title="出場原因比例（%）：大多數被停損",height=300,margin=dict(l=10,r=10,t=40,b=10),yaxis=dict(range=[0,90]))
     st.plotly_chart(_nfig,width="stretch")
-    st.subheader("專業數據報表（N字回測 v1）")
+    st.subheader("專業數據報表（波段回測 v1）")
     st.dataframe(pd.DataFrame([
         ["訊號期間","2024-08-05 至 2026-12-10"],
         ["範圍","上市+上櫃 4碼普通股 1,960 檔，抓到 1,952 檔（99.6%）"],
