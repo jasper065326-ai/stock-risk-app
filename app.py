@@ -3349,6 +3349,23 @@ if page == "AI操盤室":
                 st.caption("策略衰退監測：若樣本外期望值轉負或連續虧損擴大，應暫停使用並重新研究，不因情緒改規則。")
 
 
+    if page=="AI操盤室" and st.button("大樣本掃描（20檔大型股）", width="stretch"):
+        _pool=["2330","2317","2454","2308","2382","2881","2882","2891","2412","2303","3711","2357","2395","3034","2886","2892","5880","2002","1301","1303"]
+        _all=[]
+        for _code in _pool:
+            _sym,_df2=get_daily_history(_code,months=14)
+            if _df2 is None or len(_df2)<80: continue
+            _c2=_df2["Close"]; _v2=_df2["Volume"]; _ma=_c2.rolling(20).mean(); _bw2=4*_c2.rolling(20).std()/_ma
+            _macd2=_c2.ewm(span=12,adjust=False).mean()-_c2.ewm(span=26,adjust=False).mean(); _hist2=_macd2-_macd2.ewm(span=9,adjust=False).mean()
+            _cond2=(_bw2<_bw2.rolling(60).quantile(_sq)) & (_v2>_v2.rolling(20).mean()*_volx) & (_hist2>_hist2.shift(1)) & (_c2>_ma) & (_c2>_c2.shift(1))
+            _fwd2=_c2.shift(-_hold)/_c2-1
+            for _dt,_rr in _fwd2[_cond2 & _fwd2.notna()].items(): _all.append([_code,str(_dt)[:10],round(_rr*100,2)])
+        if _all:
+            _adf=pd.DataFrame(_all,columns=["代號","日期","未來報酬%"]); _r2=_adf["未來報酬%"]/100
+            st.write(f"大樣本結果：{len(_pool)}檔、訊號{len(_adf)}次、勝率{(_r2>0).mean()*100:.1f}%、期望值{_r2.mean()*100:+.2f}%/次。")
+            st.dataframe(_adf.tail(50),hide_index=True,width="stretch")
+        else: st.info("大樣本無訊號，不放寬條件。")
+
 if page == "熱力圖":
     _heatmap()
     try:
