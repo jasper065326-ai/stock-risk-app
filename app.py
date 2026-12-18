@@ -105,7 +105,7 @@ _tc.title("J台股看盤")
 if _rc.button("🔄 重新整理"):
     st.cache_data.clear()
     st.rerun()
-_NAV_PAGES = ["大盤總覽", "熱力圖", "加密貨幣", "個股概況", "ETF專區", "技術分析", "量化研究", "遊戲區", "法人動態", "資券變化", "基本財報", "選股器", "資金管理", "模擬交易"]
+_NAV_PAGES = ["大盤總覽", "熱力圖", "加密貨幣", "個股概況", "ETF專區", "技術分析", "AI操盤室", "遊戲區", "法人動態", "資券變化", "基本財報", "選股器", "資金管理", "模擬交易"]
 _OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報"}
 if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
     st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
@@ -3299,7 +3299,7 @@ if page == "資金管理":
                     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
-if page == "量化研究":
+if page == "AI操盤室":
     st.header("J 量化研究引擎")
     st.caption("邏輯性・規律性・數據化・可驗證性・紀律性。歷史回測僅供研究，非投資建議，不保證未來獲利。")
     _qc = st.text_input("研究代號", value=st.session_state.get("stock_code","2330"), key="quant_code").strip().upper()
