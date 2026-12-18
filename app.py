@@ -105,7 +105,7 @@ _tc.title("J台股看盤")
 if _rc.button("🔄 重新整理"):
     st.cache_data.clear()
     st.rerun()
-_NAV_PAGES = ["大盤總覽", "熱力圖", "加密貨幣", "個股概況", "ETF專區", "技術分析", "遊戲區", "法人動態", "資券變化", "基本財報", "選股器", "資金管理", "模擬交易"]
+_NAV_PAGES = ["大盤總覽", "熱力圖", "加密貨幣", "個股概況", "ETF專區", "技術分析", "量化研究", "遊戲區", "法人動態", "資券變化", "基本財報", "選股器", "資金管理", "模擬交易"]
 _OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報"}
 if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
     st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
@@ -3297,6 +3297,41 @@ if page == "資金管理":
                     data=_buf.getvalue(),
                     file_name=f"J台股看盤_資金管理_{shown_code}.xlsx",
                     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+if page == "量化研究":
+    st.header("J 量化研究引擎")
+    st.caption("邏輯性・規律性・數據化・可驗證性・紀律性。歷史回測僅供研究，非投資建議，不保證未來獲利。")
+    _qc = st.text_input("研究代號", value=st.session_state.get("stock_code","2330"), key="quant_code").strip().upper()
+    _hold = st.selectbox("持有天數", [5,10,20], index=0, key="quant_hold")
+    if st.button("執行回測", width="stretch") or True:
+        _sym,_df = get_daily_history(_qc, months=14)
+        if _df is None or len(_df)<80:
+            st.warning("資料不足或暫時無法取得，不編造結果。")
+        else:
+            _d=_df.copy(); _c=_d["Close"]; _v=_d["Volume"]
+            _ma20=_c.rolling(20).mean(); _sd=_c.rolling(20).std()
+            _bw=(4*_sd/_ma20); _squeeze=_bw<_bw.rolling(60).quantile(0.3)
+            _ema12=_c.ewm(span=12,adjust=False).mean(); _ema26=_c.ewm(span=26,adjust=False).mean()
+            _macd=_ema12-_ema26; _sig=_macd.ewm(span=9,adjust=False).mean(); _hist=_macd-_sig
+            _cond=_squeeze & (_v>_v.rolling(20).mean()*1.5) & (_hist>_hist.shift(1)) & (_hist.shift(1)>_hist.shift(2)) & (_c>_ma20) & (_c>_c.shift(1))
+            _fwd=_c.shift(-_hold)/_c-1
+            _trades=pd.DataFrame({"日期":_d.index,"收盤":_c,"未來報酬%":_fwd*100})[_cond & _fwd.notna()]
+            st.caption(f"資料 {_d.index[0]:%Y-%m-%d} 至 {_d.index[-1]:%Y-%m-%d}，共 {len(_d)} 日；條件：布林收斂＋爆量1.5倍＋MACD柱連縮＋站上MA20＋收紅。")
+            if _trades.empty:
+                st.info("這段期間沒有同時符合五條件的訊號。沒有訊號也是結果，不放寬條件湊數。")
+            else:
+                _r=_trades["未來報酬%"]/100; _win=(_r>0).mean()*100
+                _eq=(1+_r).cumprod(); _dd=(_eq/_eq.cummax()-1).min()*100
+                _half=len(_trades)//2; _oos=_trades.iloc[_half:]["未來報酬%"] if _half else _trades["未來報酬%"]
+                import numpy as _np; _rng=_np.random.default_rng(42)
+                _mc=[_np.prod(1+_rng.choice(_r.values,size=len(_r),replace=True))-1 for _ in range(500)]
+                _cols=st.columns(4)
+                _cols[0].metric("訊號次數",len(_trades)); _cols[1].metric("勝率",f"{_win:.1f}%")
+                _cols[2].metric("期望值/次",f"{_r.mean()*100:+.2f}%"); _cols[3].metric("最大回撤",f"{_dd:.1f}%")
+                st.write(f"樣本外（後半段）平均報酬 {_oos.mean():+.2f}%，次數 {len(_oos)}。蒙地卡羅500次：中位總報酬 {_np.median(_mc)*100:+.1f}%，最差5% {_np.percentile(_mc,5)*100:+.1f}%。")
+                st.dataframe(_trades.tail(30),hide_index=True,width="stretch")
+                st.caption("策略衰退監測：若樣本外期望值轉負或連續虧損擴大，應暫停使用並重新研究，不因情緒改規則。")
 
 
 if page == "熱力圖":
