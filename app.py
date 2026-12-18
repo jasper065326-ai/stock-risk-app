@@ -677,7 +677,9 @@ def _stock_news(code, name):
         _date = (_item.findtext("pubDate") or "").strip()
         _src_el = _item.find("source")
         _src = (_src_el.text or "").strip() if _src_el is not None else ""
-        if _title and _link and (code in _title or name in _title):
+        _bad=("CMoney","爆料","同學會","論壇","PTT","Dcard","Mobile01")
+        _good=("中央社","經濟日報","工商時報","聯合新聞網","自由財經","自由時報","中時新聞網","中國時報","鉅亨","MoneyDJ","財訊","今周刊","商業周刊","天下雜誌","Reuters","Bloomberg","公開資訊觀測站")
+        if _title and _link and (code in _title or name in _title) and not any(b in _src or b in _title for b in _bad) and any(g in _src for g in _good):
             try:
                 from email.utils import parsedate_to_datetime as _pdt
                 _dt = _pdt(_date)
@@ -2039,12 +2041,12 @@ if page == "個股概況":
                 with st.spinner("查詢新聞…"):
                     _news = _stock_news(shown_code, display_name)
                 if not _news:
-                    st.info("新聞暫時無法取得，請稍後再試。")
+                    st.info("正規媒體新聞暫時無法取得；重大訊息請查公開資訊觀測站 https://mopsov.twse.com.tw/mops/web/index 。不以論壇貼文充數。")
                 else:
                     for _n in _news:
                         _meta = "・".join(x for x in (_n["source"], _n["date"][:25]) if x)
                         st.markdown(f"- [{_n['title']}]({_n['link']})" + (f"  \n  {_meta}" if _meta else ""))
-                    st.caption("新聞標題來自各媒體，點標題看原文；本站不轉載內文，內容以原媒體為準。")
+                    st.caption("新聞標題來自正規媒體（中央社/經濟日報/工商時報等），重大訊息以公開資訊觀測站為準，點標題看原文；本站不轉載內文，內容以原媒體為準。")
 
 
 def _recent_days(count=10):
