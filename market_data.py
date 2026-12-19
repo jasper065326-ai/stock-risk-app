@@ -27,6 +27,73 @@ INDUSTRY = {"01": "水泥", "02": "食品", "03": "塑膠", "04": "紡織", "05"
             "31": "其他電子", "32": "文化創意", "33": "農業科技", "34": "電子商務", "35": "綠能環保",
             "36": "數位雲端", "37": "運動休閒", "38": "居家生活"}
 MARKETS = ["上市", "上櫃", "興櫃"]
+
+
+# =========================
+# 先給舊資料、背景更新（stale-while-revalidate）
+# 一般快取過期時，下一個打開網頁的人要等重新抓完（櫃買中心從海外抓要數十秒）＝畫面空白。
+# 這裡改成：過期了先回上一份資料，同時在背景執行緒更新；只有這個行程第一次才需要等。
+# =========================
+import threading as _threading
+import time as _time
+
+_SWR = {}
+_SWR_LOCK = _threading.Lock()
+
+
+def swr(ttl, keep_if=None):
+    """keep_if(new, old) 為 True 時保留舊資料（例如新抓的比較不完整）。"""
+    def deco(fn):
+        def wrapper(*args):
+            key = (fn.__module__, fn.__name__) + tuple(args)
+            with _SWR_LOCK:
+                ent = _SWR.get(key)
+            if ent is None:
+                val = fn(*args)
+                with _SWR_LOCK:
+                    _SWR[key] = {"t": _time.time(), "v": val, "busy": False}
+                return val
+            if _time.time() - ent["t"] > ttl and not ent["busy"]:
+                ent["busy"] = True
+
+                def job():
+                    try:
+                        new = fn(*args)
+                        if not (keep_if and keep_if(new, ent["v"])):
+                            ent["v"] = new
+                    except Exception:  # noqa: BLE001
+                        pass
+                    finally:
+                        ent["t"] = _time.time()
+                        ent["busy"] = False
+                _threading.Thread(target=job, daemon=True).start()
+            return ent["v"]
+        wrapper.__wrapped__ = fn
+        return wrapper
+    return deco
+
+
+def expire_all():
+    """「🔄 更新」：全部標成過期，下一次讀取會在背景重抓，畫面先顯示目前的資料。"""
+    with _SWR_LOCK:
+        for ent in _SWR.values():
+            ent["t"] = 0
+
+
+def _market_worse(new, old):
+    """新抓的資料若少了某個市場（逾時），先保留舊的那份。"""
+    try:
+        n_new, n_old = new[1], old[1]
+        return any(n_new.get(k) is None and n_old.get(k) is not None for k in MARKETS)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _empty_worse(new, old):
+    try:
+        return len(new[0]) == 0 and len(old[0]) > 0
+    except Exception:  # noqa: BLE001
+        return False
 STOCK_RE = re.compile(r"^\d{4}$")
 ETF_RE = re.compile(r"^00\d{2,4}[A-Z]?$")
 
@@ -143,7 +210,7 @@ def parse_industry(rows, code_key, ind_key):
     return out
 
 
-@st.cache_data(ttl=86400, show_spinner=False)
+@swr(86400, keep_if=lambda new, old: len(new) < len(old) * 0.5)
 def industry_map():
     m = {}
     m.update(parse_industry(_get(ESB_INFO), "SecuritiesCompanyCode", "SecuritiesIndustryCode"))
@@ -152,7 +219,7 @@ def industry_map():
     return m
 
 
-@st.cache_data(ttl=300, show_spinner=False)
+@swr(600, keep_if=_market_worse)
 def full_market():
     """回傳 (DataFrame, {市場: 筆數或 None})。None＝這個市場這次抓不到。"""
     from concurrent.futures import ThreadPoolExecutor
@@ -404,7 +471,7 @@ US_UNIVERSE = [
 US_INDEX = [("^DJI", "道瓊"), ("^IXIC", "那斯達克"), ("^GSPC", "標普500"), ("^SOX", "費城半導體")]
 
 
-@st.cache_data(ttl=300, show_spinner=False)
+@swr(900, keep_if=_empty_worse)
 def us_market():
     """回傳 (個股 DataFrame, 指數 DataFrame)。抓不到就回兩個空表，不補假資料。"""
     try:

@@ -22,6 +22,7 @@ import pandas as pd
 import streamlit as st
 
 import backtest_engine as bt
+from market_data import swr as md_swr
 
 UNIVERSE = [
     # (代號, 名稱, 產業)：約 50 檔台股大型權值股（接近台灣 50 成分），抓不到的代號會自動略過
@@ -64,7 +65,7 @@ def default_meta():
                 sym={c: c + ".TW" for c, *_ in UNIVERSE}, market={c: "上市" for c, *_ in UNIVERSE}, source="內建")
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
+@md_swr(3600)
 def dynamic_universe(top_n: int = 70):
     """宇宙＝51 檔核心權值股＋今天上市/上櫃成交值最大的 top_n 檔（官方資料，每天自動換）。
     產業用證交所/櫃買中心的官方產業別。官方資料抓不到時退回內建 51 檔。"""
@@ -94,7 +95,7 @@ def dynamic_universe(top_n: int = 70):
     return meta
 
 
-@st.cache_data(ttl=900, show_spinner=False)
+@md_swr(1800, keep_if=lambda new, old: len(new) < len(old) * 0.8)
 def load_universe(symbols: tuple = (), period: str = "2y"):
     """一次批次下載宇宙＋0050。回傳 {代號: DataFrame}，抓不到的代號不放進來。"""
     import yfinance as yf
@@ -1132,3 +1133,23 @@ def render(name_lookup=None):
                    + "策略參數用預設值；要調參數或做最佳化，請到「量化回測」分頁。")
 
     _board()
+
+
+def _warm_up():
+    """網站一啟動就在背景先抓好資料，第一個打開首頁的人不用從零開始等。"""
+    try:
+        import market_data as md
+        md.full_market()
+        md.us_market()
+        meta = dynamic_universe()
+        load_universe(tuple(meta["sym"][c] for c in meta["core"]))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+try:
+    if st.runtime.exists():
+        import threading as _th
+        _th.Thread(target=_warm_up, daemon=True).start()
+except Exception:  # noqa: BLE001
+    pass

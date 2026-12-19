@@ -134,8 +134,13 @@ st.html(
 )
 _tc, _rc = st.columns([3, 1])
 _tc.title("J台股看盤")
-if _rc.button("🔄 更新", help="清除快取、重新抓最新資料"):
+if _rc.button("🔄 更新", help="重新抓最新資料（先顯示目前資料，背景更新）"):
     st.cache_data.clear()
+    try:
+        import market_data as _md_refresh
+        _md_refresh.expire_all()
+    except Exception:
+        pass
     st.rerun()
 # 導覽：6 個大分頁，每個大分頁底下有小分頁。程式內部仍用小分頁名稱（page_choice）判斷要顯示什麼，
 # 所以各頁原本的 `if page == "個股概況":` 都不用改；別處把 page_choice 設成某個小分頁，也會自動跳到對的大分頁。

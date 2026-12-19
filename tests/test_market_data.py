@@ -98,3 +98,42 @@ def test_treemap_by_market_has_three_levels():
     area = {m: sum(v for i, v in vals.items() if i.startswith(m + "/") and i.count("/") == 2) for m in ("上市", "上櫃", "興櫃")}
     tot = sum(area.values())
     assert abs(area["上市"] / tot - 0.5) < 1e-6 and abs(area["興櫃"] / tot - 0.2) < 1e-6
+
+
+def test_swr_returns_stale_then_refreshes_in_background():
+    import time
+    calls = []
+
+    @md.swr(0.05)
+    def f(x):
+        if calls:
+            time.sleep(0.15)  # 模擬慢的網路請求
+        calls.append(x)
+        return len(calls)
+
+    assert f(1) == 1                 # 第一次：同步計算
+    time.sleep(0.08)
+    assert f(1) == 1                 # 過期：先回舊值，背景更新
+    for _ in range(100):
+        if len(calls) == 2:
+            break
+        time.sleep(0.02)
+    time.sleep(0.02)
+    assert f(1) == 2                 # 背景更新完成後拿到新值
+
+
+def test_swr_keeps_old_when_new_is_worse():
+    import time
+    seq = iter([(pd.DataFrame({"a": [1]}), {"上市": 1, "上櫃": 1, "興櫃": 1}),
+                (pd.DataFrame({"a": [1]}), {"上市": 1, "上櫃": None, "興櫃": 1})])
+
+    @md.swr(0.01, keep_if=md._market_worse)
+    def g():
+        return next(seq)
+
+    first = g()
+    time.sleep(0.03)
+    g()
+    time.sleep(0.1)
+    assert g()[1]["上櫃"] == 1        # 新的少了上櫃 → 保留舊資料
+    assert first[1]["上櫃"] == 1
