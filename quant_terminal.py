@@ -15,6 +15,8 @@ import datetime as _dt
 import html as _html
 import json
 import math
+import threading as _threading
+import time as _time
 from pathlib import Path
 
 import numpy as np
@@ -440,13 +442,17 @@ def ring_svg(snap: pd.DataFrame, corr: pd.DataFrame, size=380, names=None):
         lx, ly = cx + (rr + 0) * math.cos(am), cy + (rr + 0) * math.sin(am)
         parts.append(f"<text x='{lx:.1f}' y='{ly:.1f}' class='qt-sec' text-anchor='middle' dominant-baseline='middle' "
                      f"transform='translate({math.cos(am) * 14:.1f},{math.sin(am) * 14:.1f})'>{s}</text>")
-    # 相關係數連線（真資料）
+    # 相關係數連線（真資料）：用 numpy 矩陣一次取上三角，
+    # 不要逐對 corr.loc（121 檔＝7,260 對，pandas 逐格存取是整頁最慢的一段）
     codes = list(pos)
     pairs = []
-    for i, a in enumerate(codes):
-        for b in codes[i + 1:]:
-            if a in corr.index and b in corr.columns and np.isfinite(corr.loc[a, b]) and corr.loc[a, b] >= 0.6:
-                pairs.append((corr.loc[a, b], a, b))
+    if len(codes) > 1 and corr is not None and not corr.empty:
+        mat = corr.reindex(index=codes, columns=codes).to_numpy(dtype=float)
+        iu = np.triu_indices(len(codes), 1)
+        vals = mat[iu]
+        keep = np.isfinite(vals) & (vals >= 0.6)
+        pairs = [(float(vals[k]), codes[i], codes[j])
+                 for k, (i, j) in enumerate(zip(iu[0], iu[1])) if keep[k]]
     pairs = sorted(pairs, reverse=True)[:160]  # 最多畫 160 條最強的連線
     for v, a, b in pairs:
                 if True:
@@ -724,19 +730,97 @@ def _col(x):
 MKT_COLOR = {"上市": "#1458a8", "上櫃": "#7b1fa2", "興櫃": "#b26a00", "自選": "#257de0"}
 
 
+# =========================
+# 重計算快取（只加速，不改任何數字或畫面）
+# 以前每切一次「分數階梯市場／焦點股票」，整頁都重算：121 檔因子排名＋
+# 121 檔各跑一次策略回測＋蒙地卡羅。這些結果只跟行情資料（和策略）有關，
+# 跟切換的市場/焦點無關，所以用行情指紋當 key 快取，資料變了指紋就變。
+# =========================
+_PARTS_CACHES = {"panel": {}, "portfolio": {}}
+_PARTS_LOCKS = {}
+_PARTS_LOCK = _threading.Lock()
+_PARTS_TTL = 1800  # 跟 load_universe 的 SWR 週期一致；指紋相同才會命中
+_PARTS_MAX = 4     # 每種最多留 4 份，避免記憶體一直長
+
+
+def _prices_key(prices, meta):
+    items = []
+    for c in sorted(prices):
+        df = prices[c]
+        if len(df):
+            items.append((c, len(df), str(df.index[0]), str(df.index[-1]),
+                          round(float(np.nansum(df["Close"].to_numpy(dtype=float))), 4),
+                          round(float(np.nansum(df["Volume"].to_numpy(dtype=float))), 2),
+                          round(float(df["Close"].iloc[-1]), 6)))
+        else:
+            items.append((c, 0))
+    core = tuple(meta["core"])
+    meta_key = (core,
+                tuple(meta["names"].get(c, c) for c in core),
+                tuple(meta["sectors"].get(c, "") for c in core),
+                tuple(meta.get("market", {}).get(c, "") for c in core))
+    return (tuple(items), meta_key)
+
+
+def _cached_parts(kind, key, compute):
+    cache = _PARTS_CACHES[kind]
+    with _PARTS_LOCK:
+        ent = cache.get(key)
+        if ent is not None and _time.time() - ent[0] <= _PARTS_TTL:
+            return ent[1]
+        lock = _PARTS_LOCKS.setdefault((kind, key), _threading.Lock())
+    # single-flight：暖機和使用者同時要同一份時只算一次，其他人等同一份
+    with lock:
+        with _PARTS_LOCK:
+            ent = cache.get(key)
+            if ent is not None and _time.time() - ent[0] <= _PARTS_TTL:
+                return ent[1]
+        try:
+            val = compute()
+        except Exception:
+            with _PARTS_LOCK:
+                _PARTS_LOCKS.pop((kind, key), None)
+            raise
+        with _PARTS_LOCK:
+            cache[key] = (_time.time(), val)
+            while len(cache) > _PARTS_MAX:
+                cache.pop(next(iter(cache)))
+            _PARTS_LOCKS.pop((kind, key), None)
+        return val
+
+
+def _panel_parts(prices, meta, extra_names, base_key=None):
+    """因子面板＋快照＋相關＋寬度＋市場狀態（只跟行情有關）。"""
+    def compute():
+        panel = factor_panel(prices, meta["core"])
+        snap = snapshot(prices, panel, extra_names, meta)
+        corr = correlations(panel)
+        br = breadth(panel)
+        reg, reg_col = regime(prices, br)
+        return panel, snap, corr, br, reg, reg_col
+    key = (base_key or _prices_key(prices, meta), tuple(sorted(extra_names.items())))
+    return _cached_parts("panel", key, compute)
+
+
+def _portfolio_parts(prices, meta, strategy, params, base_key=None):
+    """組合回測＋蒙地卡羅（只跟行情和策略有關，跟焦點/階梯市場無關）。"""
+    def compute():
+        res, bench_eq, m = portfolio_backtest(prices, strategy, params, core=meta["core"])
+        trades = res["trades"]
+        mc = monte_carlo(trades["報酬率%"]) if len(trades) else None
+        return res, bench_eq, m, mc
+    key = (base_key or _prices_key(prices, meta), strategy, tuple(sorted(params.items())))
+    return _cached_parts("portfolio", key, compute)
+
+
 def build_html(prices, strategy, params, focus, paper=None, now=None, extra_names=None, meta=None,
                market=None, ladder_market="全部", us=None, us_idx=None, market_status=None):
     extra_names = extra_names or {}
     meta = meta or default_meta()
     NAMES_ = {**meta["names"], **extra_names}
-    panel = factor_panel(prices, meta["core"])
-    snap = snapshot(prices, panel, extra_names, meta)
-    corr = correlations(panel)
-    br = breadth(panel)
-    reg, reg_col = regime(prices, br)
-    res, bench_eq, m = portfolio_backtest(prices, strategy, params, core=meta["core"])
-    trades = res["trades"]
-    mc = monte_carlo(trades["報酬率%"]) if len(trades) else None
+    _base_key = _prices_key(prices, meta)  # 指紋只算一次，兩份快取共用
+    panel, snap, corr, br, reg, reg_col = _panel_parts(prices, meta, extra_names, _base_key)
+    res, bench_eq, m, mc = _portfolio_parts(prices, meta, strategy, params, _base_key)
     date = snap.attrs["date"]
     now = now or pd.Timestamp.now(tz="Asia/Taipei")
     esc = _html.escape
@@ -1105,12 +1189,25 @@ def render(name_lookup=None):
 
     @st.fragment(run_every=60 if live else None)
     def _board():
+        # 三份資料互不相依，平行抓：冷啟動等最慢的那一份就好，不用三段時間相加。
+        # 抓取函式都是 SWR 快取，暖機正在抓時會共用同一份（single-flight），不重複打。
+        import market_data as md
+        from concurrent.futures import ThreadPoolExecutor
         with st.spinner(f"下載 {len(meta['core'])} 檔日K、計算因子與回測…（第一次約需 20～40 秒）"):
-            try:
-                prices = dict(load_universe(tuple(meta["sym"][c] for c in meta["core"])))
-            except Exception as e:  # noqa: BLE001
-                prices = {}
-                st.caption(f"下載失敗：{type(e).__name__}")
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                f_prices = pool.submit(load_universe, tuple(meta["sym"][c] for c in meta["core"]))
+                f_market = pool.submit(md.full_market)
+                f_us = pool.submit(md.us_market)
+                try:
+                    prices = dict(f_prices.result())
+                except Exception as e:  # noqa: BLE001
+                    prices = {}
+                    st.caption(f"下載失敗：{type(e).__name__}")
+                try:
+                    market, market_status = f_market.result()
+                    us, us_idx = f_us.result()
+                except Exception:  # noqa: BLE001
+                    market, us, us_idx, market_status = None, None, None, None
         if len(prices) < 10:
             st.error("行情資料暫時抓不到（Yahoo Finance），本頁不顯示假資料。請稍後按右上角「更新」。")
             return
@@ -1118,12 +1215,6 @@ def render(name_lookup=None):
             got = load_symbol(e)
             if got:
                 prices[got[0]] = got[2]
-        try:
-            import market_data as md
-            market, market_status = md.full_market()
-            us, us_idx = md.us_market()
-        except Exception:  # noqa: BLE001
-            market, us, us_idx, market_status = None, None, None, None
         html, _ = build_html(prices, strategy, params, focus, paper=_load_paper(),
                              extra_names={e: name_lookup.get(e, e) for e in extras}, meta=meta, market=market,
                              ladder_market=ladder_market, us=us, us_idx=us_idx, market_status=market_status)
@@ -1136,13 +1227,29 @@ def render(name_lookup=None):
 
 
 def _warm_up():
-    """網站一啟動就在背景先抓好資料，第一個打開首頁的人不用從零開始等。"""
+    """網站一啟動就在背景先抓好資料，第一個打開首頁的人不用從零開始等。
+
+    順序照首頁實際需要的先後：全市場 → 宇宙 → 日K → 預算因子與預設策略回測；
+    美股跟這條鏈無關，另開執行緒平行抓，不擋在日K前面。
+    """
     try:
         import market_data as md
+        _threading.Thread(target=lambda: _quiet(md.us_market), daemon=True).start()
         md.full_market()
-        md.us_market()
         meta = dynamic_universe()
-        load_universe(tuple(meta["sym"][c] for c in meta["core"]))
+        prices = load_universe(tuple(meta["sym"][c] for c in meta["core"]))
+        if len(prices) >= 10:
+            _panel_parts(prices, meta, {})
+            _name = next(n for n in bt.STRATEGIES if n != "買進持有")
+            _params = {k: d for k, _, d, *_ in bt.STRATEGIES[_name]["params"]}
+            _portfolio_parts(prices, meta, _name, _params)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _quiet(fn):
+    try:
+        fn()
     except Exception:  # noqa: BLE001
         pass
 

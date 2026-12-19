@@ -137,3 +137,25 @@ def test_swr_keeps_old_when_new_is_worse():
     time.sleep(0.1)
     assert g()[1]["上櫃"] == 1        # 新的少了上櫃 → 保留舊資料
     assert first[1]["上櫃"] == 1
+
+
+def test_swr_first_load_is_single_flight():
+    # 背景暖機和第一個使用者同時要同一份資料時，只抓一次
+    import threading
+    import time
+    calls = []
+
+    @md.swr(60)
+    def slow(x):
+        calls.append(x)
+        time.sleep(0.2)
+        return len(calls)
+
+    out = []
+    threads = [threading.Thread(target=lambda: out.append(slow(1))) for _ in range(5)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert calls == [1]
+    assert out == [1] * 5

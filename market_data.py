@@ -39,23 +39,41 @@ import time as _time
 
 _SWR = {}
 _SWR_LOCK = _threading.Lock()
+_SWR_KEY_LOCKS = {}
+
+
+def _swr_key_lock(key):
+    with _SWR_LOCK:
+        return _SWR_KEY_LOCKS.setdefault(key, _threading.Lock())
 
 
 def swr(ttl, keep_if=None):
-    """keep_if(new, old) 為 True 時保留舊資料（例如新抓的比較不完整）。"""
+    """keep_if(new, old) 為 True 時保留舊資料（例如新抓的比較不完整）。
+
+    第一次抓取用 per-key 鎖做 single-flight：背景暖機和第一個使用者同時要同一份
+    資料時，只抓一次、其他人等同一份結果，不重複打官方/Yahoo（重複抓只會更慢）。
+    """
     def deco(fn):
         def wrapper(*args):
             key = (fn.__module__, fn.__name__) + tuple(args)
             with _SWR_LOCK:
                 ent = _SWR.get(key)
             if ent is None:
-                val = fn(*args)
-                with _SWR_LOCK:
-                    _SWR[key] = {"t": _time.time(), "v": val, "busy": False}
-                return val
-            if _time.time() - ent["t"] > ttl and not ent["busy"]:
-                ent["busy"] = True
-
+                with _swr_key_lock(key):
+                    with _SWR_LOCK:
+                        ent = _SWR.get(key)
+                    if ent is None:
+                        val = fn(*args)
+                        ent = {"t": _time.time(), "v": val, "busy": False}
+                        with _SWR_LOCK:
+                            _SWR[key] = ent
+                        return val
+            # 過期：先回舊值，背景更新（busy 旗標在鎖內設定，避免同時開兩個更新執行緒）
+            with _SWR_LOCK:
+                stale = _time.time() - ent["t"] > ttl and not ent["busy"]
+                if stale:
+                    ent["busy"] = True
+            if stale:
                 def job():
                     try:
                         new = fn(*args)
@@ -212,10 +230,16 @@ def parse_industry(rows, code_key, ind_key):
 
 @swr(86400, keep_if=lambda new, old: len(new) < len(old) * 0.5)
 def industry_map():
+    # 三個官方來源平行抓（以前依序抓，冷啟動要等三段時間相加）
+    from concurrent.futures import ThreadPoolExecutor
+    jobs = [(ESB_INFO, "SecuritiesCompanyCode"), (TPEX_INFO, "SecuritiesCompanyCode"),
+            (TWSE_INFO, "公司代號")]
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        got = list(pool.map(lambda j: parse_industry(_get(j[0]), j[1], "SecuritiesIndustryCode"
+                                                     if j[1] != "公司代號" else "產業別"), jobs))
     m = {}
-    m.update(parse_industry(_get(ESB_INFO), "SecuritiesCompanyCode", "SecuritiesIndustryCode"))
-    m.update(parse_industry(_get(TPEX_INFO), "SecuritiesCompanyCode", "SecuritiesIndustryCode"))
-    m.update(parse_industry(_get(TWSE_INFO), "公司代號", "產業別"))
+    for part in got:  # 合併順序與以前相同：興櫃 → 上櫃 → 上市
+        m.update(part)
     return m
 
 
@@ -223,13 +247,15 @@ def industry_map():
 def full_market():
     """回傳 (DataFrame, {市場: 筆數或 None})。None＝這個市場這次抓不到。"""
     from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    # 產業別跟三個市場行情平行抓，不等行情抓完才開始
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        f_ind = pool.submit(industry_map)
         f = {k: pool.submit(_get, u) for k, u in (("上市", TWSE_DAY), ("上櫃", TPEX_DAY), ("興櫃", ESB_DAY))}
         raw = {k: v.result() for k, v in f.items()}
+        ind = f_ind.result()
     rows = parse_listed(raw["上市"]) + parse_otc(raw["上櫃"]) + parse_esb(raw["興櫃"])
     df = pd.DataFrame(rows, columns=["代號", "名稱", "市場", "類型", "收盤", "漲跌", "漲跌幅", "成交量", "成交值"])
     df = df.drop_duplicates("代號", keep="first")
-    ind = industry_map()
     df["產業"] = np.where(df["類型"] == "ETF", "ETF", df["代號"].map(ind).fillna("其他"))
     status = {k: (int((df["市場"] == k).sum()) if raw[k] is not None else None) for k in MARKETS}
     urls = {"上市": TWSE_DAY, "上櫃": TPEX_DAY, "興櫃": ESB_DAY}

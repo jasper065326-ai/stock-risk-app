@@ -91,3 +91,28 @@ def test_find_partial_and_code():
 
 def test_find_treats_regex_chars_literally():
     assert qt.find_stocks("(", _table()).empty
+
+
+def test_build_html_switching_reuses_heavy_parts(monkeypatch):
+    # 切分數階梯市場/焦點只換顯示，不重算因子與組合回測（速度修復，數字不變）
+    prices = {c: df.assign(Open=df["Open"] * 1.37, High=df["High"] * 1.37,
+                           Low=df["Low"] * 1.37, Close=df["Close"] * 1.37)
+              for c, df in fake_prices().items()}
+    counts = {"factor": 0, "portfolio": 0}
+    real_factor, real_portfolio = qt.factor_panel, qt.portfolio_backtest
+
+    def counting_factor(*a, **k):
+        counts["factor"] += 1
+        return real_factor(*a, **k)
+
+    def counting_portfolio(*a, **k):
+        counts["portfolio"] += 1
+        return real_portfolio(*a, **k)
+
+    monkeypatch.setattr(qt, "factor_panel", counting_factor)
+    monkeypatch.setattr(qt, "portfolio_backtest", counting_portfolio)
+    html1, _ = qt.build_html(prices, "均線交叉", {"fast": 20, "slow": 60}, "2330")
+    html2, _ = qt.build_html(prices, "均線交叉", {"fast": 20, "slow": 60}, "2317",
+                             ladder_market="上櫃")
+    assert counts == {"factor": 1, "portfolio": 1}
+    assert "分數階梯" in html1 and "分數階梯" in html2
