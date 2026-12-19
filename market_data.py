@@ -309,7 +309,7 @@ def heatmap_block(key="hm", n_default=60, markets_default="全部", show_control
     st.caption(f"顯示 {len(d)} 檔（{mkt}{'、含 ETF' if etf else ''}）。"
                + ("先分上市／上櫃／興櫃，再依產業分組；三個市場分別取 50%／30%／20% 的檔數與面積，市場內方塊大小＝成交值。" if mkt == "全部"
                   else "美股約 100 檔大型股，依產業分組，成交值＝收盤價×成交股數（美元）。" if mkt == "美股" else "依產業分組。")
-               + "方塊大小＝成交值，紅漲綠跌。"
+               + ("" if mkt == "全部" else "方塊大小＝成交值，") + "紅漲綠跌。"
                "點產業方塊可放大，點上方路徑可返回。來源：證交所、櫃買中心公開資料；"
                "興櫃以最新成交價對前一日均價計算。"
                + (f"　⚠️ {'、'.join(miss)} 這次抓不到，未顯示（{'；'.join(f'{k}：{v}' for k, v in status.get('_errors', {}).items() if v)}）。"
