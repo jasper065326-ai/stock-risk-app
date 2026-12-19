@@ -38,7 +38,7 @@ def test_login_switch_removed_and_secrets_are_checked():
 def test_no_duplicate_quote():
     # 個股報價卡只出現一次（ETF 有自己的報價卡）
     assert src.count('aria-label="最後資料報價"') == 1
-    assert src.count('aria-label="ETF報價"') == 1
+    # ETF 於 12/14 之後改版成「ETF專區」（分類列表＋熱力圖＋X光），不再有獨立 ETF 報價卡
 
 def test_key_sections():
     for s in ["五檔報價","盤中走勢","累計漲跌","現金流量表","資產負債表","費波那契回撤","型態健檢"]:
@@ -109,8 +109,12 @@ def test_paper_multiplier_logic():
 def test_policy_and_disclaimer_on_every_page():
     start = src.index('# 說明與政策：每一頁都顯示')
     block = src[start:]
-    # 政策區塊不在任何 page 條件之內（頂層程式）
-    assert '\nwith st.expander("說明與政策' in block.replace("\r\n", "\n")
+    # 政策寫成函式，頁尾在頂層呼叫（不在任何 page 條件內）；提早 st.stop() 的頁面也要先呼叫
+    norm = src.replace("\r\n", "\n")
+    assert "\ndef _policy_footer():" in norm
+    assert norm.rstrip().endswith("_policy_footer()")
+    assert norm.count("_policy_footer()\n    st.stop()") == 2
+    assert 'with st.expander("說明與政策' in block
     for s in ["不構成投資建議", "隱私權政策", "Cookie 政策", "OKX", "Google News",
               "境外", "GitHub Issues", "保存到你刪除"]:
         assert s in block, s
