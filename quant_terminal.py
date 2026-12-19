@@ -61,7 +61,7 @@ BLUE = "#257de0"
 
 def default_meta():
     return dict(core=[c for c, *_ in UNIVERSE], names=dict(NAMES), sectors=dict(SECTOR),
-                sym={c: c + ".TW" for c, *_ in UNIVERSE}, source="內建")
+                sym={c: c + ".TW" for c, *_ in UNIVERSE}, market={c: "上市" for c, *_ in UNIVERSE}, source="內建")
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -81,6 +81,7 @@ def dynamic_universe(top_n: int = 70):
     for c in meta["core"]:
         meta["sectors"][c] = ind.get(c, meta["sectors"][c])
         meta["sym"][c] = c + (".TWO" if mk.get(c) == "上櫃" else ".TW")
+        meta["market"][c] = mk.get(c, "上市")
     pool = df[(df["類型"] == "股票") & (df["市場"].isin(["上市", "上櫃"])) & (~df["代號"].isin(meta["core"]))]
     for _, r in pool.nlargest(top_n, "成交值").iterrows():
         c = r["代號"]
@@ -88,6 +89,7 @@ def dynamic_universe(top_n: int = 70):
         meta["names"][c] = r["名稱"]
         meta["sectors"][c] = r["產業"]
         meta["sym"][c] = c + (".TWO" if r["市場"] == "上櫃" else ".TW")
+        meta["market"][c] = r["市場"]
     meta["source"] = f"官方成交值前 {top_n}＋核心 {len(UNIVERSE)}"
     return meta
 
@@ -258,7 +260,8 @@ def snapshot(prices: dict, panel: dict, extra_names=None, meta=None) -> pd.DataF
         rows.append(dict(
             代號=c, 名稱=names.get(c) or extra_names.get(c, c),
             產業=sectors.get(c, "自選") if c in core else "自選",
-            搜尋=c not in core, 收盤=float(s.iloc[-1]), 漲跌=chg,
+            搜尋=c not in core, 市場=meta.get("market", {}).get(c, "自選") if c in core else "自選",
+            收盤=float(s.iloc[-1]), 漲跌=chg,
             總分=sc, 趨勢=panel["趨勢"][c].iloc[-1], 動能=panel["動能"][c].iloc[-1],
             量能=panel["量能"][c].iloc[-1], 低波動=panel["低波動"][c].iloc[-1],
             站上月線=bool(s.iloc[-1] > ma20), 成交值=turnover, 走勢=s.tail(30).to_numpy(),
@@ -717,8 +720,11 @@ def _col(x):
     return RED if x is not None and np.isfinite(x) and x > 0 else GREEN if x is not None and np.isfinite(x) and x < 0 else INK
 
 
+MKT_COLOR = {"上市": "#1458a8", "上櫃": "#7b1fa2", "興櫃": "#b26a00", "自選": "#257de0"}
+
+
 def build_html(prices, strategy, params, focus, paper=None, now=None, extra_names=None, meta=None,
-               market=None):
+               market=None, ladder_market="全部", us=None, us_idx=None):
     extra_names = extra_names or {}
     meta = meta or default_meta()
     NAMES_ = {**meta["names"], **extra_names}
@@ -774,19 +780,21 @@ def build_html(prices, strategy, params, focus, paper=None, now=None, extra_name
 
     # --- 分數階梯 ---
     rows = []
-    for _, r in snap.iterrows():
+    lsnap = snap if ladder_market == "全部" else snap[snap["市場"].isin([ladder_market, "自選"])]
+    for _, r in lsnap.iterrows():
         sc = r["總分"]
         bg = GREEN if r["狀態"] == "進場候選" else "#b26a00" if r["狀態"] == "觀察" else RED
         stc = {"進場候選": GREEN, "觀察": "#b26a00", "略過": RED}.get(r["狀態"], MUTED)
         rows.append(
             f"<tr><td class='l'><span class='qt-score' style='background:{bg}'>{sc:.0f}</span></td>"
             f"<td class='l'><b>{esc(str(r['名稱']))}</b> <span style='color:#888'>{esc(str(r['代號']))}</span>"
-            f"{SEARCH_TAG if r['搜尋'] else ''}</td>"
+            f" <span class='qt-tag' style='color:{MKT_COLOR.get(r['市場'], MUTED)};border-color:{MKT_COLOR.get(r['市場'], MUTED)}'>"
+            f"{'搜尋' if r['搜尋'] else r['市場']}</span></td>"
             f"<td>{factor_bars(r)}</td><td class='qt-hide-m'>{spark(r['走勢'])}</td>"
             f"<td>{r['收盤']:,.2f}</td><td style='color:{_col(r['漲跌'])}'>{_pct(r['漲跌'], 2)}</td>"
             f"<td><span class='qt-st' style='color:{stc}'>{r['狀態']}</span></td></tr>")
     ladder = (f"<div class='qt-p qt-s12'><div class='qt-h'><span>◆ 分數階梯 · SCORE LADDER</span>"
-              f"<em>四因子 趨勢/動能/量能/低波動・共 {len(snap)} 檔，可上下捲動</em></div><div class='qt-scroll qt-tall'><table>"
+              f"<em>{ladder_market}・{len(lsnap)} 檔（上市 {int((snap['市場'] == '上市').sum())}／上櫃 {int((snap['市場'] == '上櫃').sum())}）・可上下捲動</em></div><div class='qt-scroll qt-tall'><table>"
               f"<tr><th class='l'>分數</th><th class='l'>標的</th><th>因子</th><th class='qt-hide-m'>30 日</th>"
               f"<th>收盤</th><th>今日</th><th>狀態</th></tr>{''.join(rows)}</table></div>"
               f"<div class='qt-note'>分數＝當天跟其他標的比的百分位：趨勢（離季線）35%、動能（60 日漲幅）30%、"
@@ -883,25 +891,35 @@ def build_html(prices, strategy, params, focus, paper=None, now=None, extra_name
     # --- 全市場（上市/上櫃/興櫃）＋產業熱度 ---
     mkt_html = ""
     heat_ind = ""
+    esb_html = ""
     if market is not None and len(market):
         import market_data as md
         sm = md.summary(market)
+        usum = md.us_summary(us)
+        if usum:
+            sm = pd.concat([sm, pd.DataFrame([usum])], ignore_index=True)
         bars = []
         for _, r in sm.iterrows():
             n = max(r["家數"], 1)
             bars.append(
                 f"<div class='qt-mk'><div class='qt-mk-h'><b>{r['市場']}</b><span>{r['家數']:,} 檔</span>"
-                f"<span>成交值 <b>{r['成交值億']:,.0f}</b> 億</span></div>"
+                f"<span>成交值 <b>{r['成交值億']:,.0f}</b> {'億美元' if r['市場'] == '美股' else '億'}</span></div>"
                 f"<div class='qt-ud' style='height:14px' title='上漲 {r['上漲']}・平盤 {r['平盤']}・下跌 {r['下跌']}'>"
                 f"<i class='qt-gx' style='flex:{r['上漲']};background:{RED}'></i><i class='qt-gx' style='flex:{r['平盤']};background:#ccc'></i>"
                 f"<i class='qt-gx' style='flex:{r['下跌']};background:{GREEN}'></i></div>"
                 f"<div class='qt-mk-f'><span style='color:{RED}'>漲 {r['上漲']}（{r['上漲'] / n * 100:.0f}%）</span>"
                 f"<span>平 {r['平盤']}</span><span style='color:{GREEN}'>跌 {r['下跌']}（{r['下跌'] / n * 100:.0f}%）</span>"
-                + (f"<span>漲停 {r['漲停']}・跌停 {r['跌停']}</span>" if r["市場"] != "興櫃" else "<span>無漲跌幅限制</span>")
+                + (f"<span>漲停 {r['漲停']}・跌停 {r['跌停']}</span>" if r["市場"] in ("上市", "上櫃")
+                   else "<span>無漲跌幅限制</span>" if r["市場"] == "興櫃" else "<span>約 100 檔大型股</span>")
                 + "</div></div>")
         tot = int(sm["家數"].sum())
-        mkt_html = (f"<div class='qt-p qt-s7'><div class='qt-h'><span>◆ 全市場 · 上市／上櫃／興櫃</span>"
-                    f"<em>{tot:,} 檔股票（不含 ETF）</em></div>{''.join(bars)}"
+        idx_html = ""
+        if us_idx is not None and len(us_idx):
+            idx_html = "<div class='qt-kv' style='grid-template-columns:repeat(4,minmax(0,1fr));margin:2px 0 8px'>" + "".join(
+                f"<div>{r['名稱']}<b style='color:{_col(r['漲跌幅'])}'>{r['漲跌幅']:+.2f}%</b>"
+                f"<span style='font-size:10px;color:#888'>{r['收盤']:,.0f}</span></div>" for _, r in us_idx.iterrows()) + "</div>"
+        mkt_html = (f"<div class='qt-p qt-s7'><div class='qt-h'><span>◆ 全市場 · 上市／上櫃／興櫃／美股</span>"
+                    f"<em>{tot:,} 檔股票（不含 ETF）</em></div>{idx_html}{''.join(bars)}"
                     "<div class='qt-note'>證交所、櫃買中心當日公開行情。興櫃以最新成交價對前一日均價計算，成交值為均價×股數估算。</div></div>")
         ih = md.industry_heat(market).head(24)
         tiles = []
@@ -913,6 +931,17 @@ def build_html(prices, strategy, params, focus, paper=None, now=None, extra_name
             tiles.append(f"<div class='qt-tile' style='background:{bg};color:{fg}' title='{ind}：{int(r['家數'])} 檔，"
                          f"上漲比例 {r['上漲比例']:.0f}%，成交值 {r['成交值億']:,.0f} 億'>"
                          f"<b>{ind}</b><span>{v:+.2f}%</span><em>{int(r['家數'])} 檔・{r['成交值億']:,.0f} 億</em></div>")
+        esb = market[(market["市場"] == "興櫃") & (market["類型"] == "股票")].nlargest(10, "成交值")
+        esb_rows = "".join(
+            f"<tr><td class='l'><b>{esc(str(r['名稱']))}</b> <span style='color:#888'>{r['代號']}</span></td>"
+            f"<td class='l' style='color:#888'>{esc(str(r['產業']))}</td><td>{r['收盤']:,.2f}</td>"
+            f"<td style='color:{_col(r['漲跌幅'])}'>{r['漲跌幅']:+.2f}%</td><td>{r['成交值'] / 1e8:,.2f}</td></tr>"
+            for _, r in esb.iterrows())
+        esb_html = (f"<div class='qt-p qt-s5'><div class='qt-h'><span>◆ 興櫃熱門 · 成交值前 10</span>"
+                    f"<span class='qt-tag' style='color:{MKT_COLOR['興櫃']};border-color:{MKT_COLOR['興櫃']}'>興櫃</span></div>"
+                    f"<div class='qt-scroll'><table><tr><th class='l'>標的</th><th class='l'>產業</th><th>最新</th><th>漲跌</th><th>成交值(億)</th></tr>"
+                    f"{esb_rows}</table></div><div class='qt-note'>興櫃沒有可用的長期日K，所以不進分數排名，只看當日熱度。"
+                    "漲跌＝最新成交價對前一日均價。</div></div>") if len(esb) else ""
         heat_ind = (f"<div class='qt-p qt-s12'><div class='qt-h'><span>◆ 產業熱度 · 全市場</span>"
                     f"<em>依成交值排序前 {len(ih)} 個產業・顏色＝平均漲跌幅</em></div>"
                     f"<div class='qt-tiles'>{''.join(tiles)}</div></div>")
@@ -950,9 +979,9 @@ def build_html(prices, strategy, params, focus, paper=None, now=None, extra_name
 
     if mkt_html:
         sector_full = sector  # 宇宙內產業強弱（s5）跟全市場（s7）同一列
-        body = (top + "<div class='qt-grid'>" + mkt_html + sector_full + heat_ind + ring + wallet + ladder
-                + osc + mc_html + breadth_html + tape + ledger.replace("qt-s7", "qt-s12", 1)
-                + heat.replace("qt-s5", "qt-s12", 1) + "</div>" + foot)
+        body = (top + "<div class='qt-grid'>" + mkt_html + (esb_html or sector_full) + heat_ind
+                + ring + wallet + ladder + osc + mc_html + (sector_full if esb_html else "") + tape
+                + breadth_html + ledger + heat.replace("qt-s5", "qt-s12", 1) + "</div>" + foot)
     else:
         body = (top + "<div class='qt-grid'>" + ring + wallet + ladder + osc + mc_html + sector + tape
                 + breadth_html + ledger + heat.replace("qt-s5", "qt-s12", 1) + "</div>" + foot)
@@ -1060,6 +1089,8 @@ def render(name_lookup=None):
     if st.session_state.get("qt_focus") not in focus_opts:
         st.session_state.pop("qt_focus", None)
     c1, c2 = st.columns(2)
+    ladder_market = st.segmented_control("分數階梯要看哪個市場", ["全部", "上市", "上櫃"], default="全部",
+                                         key="qt_ladder_mkt") or "全部"
     strategy = c1.selectbox("策略", names, key="qt_strategy")
     focus = c2.selectbox("焦點股票", focus_opts, key="qt_focus").split()[-1]
     params = {k: d for k, _, d, *_ in bt.STRATEGIES[strategy]["params"]}
@@ -1083,10 +1114,12 @@ def render(name_lookup=None):
         try:
             import market_data as md
             market, _st = md.full_market()
+            us, us_idx = md.us_market()
         except Exception:  # noqa: BLE001
-            market = None
+            market, us, us_idx = None, None, None
         html, _ = build_html(prices, strategy, params, focus, paper=_load_paper(),
-                             extra_names={e: name_lookup.get(e, e) for e in extras}, meta=meta, market=market)
+                             extra_names={e: name_lookup.get(e, e) for e in extras}, meta=meta, market=market,
+                             ladder_market=ladder_market, us=us, us_idx=us_idx)
         st.markdown(html, unsafe_allow_html=True)
         st.caption(("● 盤中每 60 秒自動更新（Yahoo 行情約延遲 15~20 分鐘）。" if live else
                     "目前非台股交易時段，顯示最近收盤資料；開盤時間會每 60 秒自動更新。")

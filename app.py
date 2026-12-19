@@ -1526,6 +1526,8 @@ _is_tech = page == "技術分析"
 
 if page == "大盤總覽":
     st.header("大盤總覽")
+    import market_data as _md_ov
+    _md_ov.overview_strip()  # 上市／上櫃／興櫃／美股 一排概況＋美股四大指數
     with st.expander("今日我的雷達（點選開合）", expanded=False):
         st.caption("每天一分鐘，看懂市場和你的股票。僅供參考，非投資建議。")
         _fav=st.session_state.get("watchlist") or ["2330","0050"]

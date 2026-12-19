@@ -70,3 +70,27 @@ def test_treemap_builds():
     fig = md.treemap(df)
     assert len(fig.data[0].labels) == len(df) + df["產業"].nunique() + 1  # 含「全部」根節點
     assert md.chg_color(0) == "#9e9e9e" and md.chg_color(10) == md.chg_color(6)
+
+
+def test_us_universe_is_clean():
+    codes = [c for c, *_ in md.US_UNIVERSE]
+    assert len(codes) == len(set(codes)) >= 90
+    assert all(sec for *_, sec in md.US_UNIVERSE)
+
+
+def test_us_summary():
+    us = pd.DataFrame({"漲跌": [1.0, -2.0, 0.0], "成交值": [1e9, 2e9, 3e9]})
+    s = md.us_summary(us)
+    assert (s["上漲"], s["下跌"], s["平盤"], s["家數"]) == (1, 1, 1, 3) and s["成交值億"] == 60
+    assert md.us_summary(pd.DataFrame()) is None
+
+
+def test_treemap_by_market_has_three_levels():
+    df = pd.DataFrame(md.parse_listed(TWSE) + md.parse_otc(OTC) + md.parse_esb(ESB))
+    df["產業"] = ["半導體", "航運", "ETF", "半導體", "食品"]
+    fig = md.treemap(df, by_market=True)
+    ids = list(fig.data[0].ids)
+    assert "上市" in ids and "上櫃" in ids and "興櫃" in ids
+    assert "上櫃/半導體/6488" in ids and "興櫃/食品/1269" in ids
+    vals = dict(zip(ids, fig.data[0].values))
+    assert vals["上櫃/半導體/6488"] == 96_500_000 and vals["上櫃"] == 0

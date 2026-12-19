@@ -186,24 +186,45 @@ def chg_color(v):
     return "#%02x%02x%02x" % _STOPS[-1][1]
 
 
-def treemap(df: pd.DataFrame, height=560):
-    secs = list(df.groupby("產業")["成交值"].sum().sort_values(ascending=False).index)
-    sec_chg = df.groupby("產業").apply(lambda g: np.average(g["漲跌幅"], weights=g["成交值"].clip(lower=1)))
+def _wchg(g):
+    return float(np.average(g["漲跌幅"], weights=g["成交值"].clip(lower=1)))
+
+
+def treemap(df: pd.DataFrame, height=560, by_market=False):
+    """by_market=True：全部 → 上市／上櫃／興櫃 → 產業 → 個股；否則 全部 → 產業 → 個股。"""
     root = "全部"
-    ids = [root] + secs + [f"{r['產業']}/{r['代號']}" for _, r in df.iterrows()]
-    labels = [root] + secs + [f"{r['名稱']}<br>{r['代號']}<br>{r['漲跌幅']:+.2f}%" for _, r in df.iterrows()]
-    parents = [""] + [root] * len(secs) + list(df["產業"])
-    values = [0] + [0] * len(secs) + list(df["成交值"].clip(lower=1))
-    colors = ["#ffffff"] + [chg_color(sec_chg.get(x, 0)) for x in secs] + [chg_color(v) for v in df["漲跌幅"]]
-    hover = [f"全部 {len(df)} 檔"] + [f"{x}<br>成交值加權漲跌 {sec_chg.get(x, 0):+.2f}%" for x in secs] + [
-        f"{r['名稱']} {r['代號']}（{r['市場']}）<br>收盤 {r['收盤']:,.2f}　{r['漲跌幅']:+.2f}%"
-        f"<br>成交值 {r['成交值'] / 1e8:,.2f} 億" for _, r in df.iterrows()]
+    ids, labels, parents, colors, hover = [root], [root], [""], ["#ffffff"], [f"全部 {len(df)} 檔"]
+    groups = [(m, df[df["市場"] == m]) for m in MARKETS] if by_market else [(None, df)]
+    for mkt, g in groups:
+        if g.empty:
+            continue
+        top = root
+        if mkt:
+            ids.append(mkt); labels.append(f"{mkt}（{len(g)} 檔）"); parents.append(root)
+            colors.append("#f4f4f4"); hover.append(f"{mkt} {len(g)} 檔<br>成交值加權漲跌 {_wchg(g):+.2f}%")
+            top = mkt
+        for sec in g.groupby("產業")["成交值"].sum().sort_values(ascending=False).index:
+            gs = g[g["產業"] == sec]
+            sid = f"{top}/{sec}"
+            ids.append(sid); labels.append(sec); parents.append(top)
+            colors.append(chg_color(_wchg(gs))); hover.append(f"{mkt + '・' if mkt else ''}{sec} {len(gs)} 檔<br>成交值加權漲跌 {_wchg(gs):+.2f}%")
+            for _, r in gs.iterrows():
+                ids.append(f"{sid}/{r['代號']}")
+                labels.append(f"{r['名稱']}<br>{r['代號']}<br>{r['漲跌幅']:+.2f}%")
+                parents.append(sid)
+                colors.append(chg_color(r["漲跌幅"]))
+                hover.append(f"{r['名稱']} {r['代號']}（{r['市場']}・{r['產業']}）<br>收盤 {r['收盤']:,.2f}　{r['漲跌幅']:+.2f}%"
+                             f"<br>成交值 {r['成交值'] / 1e8:,.2f} 億")
+    leaf = {f"{(r['市場'] + '/') if by_market else ''}{r['產業']}/{r['代號']}": r["成交值"] for _, r in df.iterrows()}
+    values = [max(float(leaf.get(i.replace(root + "/", "", 1), 0)), 0) if i.count("/") >= (2 if by_market else 1) else 0
+              for i in ids]
+    values = [max(v, 1) if v else 0 for v in values]
     fig = go.Figure(go.Treemap(
         ids=ids, labels=labels, parents=parents, values=values, branchvalues="remainder",
         marker=dict(colors=colors, line=dict(color="#fff", width=1)),
         hovertext=hover, hoverinfo="text", textfont=dict(size=12, color="white"),
         tiling=dict(pad=2), pathbar=dict(visible=True, textfont=dict(color="#111")),
-        root_color="#ffffff", maxdepth=3))
+        root_color="#ffffff", maxdepth=4 if by_market else 3))
     fig.update_layout(height=height, margin=dict(l=2, r=2, t=24, b=2), paper_bgcolor="#ffffff")
     return fig
 
@@ -216,26 +237,42 @@ def heatmap_block(key="hm", n_default=60, markets_default="全部", show_control
         return
     if show_controls:
         c1, c2, c3 = st.columns([2, 2, 1])
-        mkt = c1.segmented_control("市場", ["全部", "上市", "上櫃", "興櫃"], default=markets_default,
+        mkt = c1.segmented_control("市場", ["全部", "上市", "上櫃", "興櫃", "美股"], default=markets_default,
                                    key=f"{key}_mkt") or "全部"
         n = c2.select_slider("檔數（依成交值）", [30, 60, 100, 150, 200, 300], value=n_default, key=f"{key}_n")
         etf = c3.toggle("含 ETF", value=False, key=f"{key}_etf")
     else:
         mkt, n, etf = markets_default, n_default, False
-    d = df if mkt == "全部" else df[df["市場"] == mkt]
+    if mkt == "美股":
+        us, _idx = us_market()
+        if us.empty:
+            st.info("美股資料暫時抓不到（Yahoo Finance），請稍後再試。")
+            return
+        d = us
+    else:
+        d = df if mkt == "全部" else df[df["市場"] == mkt]
     if not etf:
         d = d[d["類型"] == "股票"]
     secs = ["全部"] + sorted(d["產業"].unique())
     sec = st.selectbox("產業", secs, key=f"{key}_sec") if show_controls else "全部"
     if sec != "全部":
         d = d[d["產業"] == sec]
-    d = d[d["成交值"] > 0].nlargest(n, "成交值")
+    d = d[d["成交值"] > 0]
+    if mkt == "全部":
+        # 三個市場各自取成交值前幾名（上市 50%、上櫃 30%、興櫃 20%），興櫃才不會被大型股擠掉
+        quota = {"上市": round(n * 0.5), "上櫃": round(n * 0.3), "興櫃": n - round(n * 0.5) - round(n * 0.3)}
+        d = pd.concat([d[d["市場"] == m].nlargest(q, "成交值") for m, q in quota.items()])
+    else:
+        d = d.nlargest(n, "成交值")
     if d.empty:
         st.info("這個條件下沒有資料。")
         return
-    st.plotly_chart(treemap(d), width="stretch", config={"displayModeBar": False}, key=f"{key}_fig", theme=None)
+    st.plotly_chart(treemap(d, by_market=(mkt == "全部")), width="stretch", config={"displayModeBar": False}, key=f"{key}_fig", theme=None)
     miss = [m for m, v in status.items() if v is None]
-    st.caption(f"顯示 {len(d)} 檔（{mkt}{'、含 ETF' if etf else ''}）。方塊大小＝成交值、依產業分組，紅漲綠跌。"
+    st.caption(f"顯示 {len(d)} 檔（{mkt}{'、含 ETF' if etf else ''}）。"
+               + ("先分上市／上櫃／興櫃，再依產業分組（上市 50%、上櫃 30%、興櫃 20% 的檔數）。" if mkt == "全部"
+                  else "美股約 100 檔大型股，依產業分組，成交值＝收盤價×成交股數（美元）。" if mkt == "美股" else "依產業分組。")
+               + "方塊大小＝成交值，紅漲綠跌。"
                "點產業方塊可放大，點上方路徑可返回。來源：證交所、櫃買中心公開資料；"
                "興櫃以最新成交價對前一日均價計算。"
                + (f"　⚠️ {'、'.join(miss)} 這次抓不到，未顯示。" if miss else ""))
@@ -248,21 +285,19 @@ def render_page():
     if df.empty:
         st.error("證交所／櫃買中心資料暫時抓不到，請稍後按「🔄 更新」。")
         return
-    sm = summary(df)
-    cols = st.columns(max(len(sm), 1))
-    for col, (_, r) in zip(cols, sm.iterrows()):
-        col.metric(f"{r['市場']} {r['家數']:,} 檔", f"{r['成交值億']:,.0f} 億",
-                   f"漲 {r['上漲']}・跌 {r['下跌']}", delta_color="off", delta_arrow="off")
-        if r["市場"] != "興櫃":
-            col.caption(f"漲停 {r['漲停']}｜跌停 {r['跌停']}｜平盤 {r['平盤']}")
-        else:
-            col.caption(f"平盤／未成交 {r['平盤']}（興櫃無漲跌幅限制）")
+    overview_strip()
     heatmap_block("hmp", n_default=100)
 
     st.subheader("排行")
-    m = st.segmented_control("排行市場", ["全部", "上市", "上櫃", "興櫃"], default="全部", key="rank_mkt") or "全部"
-    d = df[df["類型"] == "股票"]
-    d = d if m == "全部" else d[d["市場"] == m]
+    m = st.segmented_control("排行市場", ["全部", "上市", "上櫃", "興櫃", "美股"], default="全部", key="rank_mkt") or "全部"
+    if m == "美股":
+        d, _i = us_market()
+        if d.empty:
+            st.info("美股資料暫時抓不到。")
+            return
+    else:
+        d = df[df["類型"] == "股票"]
+        d = d if m == "全部" else d[d["市場"] == m]
     show = d.assign(成交值億=(d["成交值"] / 1e8).round(2), 漲跌幅=d["漲跌幅"].round(2))[
         ["代號", "名稱", "市場", "產業", "收盤", "漲跌", "漲跌幅", "成交值億"]]
     cfg = {"漲跌幅": st.column_config.NumberColumn("漲跌幅%", format="%.2f"),
@@ -271,7 +306,7 @@ def render_page():
     t1, t2, t3, t4 = st.tabs(["漲幅", "跌幅", "成交值", "產業"])
     with t1:
         st.dataframe(show[d["成交值"] > 1e7].nlargest(20, "漲跌幅"), hide_index=True, width="stretch", column_config=cfg)
-        st.caption("只列成交值 1,000 萬以上，避免冷門股一筆成交就上榜。")
+        st.caption("只列成交值 1,000 萬以上，避免冷門股一筆成交就上榜（美股單位為美元）。")
     with t2:
         st.dataframe(show[d["成交值"] > 1e7].nsmallest(20, "漲跌幅"), hide_index=True, width="stretch", column_config=cfg)
     with t3:
@@ -283,3 +318,146 @@ def render_page():
             "上漲比例": st.column_config.ProgressColumn("上漲比例", format="%.0f%%", min_value=0, max_value=100),
             "成交值億": st.column_config.NumberColumn("成交值（億）", format="%.1f")})
     st.caption("資料來源：臺灣證券交易所、證券櫃檯買賣中心公開資料（收盤後更新，盤中為前一交易日）。僅供參考，非投資建議。")
+
+
+# =========================
+# 美股（Yahoo Finance，約 100 檔大型股＋四大指數）
+# =========================
+
+US_UNIVERSE = [
+    # 科技
+    ("AAPL", "蘋果", "科技"), ("MSFT", "微軟", "科技"), ("ORCL", "甲骨文", "科技"), ("CRM", "Salesforce", "科技"),
+    ("ADBE", "Adobe", "科技"), ("IBM", "IBM", "科技"), ("NOW", "ServiceNow", "科技"), ("INTU", "Intuit", "科技"),
+    ("PLTR", "Palantir", "科技"), ("CSCO", "思科", "科技"), ("ACN", "埃森哲", "科技"), ("PANW", "Palo Alto", "科技"),
+    ("CRWD", "CrowdStrike", "科技"), ("SNOW", "Snowflake", "科技"), ("DELL", "戴爾", "科技"), ("HPQ", "惠普", "科技"),
+    # 半導體
+    ("NVDA", "輝達", "半導體"), ("AVGO", "博通", "半導體"), ("AMD", "超微", "半導體"), ("TSM", "台積電ADR", "半導體"),
+    ("QCOM", "高通", "半導體"), ("INTC", "英特爾", "半導體"), ("MU", "美光", "半導體"), ("TXN", "德州儀器", "半導體"),
+    ("AMAT", "應用材料", "半導體"), ("LRCX", "科林研發", "半導體"), ("KLAC", "科磊", "半導體"), ("ASML", "艾司摩爾", "半導體"),
+    ("ARM", "安謀", "半導體"), ("MRVL", "邁威爾", "半導體"), ("ADI", "亞德諾", "半導體"), ("SMCI", "美超微", "半導體"),
+    # 通訊服務
+    ("GOOGL", "谷歌", "通訊服務"), ("META", "Meta", "通訊服務"), ("NFLX", "網飛", "通訊服務"), ("DIS", "迪士尼", "通訊服務"),
+    ("TMUS", "T-Mobile", "通訊服務"), ("VZ", "威訊", "通訊服務"), ("T", "AT&T", "通訊服務"), ("CMCSA", "康卡斯特", "通訊服務"),
+    # 非必需消費
+    ("AMZN", "亞馬遜", "非必需消費"), ("TSLA", "特斯拉", "非必需消費"), ("HD", "家得寶", "非必需消費"), ("MCD", "麥當勞", "非必需消費"),
+    ("NKE", "耐吉", "非必需消費"), ("SBUX", "星巴克", "非必需消費"), ("LOW", "勞氏", "非必需消費"), ("BKNG", "Booking", "非必需消費"),
+    ("UBER", "優步", "非必需消費"), ("ABNB", "Airbnb", "非必需消費"),
+    # 必需消費
+    ("WMT", "沃爾瑪", "必需消費"), ("COST", "好市多", "必需消費"), ("PG", "寶僑", "必需消費"), ("KO", "可口可樂", "必需消費"),
+    ("PEP", "百事", "必需消費"), ("PM", "菲利普莫里斯", "必需消費"),
+    # 金融
+    ("BRK-B", "波克夏", "金融"), ("JPM", "摩根大通", "金融"), ("V", "Visa", "金融"), ("MA", "萬事達", "金融"),
+    ("BAC", "美國銀行", "金融"), ("WFC", "富國銀行", "金融"), ("GS", "高盛", "金融"), ("MS", "摩根士丹利", "金融"),
+    ("AXP", "美國運通", "金融"), ("C", "花旗", "金融"), ("BLK", "貝萊德", "金融"), ("PYPL", "PayPal", "金融"),
+    ("COIN", "Coinbase", "金融"), ("SCHW", "嘉信理財", "金融"),
+    # 醫療保健
+    ("LLY", "禮來", "醫療保健"), ("UNH", "聯合健康", "醫療保健"), ("JNJ", "嬌生", "醫療保健"), ("ABBV", "艾伯維", "醫療保健"),
+    ("MRK", "默克", "醫療保健"), ("PFE", "輝瑞", "醫療保健"), ("TMO", "賽默飛", "醫療保健"), ("ABT", "亞培", "醫療保健"),
+    ("ISRG", "直覺手術", "醫療保健"), ("AMGN", "安進", "醫療保健"), ("NVO", "諾和諾德", "醫療保健"),
+    # 工業
+    ("GE", "奇異", "工業"), ("CAT", "開拓重工", "工業"), ("BA", "波音", "工業"), ("RTX", "雷神", "工業"),
+    ("HON", "漢威聯合", "工業"), ("UPS", "優比速", "工業"), ("DE", "強鹿", "工業"), ("LMT", "洛克希德", "工業"),
+    # 能源、公用、原物料、房地產
+    ("XOM", "埃克森美孚", "能源"), ("CVX", "雪佛龍", "能源"), ("COP", "康菲", "能源"),
+    ("NEE", "新紀元能源", "公用事業"), ("SO", "南方電力", "公用事業"),
+    ("LIN", "林德", "原物料"), ("FCX", "自由港", "原物料"),
+    ("PLD", "普洛斯", "房地產"), ("AMT", "美國電塔", "房地產"),
+]
+US_INDEX = [("^DJI", "道瓊"), ("^IXIC", "那斯達克"), ("^GSPC", "標普500"), ("^SOX", "費城半導體")]
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def us_market():
+    """回傳 (個股 DataFrame, 指數 DataFrame)。抓不到就回兩個空表，不補假資料。"""
+    try:
+        import yfinance as yf
+        tickers = [c for c, *_ in US_UNIVERSE] + [c for c, _ in US_INDEX]
+        raw = yf.download(tickers, period="7d", interval="1d", auto_adjust=False,
+                          group_by="ticker", threads=True, progress=False)
+    except Exception:  # noqa: BLE001
+        return pd.DataFrame(), pd.DataFrame()
+
+    def last2(t):
+        try:
+            d = raw[t].dropna(subset=["Close"])
+        except Exception:  # noqa: BLE001
+            return None
+        if len(d) < 2:
+            return None
+        return d.iloc[-1], d.iloc[-2], d.index[-1]
+
+    rows = []
+    for c, n, sec in US_UNIVERSE:
+        got = last2(c)
+        if not got:
+            continue
+        a, b, day = got
+        chg = float(a["Close"] - b["Close"])
+        rows.append(dict(代號=c, 名稱=n, 市場="美股", 類型="股票", 收盤=float(a["Close"]), 漲跌=chg,
+                         漲跌幅=chg / float(b["Close"]) * 100, 成交量=float(a["Volume"]),
+                         成交值=float(a["Close"] * a["Volume"]), 產業=sec, 日期=day))
+    idx = []
+    for c, n in US_INDEX:
+        got = last2(c)
+        if got:
+            a, b, day = got
+            idx.append(dict(代號=c, 名稱=n, 收盤=float(a["Close"]), 漲跌=float(a["Close"] - b["Close"]),
+                            漲跌幅=float(a["Close"] / b["Close"] - 1) * 100, 日期=day))
+    return pd.DataFrame(rows), pd.DataFrame(idx)
+
+
+def us_summary(us: pd.DataFrame):
+    if us is None or us.empty:
+        return None
+    return dict(市場="美股", 家數=len(us), 上漲=int((us["漲跌"] > 0).sum()), 下跌=int((us["漲跌"] < 0).sum()),
+                平盤=int((us["漲跌"] == 0).sum()), 漲停=0, 跌停=0, 成交值億=float(us["成交值"].sum() / 1e8))
+
+
+def overview_strip(include_us=True):
+    """大盤總覽最上面的一排：上市／上櫃／興櫃／美股的漲跌家數與成交值，加美股四大指數。"""
+    df, status = full_market()
+    sm = summary(df) if not df.empty else pd.DataFrame()
+    us, idx = (us_market() if include_us else (pd.DataFrame(), pd.DataFrame()))
+    rows = list(sm.to_dict("records"))
+    u = us_summary(us)
+    if u:
+        rows.append(u)
+    if not rows:
+        st.info("全市場概況資料暫時抓不到。")
+        return
+    def _c(v):
+        return "#c62828" if v > 0 else "#2e7d32" if v < 0 else "#111"
+
+    cards = []
+    for r in rows:
+        n = max(r["家數"], 1)
+        up, dn = r["上漲"] / n * 100, r["下跌"] / n * 100
+        unit = "億美元" if r["市場"] == "美股" else "億"
+        extra = (f"漲停 {r['漲停']}・跌停 {r['跌停']}" if r["市場"] in ("上市", "上櫃")
+                 else "無漲跌幅限制" if r["市場"] == "興櫃" else "約 100 檔大型股")
+        cards.append(
+            f"<div class='ov-c'><div class='ov-h'><b>{r['市場']}</b><span>{r['家數']:,} 檔</span></div>"
+            f"<div class='ov-v'>{r['成交值億']:,.0f}<small> {unit}</small></div>"
+            f"<div class='ov-bar'><i style='flex:{up:.1f};background:#c62828'></i><i style='flex:{max(100 - up - dn, 0):.1f};background:#ccc'></i>"
+            f"<i style='flex:{dn:.1f};background:#2e7d32'></i></div>"
+            f"<div class='ov-f'><span style='color:#c62828'>漲 {r['上漲']}</span><span style='color:#2e7d32'>跌 {r['下跌']}</span>"
+            f"<span>{extra}</span></div></div>")
+    idx_cards = ""
+    if idx is not None and len(idx):
+        idx_cards = "<div class='ov-g ov-i'>" + "".join(
+            f"<div class='ov-c'><div class='ov-h'><b>{r['名稱']}</b></div><div class='ov-v' style='font-size:17px'>{r['收盤']:,.2f}</div>"
+            f"<div style='color:{_c(r['漲跌幅'])};font-weight:700;font-size:13px'>{r['漲跌']:+,.2f}　{r['漲跌幅']:+.2f}%</div></div>"
+            for _, r in idx.iterrows()) + "</div>"
+    st.html("""<style>
+.ov-g{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:4px 0 6px;font-variant-numeric:tabular-nums}
+.ov-c{border:1px solid #e0e0e0;border-radius:6px;padding:8px 10px;min-width:0}
+.ov-h{display:flex;justify-content:space-between;font-size:12px;color:#555}.ov-h b{color:#111;font-size:13px}
+.ov-v{font-size:20px;font-weight:800;margin:2px 0}.ov-v small{font-size:11px;font-weight:400;color:#666}
+.ov-bar{display:flex;height:6px;border-radius:3px;overflow:hidden}.ov-bar i{display:block}
+.ov-f{display:flex;flex-wrap:wrap;gap:2px 8px;font-size:11px;color:#666;margin-top:4px}
+@media(max-width:640px){.ov-g{grid-template-columns:repeat(2,minmax(0,1fr))}.ov-v{font-size:18px}}
+</style>""" + "<div style='font-size:14px;font-weight:700;margin-top:4px'>全市場概況 <span style='font-weight:400;color:#888;font-size:12px'>紅漲綠跌</span></div>"
+            + "<div class='ov-g'>" + "".join(cards) + "</div>" + idx_cards)
+    if idx is not None and len(idx):
+        st.caption(f"美股為 {pd.Timestamp(idx['日期'].iloc[-1]):%Y-%m-%d} 收盤（Yahoo Finance，約 100 檔大型股）；"
+                   "台股為證交所／櫃買中心公開資料。")
