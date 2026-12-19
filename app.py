@@ -110,12 +110,12 @@ _tc.title("J台股看盤")
 if _rc.button("🔄 更新", help="清除快取、重新抓最新資料"):
     st.cache_data.clear()
     st.rerun()
-_NAV_PAGES = ["大盤總覽", "熱力圖", "加密貨幣", "個股概況", "ETF專區", "技術分析", "AI操盤室", "量化回測", "模擬練習", "法人動態", "資券變化", "基本財報", "選股器"]
+_NAV_PAGES = ["量化終端", "大盤總覽", "熱力圖", "加密貨幣", "個股概況", "ETF專區", "技術分析", "AI操盤室", "量化回測", "模擬練習", "法人動態", "資券變化", "基本財報", "選股器"]
 _OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報", "遊戲區": "模擬練習", "模擬交易": "模擬練習", "資金管理": "模擬練習"}
 if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
     st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
 if st.session_state.get("page_choice") not in _NAV_PAGES:
-    st.session_state["page_choice"] = "個股概況"
+    st.session_state["page_choice"] = "量化終端"  # 首頁：J 量化終端
 with st.container(key="nav_scroll"):
     _nav_cols = st.columns(len(_NAV_PAGES))
     for _col, _label in zip(_nav_cols, _NAV_PAGES):
@@ -329,6 +329,16 @@ def _cloud_sync():
 if st.session_state.get("page_choice") == "量化回測":
     import backtest_page as _bt_page
     _bt_page.render(_user_email, st.session_state.get("stock_code", "2330"))
+    _cloud_sync()
+    _policy_footer()
+    st.stop()
+
+# =========================
+# 首頁：J 量化終端（不需要先抓個股報價，打開比較快）
+# =========================
+if st.session_state.get("page_choice") == "量化終端":
+    import quant_terminal as _qt_home
+    _qt_home.render(stock_names)
     _cloud_sync()
     _policy_footer()
     st.stop()

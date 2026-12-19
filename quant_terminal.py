@@ -1,11 +1,11 @@
 """J 量化終端：AI操盤室的高密度儀表板。
 
-每個面板都由真資料即時計算（Yahoo Finance 還原日 K，一次批次下載 20 檔大型股＋0050），
+每個面板都由真資料即時計算（Yahoo Finance 還原日 K，一次批次下載約 50 檔大型股＋0050），
 不放裝飾用的假數字：
-- 掃描環：20 檔依產業排成一圈，離圓心越遠分數越高；連線＝近 60 日報酬相關係數 ≥ 0.6
+- 掃描環：大型股依產業排成一圈，離圓心越遠分數越高；連線＝近 60 日報酬相關係數 ≥ 0.6
 - 分數階梯：趨勢／動能／量能／低波動四個因子的橫斷面百分位加權
 - 訊號強度：焦點股票的分數歷史（跟當天其他 19 檔比）
-- 蒙地卡羅：把策略在 20 檔的歷史交易報酬重抽 400 次
+- 蒙地卡羅：把策略在所有大型股的歷史交易報酬重抽 400 次
 - 市場寬度、交易紀錄帶、組合績效、模擬盤帳本
 """
 
@@ -24,19 +24,30 @@ import streamlit as st
 import backtest_engine as bt
 
 UNIVERSE = [
-    # (代號, 名稱, 產業)
+    # (代號, 名稱, 產業)：約 50 檔台股大型權值股（接近台灣 50 成分），抓不到的代號會自動略過
     ("2330", "台積電", "半導體"), ("2454", "聯發科", "半導體"), ("2303", "聯電", "半導體"),
-    ("3711", "日月光", "半導體"), ("3034", "聯詠", "半導體"),
+    ("3711", "日月光", "半導體"), ("3034", "聯詠", "半導體"), ("2379", "瑞昱", "半導體"),
+    ("3661", "世芯-KY", "半導體"), ("3443", "創意", "半導體"), ("2408", "南亞科", "半導體"),
+    ("6415", "矽力-KY", "半導體"),
     ("2317", "鴻海", "電子"), ("2382", "廣達", "電子"), ("2308", "台達電", "電子"),
-    ("2357", "華碩", "電子"), ("2395", "研華", "電子"),
+    ("2357", "華碩", "電子"), ("2395", "研華", "電子"), ("3231", "緯創", "電子"),
+    ("2345", "智邦", "電子"), ("4938", "和碩", "電子"), ("2301", "光寶科", "電子"),
+    ("2327", "國巨", "電子"), ("3017", "奇鋐", "電子"), ("2383", "台光電", "電子"),
+    ("6669", "緯穎", "電子"), ("3008", "大立光", "電子"), ("2360", "致茂", "電子"),
     ("2881", "富邦金", "金融"), ("2882", "國泰金", "金融"), ("2891", "中信金", "金融"),
     ("2886", "兆豐金", "金融"), ("2892", "第一金", "金融"), ("5880", "合庫金", "金融"),
+    ("2884", "玉山金", "金融"), ("2885", "元大金", "金融"), ("2880", "華南金", "金融"),
+    ("2890", "永豐金", "金融"), ("5876", "上海商銀", "金融"),
     ("2002", "中鋼", "傳產"), ("1301", "台塑", "傳產"), ("1303", "南亞", "傳產"),
-    ("2412", "中華電", "電信"),
+    ("1326", "台化", "傳產"), ("6505", "台塑化", "傳產"), ("1216", "統一", "傳產"),
+    ("2207", "和泰車", "傳產"), ("1101", "台泥", "傳產"), ("2912", "統一超", "傳產"),
+    ("2603", "長榮", "航運"), ("2609", "陽明", "航運"), ("2615", "萬海", "航運"),
+    ("2412", "中華電", "電信"), ("3045", "台灣大", "電信"), ("4904", "遠傳", "電信"),
 ]
 NAMES = {c: n for c, n, _ in UNIVERSE}
 SECTOR = {c: s for c, _, s in UNIVERSE}
 BENCH = "0050"
+SECTORS = ["半導體", "電子", "金融", "傳產", "航運", "電信", "自選"]
 WEIGHTS = {"趨勢": 0.35, "動能": 0.30, "量能": 0.20, "低波動": 0.15}
 ENTRY, WATCH = 70, 55
 
@@ -50,7 +61,7 @@ BLUE = "#257de0"
 
 @st.cache_data(ttl=300, show_spinner=False)
 def load_universe(period: str = "2y"):
-    """一次批次下載 20 檔＋0050。回傳 {代號: DataFrame}，抓不到的代號不放進來。"""
+    """一次批次下載全部大型股＋0050。回傳 {代號: DataFrame}，抓不到的代號不放進來。"""
     import yfinance as yf
     tickers = [c + ".TW" for c, *_ in UNIVERSE] + [BENCH + ".TW"]
     raw = yf.download(tickers, period=period, interval="1d", auto_adjust=True,
@@ -130,7 +141,7 @@ def factor_panel(prices: dict) -> dict:
 
 
 def _codes(prices):
-    """先放 20 檔宇宙，再放使用者搜尋加入的（0050 只當基準，不排名）。"""
+    """先放固定的大型股宇宙，再放使用者搜尋加入的（0050 只當基準，不排名）。"""
     base = [c for c, *_ in UNIVERSE if c in prices]
     return base + [c for c in prices if c not in base and c != BENCH]
 
@@ -198,7 +209,7 @@ def regime(prices: dict, br: pd.DataFrame):
 def portfolio_backtest(prices: dict, name: str, params: dict, capital=1_000_000):
     """每檔分配相同資金各自跑策略，合併成等權組合；同時給出 0050 買進持有。"""
     costs = bt.CostModel(market="TW", fee_discount=0.6)
-    codes = [c for c, *_ in UNIVERSE if c in prices]  # 組合績效只算固定 20 檔，搜尋加入的不影響
+    codes = [c for c, *_ in UNIVERSE if c in prices]  # 組合績效只算固定的大型股，搜尋加入的不影響
     per = capital / max(len(codes), 1)
     curves, trades, orders = [], [], []
     for c in codes:
@@ -270,7 +281,7 @@ def spark(values, w=78, h=22, color=INK):
 def ring_svg(snap: pd.DataFrame, corr: pd.DataFrame, size=380):
     cx = cy = size / 2
     r_in, r_out = 62, 150
-    sectors = ["半導體", "電子", "金融", "傳產", "電信", "自選"]
+    sectors = SECTORS
     counts = {s: int((snap["產業"] == s).sum()) for s in sectors}
     total = sum(counts.values()) + len(sectors)  # 每個產業之間留一格空隙
     pos, ang, k = {}, {}, 0
@@ -325,20 +336,44 @@ def ring_svg(snap: pd.DataFrame, corr: pd.DataFrame, size=380):
                      f"transform='translate({math.cos(am) * 14:.1f},{math.sin(am) * 14:.1f})'>{s}</text>")
     # 相關係數連線（真資料）
     codes = list(pos)
+    pairs = []
     for i, a in enumerate(codes):
         for b in codes[i + 1:]:
-            if a in corr.index and b in corr.columns:
-                v = corr.loc[a, b]
-                if np.isfinite(v) and v >= 0.6:
+            if a in corr.index and b in corr.columns and np.isfinite(corr.loc[a, b]) and corr.loc[a, b] >= 0.6:
+                pairs.append((corr.loc[a, b], a, b))
+    pairs = sorted(pairs, reverse=True)[:160]  # 最多畫 160 條最強的連線
+    for v, a, b in pairs:
+                if True:
                     (x1, y1), (x2, y2) = pos[a], pos[b]
                     nchord = len(parts)
-                    parts.append(f"<path d='M{x1:.1f},{y1:.1f} Q{cx},{cy} {x2:.1f},{y2:.1f}' fill='none' pathLength='1' "
+                    # 控制點＝兩點中點往圓心拉 55%：線會往內彎，但不會全部擠到圓心被白圓蓋住
+                    qx = cx + ((x1 + x2) / 2 - cx) * 0.45
+                    qy = cy + ((y1 + y2) / 2 - cy) * 0.45
+                    parts.append(f"<path d='M{x1:.1f},{y1:.1f} Q{qx:.1f},{qy:.1f} {x2:.1f},{y2:.1f}' fill='none' pathLength='1' "
                                  f"class='qt-draw' style='animation-delay:{(nchord % 40) * 0.04:.2f}s' "
                                  f"stroke='#555' stroke-width='{0.4 + (v - 0.6) * 3:.2f}' opacity='{0.25 + (v - 0.6) * 1.2:.2f}'>"
                                  f"<title>{NAMES.get(a, a)} × {NAMES.get(b, b)} 相關 {v:.2f}</title></path>")
     # 節點
     tv = snap.set_index("代號")["成交值"]
     tv_rank = tv.rank(pct=True)
+    placed = []  # 已放好的標籤方框，避免名字疊在一起
+    ranked = snap.dropna(subset=["總分"])
+    label_set = set(ranked.head(6)["代號"]) | set(ranked.tail(3)["代號"])
+
+    def _label_pos(x, y, a, rad, text):
+        w_txt = 10.0 * len(text)
+        for push in (0, 9, 18, 27, 36):
+            d = rad + 5 + push
+            tx, ty = x + d * math.cos(a), y + d * math.sin(a)
+            c = math.cos(a)
+            x0 = tx if c > 0.15 else tx - w_txt if c < -0.15 else tx - w_txt / 2
+            box = (x0, ty - 6, x0 + w_txt, ty + 6)
+            if all(box[2] < b[0] or box[0] > b[2] or box[3] < b[1] or box[1] > b[3] for b in placed):
+                placed.append(box)
+                return tx, ty
+        placed.append(box)
+        return tx, ty
+
     for _, row in snap.iterrows():
         c = row["代號"]
         if c not in pos:
@@ -346,20 +381,23 @@ def ring_svg(snap: pd.DataFrame, corr: pd.DataFrame, size=380):
         x, y = pos[c]
         chg = row["漲跌"]
         col = RED if chg > 0 else GREEN if chg < 0 else GRAY
-        rad = 3.5 + tv_rank.get(c, 0.5) * 5
+        rad = (2.5 + tv_rank.get(c, 0.5) * 4) if len(snap) > 30 else (3.5 + tv_rank.get(c, 0.5) * 5)
         ring = (f"<circle cx='{x:.1f}' cy='{y:.1f}' r='{rad + 3:.1f}' fill='none' stroke='{INK}' stroke-width='1.2'/>"
                 f"<circle cx='{x:.1f}' cy='{y:.1f}' r='{rad + 3:.1f}' fill='none' stroke='{INK}' stroke-width='1' class='qt-ping'/>") \
             if row["狀態"] == "進場候選" else ""
         if row.get("搜尋"):
             ring += f"<circle cx='{x:.1f}' cy='{y:.1f}' r='{rad + 5:.1f}' fill='none' stroke='{BLUE}' stroke-width='2' class='qt-ping'/>"
         a = ang[c]
-        tx, ty = x + (rad + 5) * math.cos(a), y + (rad + 5) * math.sin(a)
+        show_label = (len(snap) <= 30 or row["狀態"] == "進場候選" or row.get("搜尋")
+                      or c in label_set)
+        tx, ty = _label_pos(x, y, a, rad, str(row["名稱"])) if show_label else (x, y)
         anchor = "start" if math.cos(a) > 0.15 else "end" if math.cos(a) < -0.15 else "middle"
         parts.append(
             f"<g class='qt-node' style='animation-delay:{len(parts) % 20 * 0.05:.2f}s'><title>{row['名稱']} {c}｜分數 {row['總分']:.0f}｜{row['狀態']}｜"
             f"今日 {chg * 100:+.2f}%</title>{ring}"
             f"<circle cx='{x:.1f}' cy='{y:.1f}' r='{rad:.1f}' fill='{col}' stroke='#fff' stroke-width='1.5'/>"
-            f"<text x='{tx:.1f}' y='{ty:.1f}' class='qt-lab' text-anchor='{anchor}' dominant-baseline='middle'>{row['名稱']}</text></g>")
+            + (f"<text x='{tx:.1f}' y='{ty:.1f}' class='qt-lab' text-anchor='{anchor}' dominant-baseline='middle'>{row['名稱']}</text>"
+               if show_label else "") + "</g>")
     n_in = int((snap["狀態"] == "進場候選").sum())
     n_w = int((snap["狀態"] == "觀察").sum())
     n_s = int((snap["狀態"] == "略過").sum())
@@ -490,8 +528,8 @@ CSS = """
 .qt-top{display:flex;flex-wrap:wrap;border-bottom:1.5px solid #111;font-size:11px;letter-spacing:.06em}
 .qt-top span{padding:6px 10px;border-right:1px solid #d9d9d9;white-space:nowrap}
 .qt-top b{font-weight:800}
-.qt-live{color:#c62828;margin-right:5px;animation:qtblink 1.6s infinite}
-@keyframes qtblink{50%{opacity:.25}}
+.qt-live{color:#d50000;margin-right:5px;font-size:12px;animation:qtblink 1.6s infinite;text-shadow:0 0 4px rgba(213,0,0,.5)}
+@keyframes qtblink{50%{opacity:.45}}
 .qt-grid{display:grid;grid-template-columns:repeat(12,1fr)}
 .qt-p{border-right:1px solid #d9d9d9;border-bottom:1px solid #d9d9d9;padding:10px 12px;min-width:0}
 .qt-s4{grid-column:span 4}.qt-s5{grid-column:span 5}.qt-s6{grid-column:span 6}.qt-s7{grid-column:span 7}.qt-s8{grid-column:span 8}.qt-s12{grid-column:span 12}
@@ -544,8 +582,19 @@ CSS = """
 .qt-tape .b{color:#c62828;font-weight:700}.qt-tape .s{color:#2e7d32;font-weight:700}.qt-tape .d{color:#888}
 .qt-foot{border-top:1.5px solid #111;padding:7px 12px;font-size:10.5px;letter-spacing:.05em;overflow-x:auto;white-space:nowrap}
 .qt-scroll{overflow-x:auto}
+.qt-tall{max-height:560px;overflow-y:auto}
+.qt-tall th{position:sticky;top:0;background:#fff;z-index:1}
+.qt-sbar{display:grid;grid-template-columns:52px 1fr 64px;gap:6px;align-items:center;font-size:11px;margin:5px 0}
+.qt-sbar .t{height:12px;background:#f0f0f0;position:relative}
+.qt-sbar .t i{position:absolute;left:0;top:0;bottom:0;background:#257de0;transform-origin:left;animation:qtgrowx .9s ease-out both}
+.qt-sbar .t b{position:absolute;left:50%;top:-2px;bottom:-2px;border-left:1px dashed #333}
+@keyframes qtgrowx{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.qt-ud{display:flex;height:10px;margin-top:2px}
+.qt-ud i{display:block;height:100%}
 @media(max-width:900px){.qt-s4,.qt-s5,.qt-s6,.qt-s7,.qt-s8{grid-column:span 12}.qt-p{border-right:none}}
-@media(max-width:640px){.qt-big{font-size:32px}.qt table{font-size:11px}.qt-hide-m{display:none}}
+@media(max-width:640px){.qt-big{font-size:32px}.qt table{font-size:11px}.qt-hide-m{display:none}
+.qt-top{font-size:10px;letter-spacing:.02em}.qt-top span{padding:4px 6px}
+.qt-h{font-size:9.5px;letter-spacing:.08em}.qt-h em{display:none}}
 </style>
 """
 
@@ -577,11 +626,11 @@ def build_html(prices, strategy, params, focus, paper=None, now=None, extra_name
     n_extra = int(snap["搜尋"].sum())
     n_extra_txt = f"＋搜尋 {n_extra}" if n_extra else ""
     top = (f"<div class='qt-top'><span><span class='qt-live'>●</span><b>J QUANT TERMINAL</b></span>"
-           f"<span>資料 {date:%Y-%m-%d} 收盤</span><span>宇宙 20 檔大型股{n_extra_txt}</span>"
+           f"<span>{date:%m-%d} 收盤</span><span>{len(snap) - n_extra} 檔{n_extra_txt}</span>"
            f"<span>市場狀態 <b style='color:{reg_col}'>{reg}</b></span>"
-           f"<span>平均分數 <b>{snap['總分'].mean():.0f}</b></span>"
+           f"<span class='qt-hide-m'>平均分數 <b>{snap['總分'].mean():.0f}</b></span>"
            f"<span>策略 <b>{esc(strategy)} {ptxt}</b></span>"
-           f"<span class='qt-hide-m'>更新 {now:%H:%M}</span><span>PAPER・非實盤</span></div>")
+           f"<span class='qt-hide-m'>更新 {now:%H:%M}</span><span>非實盤</span></div>")
 
     # --- 組合績效 ---
     eq = res["equity"]
@@ -591,7 +640,7 @@ def build_html(prices, strategy, params, focus, paper=None, now=None, extra_name
     if bench_eq is not None:
         series.append(((bench_eq / bench_eq.iloc[0] - 1) * 100, "#f47230", 1.6, "0050 買進持有"))
     wallet = (
-        f"<div class='qt-p qt-s5'><div class='qt-h'><span>◆ 組合績效 · 20 檔等權</span><em>近 2 年回測</em></div>"
+        f"<div class='qt-p qt-s5'><div class='qt-h'><span>◆ 組合績效 · 大型股等權</span><em>近 2 年回測</em></div>"
         f"<div class='qt-big' style='color:{_col(eq_ret.iloc[-1])}'>{_pct(eq_ret.iloc[-1])}</div>"
         f"<div class='qt-note' style='margin-top:2px'>策略總報酬 · 相對 0050 <b style='color:{_col(vs)}'>{_pct(vs)}</b></div>"
         f"<div class='qt-kv'><div>年化<b>{_pct(m['年化報酬'])}</b></div><div>最大回撤<b>{_pct(m['最大回撤'])}</b></div>"
@@ -601,7 +650,7 @@ def build_html(prices, strategy, params, focus, paper=None, now=None, extra_name
         f"<div class='qt-leg' style='margin-top:10px'><span><i style='background:{BLUE}'></i>策略組合</span>"
         f"<span><i style='background:#f47230'></i>0050 買進持有</span></div>"
         + line_chart(series, w=340, h=150, y_fmt="{:+.0f}%", baseline=0) +
-        "<div class='qt-note'>每檔分配 1/20 資金各自執行策略，已扣台股手續費 6 折、證交稅、滑價。</div></div>")
+        "<div class='qt-note'>每檔分配相同資金各自執行策略，已扣台股手續費 6 折、證交稅、滑價。</div></div>")
 
     # --- 掃描環 ---
     ring = (f"<div class='qt-p qt-s7'><div class='qt-h'><span>◆ 掃描環 · SCAN RING</span>"
@@ -624,7 +673,7 @@ def build_html(prices, strategy, params, focus, paper=None, now=None, extra_name
             f"<td>{r['收盤']:,.2f}</td><td style='color:{_col(r['漲跌'])}'>{_pct(r['漲跌'], 2)}</td>"
             f"<td><span class='qt-st' style='color:{stc}'>{r['狀態']}</span></td></tr>")
     ladder = (f"<div class='qt-p qt-s12'><div class='qt-h'><span>◆ 分數階梯 · SCORE LADDER</span>"
-              f"<em>四因子 趨勢/動能/量能/低波動</em></div><div class='qt-scroll'><table>"
+              f"<em>四因子 趨勢/動能/量能/低波動・共 {len(snap)} 檔，可上下捲動</em></div><div class='qt-scroll qt-tall'><table>"
               f"<tr><th class='l'>分數</th><th class='l'>標的</th><th>因子</th><th class='qt-hide-m'>30 日</th>"
               f"<th>收盤</th><th>今日</th><th>狀態</th></tr>{''.join(rows)}</table></div>"
               f"<div class='qt-note'>分數＝當天跟其他標的比的百分位：趨勢（離季線）35%、動能（60 日漲幅）30%、"
@@ -691,6 +740,31 @@ def build_html(prices, strategy, params, focus, paper=None, now=None, extra_name
             f"<table class='qt-heat'><tr><th class='l'>標的</th>{''.join(f'<th>{k}</th>' for k in WEIGHTS)}</tr>{''.join(heat_rows)}</table>"
             f"<div class='qt-note'>顏色越深＝該因子在 {len(snap)} 檔中越前面。</div></div>")
 
+    # --- 產業強弱 ---
+    sec_rows = []
+    for sec in SECTORS:
+        g = snap[snap["產業"] == sec]
+        if g.empty:
+            continue
+        avg = g["總分"].mean()
+        up = int((g["漲跌"] > 0).sum()); dn = int((g["漲跌"] < 0).sum()); fl = len(g) - up - dn
+        chg = g["漲跌"].mean()
+        sec_rows.append((avg, sec, len(g), up, dn, fl, chg))
+    sec_html = []
+    for avg, sec, n, up, dn, fl, chg in sorted(sec_rows, reverse=True):
+        sec_html.append(
+            f"<div class='qt-sbar'><span><b>{sec}</b> <span style='color:#888'>{n}</span></span>"
+            f"<span><span class='t' title='平均分數 {avg:.0f}'><i style='width:{avg:.0f}%'></i><b></b></span>"
+            f"<span class='qt-ud' title='上漲 {up}・平盤 {fl}・下跌 {dn}'>"
+            f"<i style='flex:{up};background:{RED}'></i><i style='flex:{fl};background:#ccc'></i><i style='flex:{dn};background:{GREEN}'></i></span></span>"
+            f"<span style='text-align:right'>{avg:.0f} 分<br><span style='color:{_col(chg)}'>{_pct(chg, 2)}</span></span></div>")
+    n_up = int((snap["漲跌"] > 0).sum()); n_dn = int((snap["漲跌"] < 0).sum())
+    sector = (f"<div class='qt-p qt-s5'><div class='qt-h'><span>◆ 產業強弱 · SECTORS</span><em>依平均分數排序</em></div>"
+              f"<div class='qt-kv' style='margin:0 0 6px'><div>上漲<b style='color:{RED}'>{n_up}</b></div>"
+              f"<div>下跌<b style='color:{GREEN}'>{n_dn}</b></div><div>平盤<b>{len(snap) - n_up - n_dn}</b></div></div>"
+              + "".join(sec_html) +
+              "<div class='qt-note'>藍條＝產業平均分數（虛線 50＝中間）；下方細條＝今日上漲／平盤／下跌檔數比例；右側＝平均漲跌幅。</div></div>")
+
     # --- 交易紀錄帶 ---
     tape_lines = []
     o = res["orders"]
@@ -722,8 +796,8 @@ def build_html(prices, strategy, params, focus, paper=None, now=None, extra_name
     foot = ("<div class='qt-foot'>RISK ▸ 只做多 · 隔日開盤成交 · 已扣手續費證交稅滑價 · 樣本 &lt;30 不下結論 · "
             "負期望不上實盤 · 不連券商不下單 · 規則式評分非投資建議 · 資料 Yahoo Finance 還原日K（非官方，可能延遲）</div>")
 
-    body = (top + "<div class='qt-grid'>" + ring + wallet + ladder + osc + mc_html + breadth_html
-            + tape + heat + ledger + "</div>" + foot)
+    body = (top + "<div class='qt-grid'>" + ring + wallet + ladder + osc + mc_html + sector + tape
+            + breadth_html + ledger.replace("qt-s7", "qt-s7", 1) + heat.replace("qt-s5", "qt-s12", 1) + "</div>" + foot)
     return CSS + f"<div class='qt'>{body}</div>", dict(snap=snap, metrics=m, mc=mc, regime=reg)
 
 

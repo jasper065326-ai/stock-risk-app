@@ -53,7 +53,7 @@ def test_build_html_with_searched_us_stock():
     html, info = qt.build_html(prices, "均線交叉", {"fast": 20, "slow": 60}, "NVDA",
                                paper={"start_date": "2026-12-18"}, extra_names={"NVDA": "輝達"})
     snap = info["snap"]
-    assert len(snap) == 21 and snap.set_index("代號").loc["NVDA", "搜尋"]
+    assert len(snap) == len(qt.UNIVERSE) + 1 and snap.set_index("代號").loc["NVDA", "搜尋"]
     for s in ["J QUANT TERMINAL", "掃描環", "分數階梯", "出場模擬", "市場寬度", "交易紀錄帶", "輝達", "搜尋 1"]:
         assert s in html, s
     # 組合績效只算固定 20 檔：加不加搜尋股，結果一樣
