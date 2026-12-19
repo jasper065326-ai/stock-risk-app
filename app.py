@@ -65,6 +65,9 @@ st.html(
       font-size: 0.75rem !important; min-height: 1.4rem !important; }}
     .block-container {{ padding-top: 3.5rem !important; }}
     [data-testid="stPills"] label {{ display: none !important; }}
+    [data-testid="stButtonGroup"] > [data-testid="stWidgetLabel"] {{ flex: 0 0 auto !important;
+      margin-right: 0.4rem !important; }}
+    [data-testid="stButtonGroup"] > [data-testid="stWidgetLabel"] p {{ white-space: nowrap !important; }}
     [data-testid="stButtonGroup"] {{ flex-wrap: nowrap !important;
       overflow-x: auto !important; scrollbar-width: none;
       display: flex !important; }}
@@ -102,9 +105,9 @@ st.html(
     </style>
     """
 )
-_tc, _rc = st.columns([4, 1])
+_tc, _rc = st.columns([3, 1])
 _tc.title("J台股看盤")
-if _rc.button("🔄 重新整理"):
+if _rc.button("🔄 更新", help="清除快取、重新抓最新資料"):
     st.cache_data.clear()
     st.rerun()
 _NAV_PAGES = ["大盤總覽", "熱力圖", "加密貨幣", "個股概況", "ETF專區", "技術分析", "AI操盤室", "量化回測", "模擬練習", "法人動態", "資券變化", "基本財報", "選股器"]
@@ -1143,8 +1146,8 @@ def _eps_table(symbol):
 def _dividend_table():
     return pd.DataFrame(requests.get("https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL", timeout=15).json())
 
-def _heatmap():
-    with st.expander("台股熱力圖（成交值前 60）（點選開合）", expanded=False):
+def _heatmap(expanded=False):
+    with st.expander("台股熱力圖（成交值前 60）（點選開合）", expanded=expanded):
         _hm = _daily_ranking()
         if _hm.empty:
             st.info("熱力圖資料暫時無法取得，請稍後再試。")
@@ -1886,7 +1889,7 @@ if page in ["個股概況", "技術分析"]:
     price_high = float(chart_data["High"].max())
     pad = max((price_high - price_low) * 0.03, price_high * 0.003)
     fig.update_yaxes(range=[price_low - pad, price_high + pad],
-                     nticks=7, tickformat=",.2f", row=1, col=1)
+                     nticks=7, tickformat=(",.0f" if price_high >= 100 else ",.2f"), row=1, col=1)
     # Volume axis never goes below zero (item 1), compact tick labels.
     volume_max = chart_data["Volume"].max()
     volume_max = float(volume_max) if pd.notna(volume_max) else 0.0
@@ -2101,7 +2104,9 @@ def _render_insti_summary():
                           _row["自營商賣出"], _row["外資賣出"] + _row["投信賣出"] + _row["自營商賣出"]],
             "買賣超（張）": [_row["外資買賣超"], _row["投信買賣超"],
                             _row["自營商買賣超"], _row["合計買賣超"]],
-        }), hide_index=True, width="stretch")
+        }), hide_index=True, width="stretch",
+            column_config={c: st.column_config.NumberColumn(format="localized")
+                           for c in ("買進（張）", "賣出（張）", "買賣超（張）")})
         st.caption(f"資料日期 {_row['日期']:%Y-%m-%d}，來源：{_src}。")
 
 
@@ -2289,7 +2294,9 @@ if page == "法人動態":
                           _row["自營商賣出"], _row["外資賣出"] + _row["投信賣出"] + _row["自營商賣出"]],
             "買賣超（張）": [_row["外資買賣超"], _row["投信買賣超"],
                             _row["自營商買賣超"], _row["合計買賣超"]],
-        }), hide_index=True, width="stretch")
+        }), hide_index=True, width="stretch",
+            column_config={c: st.column_config.NumberColumn(format="localized")
+                           for c in ("買進（張）", "賣出（張）", "買賣超（張）")})
         if len(_insti) >= 2:
             _fig = go.Figure()
             for _col, _color in (("外資買賣超", "#d32f2f"),
@@ -2901,7 +2908,7 @@ if page == "ETF專區":
             _top=sorted(_rows,key=lambda x:_num(x.get("TradeValue")) or 0,reverse=True)[:40]
             if _top:
                 _chg=[((_num(x.get("ClosingPrice")) or 0)/((_num(x.get("ClosingPrice")) or 0)-(_num(x.get("Change")) or 0))-1)*100 if ((_num(x.get("ClosingPrice")) or 0)-(_num(x.get("Change")) or 0)) else 0 for x in _top]
-                _fig=go.Figure(go.Treemap(labels=[f"{x['Name']}<br>{x['Code']}<br>{c:+.2f}%" for x,c in zip(_top,_chg)],parents=[""]*len(_top),values=[max(_num(x.get("TradeValue")) or 0,1) for x in _top],marker=dict(colors=_chg,colorscale=[[0,"#2e7d32"],[0.5,"#616161"],[1,"#d32f2f"]],cmid=0,cmin=-5,cmax=5),textfont=dict(size=12,color="white")))
+                _fig=go.Figure(go.Treemap(labels=[f"{x['Name']}<br>{x['Code']}<br>{c:+.2f}%" for x,c in zip(_top,_chg)],parents=[""]*len(_top),values=[max(_num(x.get("TradeValue")) or 0,1) for x in _top],marker=dict(colors=_chg,colorscale=[[0,"#2e7d32"],[0.5,"#8a8a8a"],[1,"#d32f2f"]],cmid=0,cmin=-5,cmax=5),textfont=dict(size=12,color="white")))
                 _fig.update_layout(height=480,margin=dict(l=2,r=2,t=2,b=2)); st.plotly_chart(_fig,width="stretch",config={"displayModeBar":False})
                 st.caption(f"方塊大小＝成交值，紅漲綠跌。來源：證交所公開資料，抓取 {pd.Timestamp.now(tz='Asia/Taipei'):%Y-%m-%d %H:%M} 台北時間，僅供參考，非投資建議。")
         _etf_df=pd.DataFrame([{"代號":x["Code"],"名稱":x["Name"],"收盤":(_num(x.get("ClosingPrice")) if pd.notna(_num(x.get("ClosingPrice"))) else 0),"成交量":(0 if pd.isna(_num(x.get("TradeVolume"))) else int(_num(x.get("TradeVolume"))))} for x in _rows]); st.caption("點上面任一列代號，直接看成分股佔比。代號、名稱、收盤、成交量。"); _sel=st.dataframe(_etf_df, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key="etf_table")
@@ -3526,7 +3533,8 @@ if page == "AI操盤室":
         _hold = st.selectbox("持有天數", [5,10,20], index=0, key="quant_hold")
         _volx = st.slider("爆量倍數",1.0,3.0,1.5,0.1,key="quant_vol")
         _sq = st.slider("布林收斂百分位",0.1,0.9,0.3,0.1,key="quant_sq")
-        if st.button("執行回測", width="stretch") or True:
+        st.caption("調整上面的參數會自動重新計算。")
+        if True:  # 參數一改就自動重算（原本的按鈕不論按不按都會執行，容易誤會，已移除）
             _sym,_df = get_daily_history(_qc, months=14)
             if _df is None or len(_df)<80:
                 st.warning("資料不足或暫時無法取得，不編造結果。")
@@ -3640,161 +3648,14 @@ if page == "AI操盤室":
         st.caption("掃描為 2026-12-18 盤中值，收盤後會變，須以官方收盤再確認。符合共11檔，列前10。僅觀察名單，非買賣建議；且本頁回測顯示此定義整體負期望。")
 
     if _ai_section == "量化儀表板":
-        import random as _rnd
-        import statistics as _stat
-        _rows = [
-            ("2607","榮運",55.4,52.0,63.95),("2069","運錩",23.4,22.2,32.55),
-            ("2618","長榮航",45.05,42.15,52.9),("2603","長榮",251.5,233.0,299.5),
-            ("2461","光群雷",16.65,16.0,18.45),("3023","信邦",284.0,268.5,337.0),
-            ("3045","台灣大",128.5,122.0,151.0),("2006","東和鋼鐵",87.1,84.0,101.5),
-            ("3703","欣陸",21.75,20.7,25.95),("6186","新潤",29.7,28.15,32.5),
-        ]
-        _ladder = ""
-        for _code,_name,_close,_c,_n1 in _rows:
-            _dist = (_close/_c-1)*100
-            _space = (_n1/_close-1)*100
-            _score = max(40, round(99-_dist*7))
-            _bg = "#1b7a43" if _score>=70 else ("#c98a00" if _score>=55 else "#b3261e")
-            _ladder += (f"<tr><td><span class='qd-score' style='background:{_bg}'>{_score}</span></td>"
-                        f"<td class='qd-l'><b>{_code}</b> {_name}</td><td>{_close:g}</td><td>{_c:g}</td>"
-                        f"<td>{_n1:g}</td><td>+{_dist:.1f}%</td><td>+{_space:.1f}%</td><td>觀察</td></tr>")
-        # 蜂群圓環（SVG 示意，節點代表掃描股票）
-        _rng = _rnd.Random(42); _pts = []
-        for _i in range(700):
-            _a = _rng.uniform(0, 6.2832); _r = 78 + _rng.gauss(0, 16)
-            _pts.append((160+_r*math.cos(_a), 160+_r*math.sin(_a)))
-        _swarm = "".join(f"<circle cx='{x:.0f}' cy='{y:.0f}' r='1' fill='#222'/>" for x,y in _pts)
-        _chords = ""
-        for _i in range(0, 700, 7):
-            _x1,_y1 = _pts[_i]; _x2,_y2 = _pts[(_i+37) % 700]
-            _chords += f"<line x1='{_x1:.0f}' y1='{_y1:.0f}' x2='{_x2:.0f}' y2='{_y2:.0f}' stroke='#999' stroke-width='.4'/>"
-        _ticks = ""
-        for _i in range(72):
-            _a = _i*6.2832/72
-            _ticks += (f"<line x1='{160+138*math.cos(_a):.0f}' y1='{160+138*math.sin(_a):.0f}' "
-                       f"x2='{160+148*math.cos(_a):.0f}' y2='{160+148*math.sin(_a):.0f}' stroke='#333' stroke-width='.7'/>")
-        _swarm_svg = (f"<svg viewBox='0 0 320 320' style='width:100%;max-width:340px;display:block;margin:auto'>"
-                      f"{_chords}{_swarm}{_ticks}<circle cx='160' cy='160' r='34' fill='#fff'/></svg>")
-        # 蒙地卡羅：勝率18.7%、平均賺+23.98%、平均賠-6.83%（期望值約-1.08%/筆），200路徑×100筆複利
-        _mrng = _rnd.Random(7); _paths = []
-        for _p in range(200):
-            _eq = 1.0; _path = [1.0]
-            for _t in range(100):
-                _eq *= 1 + (0.2398 if _mrng.random() < 0.187 else -0.0683)
-                _path.append(max(_eq, 0.001))
-            _paths.append(_path)
-        _med = [_stat.median(_paths[p][t] for p in range(200)) for t in range(101)]
-        _pos = sum(1 for _path in _paths if _path[-1] > 1)
-        def _xy(_path):
-            return " ".join(f"{8+i*6.24:.0f},{205-min(v,2.2)/2.2*190:.0f}" for i,v in enumerate(_path))
-        _mc_lines = "".join(f"<polyline points='{_xy(_paths[p])}' fill='none' stroke='#bbb' stroke-width='.6'/>"
-                            for p in range(0, 200, 3))
-        _mc_svg = (f"<svg viewBox='0 0 640 220' style='width:100%;display:block'>"
-                   f"<line x1='8' y1='{205-1/2.2*190:.0f}' x2='632' y2='{205-1/2.2*190:.0f}' stroke='#333' stroke-dasharray='4 3'/>"
-                   f"{_mc_lines}<polyline points='{_xy(_med)}' fill='none' stroke='#b3261e' stroke-width='2'/></svg>")
-        # V2 模擬盤帳本（repo 根目錄 paper_trades.json，初始空帳本，不造假交易）
-        _paper = {"start_date": "2026-12-18", "open_positions": [], "closed_trades": [], "equity_curve": []}
+        # J 量化終端：每個面板都由真資料即時計算（quant_terminal.py），不放裝飾用假數字
+        import quant_terminal as _qt
         try:
-            _paper = json.loads((Path(__file__).resolve().parent / "paper_trades.json").read_text(encoding="utf-8"))
+            _rk_names = _daily_ranking()
+            _rk_names = dict(zip(_rk_names["代號"].astype(str), _rk_names["名稱"].astype(str)))
         except Exception:
-            pass
-        _p_open = _paper.get("open_positions", []); _p_closed = _paper.get("closed_trades", [])
-        _p_rets = [float(t.get("net_return_pct", 0)) for t in _p_closed]
-        if len(_p_closed) >= 30:
-            _p_stats = (f"勝率<b>{sum(1 for r in _p_rets if r > 0)/len(_p_rets)*100:.1f}%</b>　"
-                        f"期望值<b>{sum(_p_rets)/len(_p_rets):+.2f}%/筆</b>")
-        else:
-            _p_stats = "勝率/期望值<b>累積中（樣本&lt;30不下結論）</b>"
-        _eq_pts = [(e.get("date", ""), float(e.get("equity", 1.0))) for e in _paper.get("equity_curve", [])]
-        if len(_eq_pts) >= 2:
-            _lo = min(v for _, v in _eq_pts + [("", 1.0)]); _hi = max(v for _, v in _eq_pts + [("", 1.0)])
-            _span = max(_hi - _lo, 0.02)
-            _line = " ".join(f"{8+i*(624/max(len(_eq_pts)-1,1)):.0f},{105-(v-_lo)/_span*90:.0f}"
-                             for i, (_, v) in enumerate(_eq_pts))
-            _eq_svg = (f"<svg viewBox='0 0 640 120' style='width:100%;display:block'>"
-                       f"<line x1='8' y1='{105-(1.0-_lo)/_span*90:.0f}' x2='632' y2='{105-(1.0-_lo)/_span*90:.0f}' stroke='#333' stroke-dasharray='4 3'/>"
-                       f"<polyline points='{_line}' fill='none' stroke='#111' stroke-width='2'/></svg>"
-                       f"<div class='qd-note'>權益曲線（起始 1.0，虛線為基準；最新 {_eq_pts[-1][0]} = {_eq_pts[-1][1]:.4f}）</div>")
-        else:
-            _eq_svg = ("<svg viewBox='0 0 640 120' style='width:100%;display:block'>"
-                       "<line x1='8' y1='60' x2='632' y2='60' stroke='#333' stroke-dasharray='4 3'/></svg>"
-                       "<div class='qd-note'>權益曲線：尚無已平倉，僅起始基準線 1.0，不造假曲線。</div>")
-        _p_hold = "".join(
-            f"<tr><td class='qd-l'><b>{t.get('code','')}</b> {t.get('name','')}</td>"
-            f"<td>{t.get('entry_type','')}</td><td>{t.get('entry_date','')}</td>"
-            f"<td>{t.get('entry_price','')}</td><td>{t.get('stop_c','')}</td><td>{t.get('target_2n','')}</td></tr>"
-            for t in _p_open)
-        _p_hold_html = (f"<div style='overflow-x:auto'><table><tr><th class='qd-l'>持倉</th><th>進場類型</th>"
-                        f"<th>進場日</th><th>進場價</th><th>停損C</th><th>2N</th></tr>{_p_hold}</table></div>"
-                        if _p_open else "<div class='qd-note'>目前無持倉。</div>")
-        _paper_panel = f"""
-<div class="qd-panel" style="border-right:none"><div class="qd-title">V2 模擬盤 • PAPER • 研究中・未證明有效・非實盤</div>
-<div class="qd-nums"><span>起始日<b>{_paper.get('start_date','2026-12-18')}</b></span><span>已平倉<b>{len(_p_closed)} 筆</b></span><span>持倉<b>{len(_p_open)}</b></span><span>{_p_stats}</span></div>
-{_eq_svg}{_p_hold_html}
-<div class="qd-note">規則（固定，不改參數）：第一段漲幅 25~60%＋回檔 45~65%＋均量≥1,000張過濾；確認2日進場（歷史回測 824 筆、勝率 25.2%、期望值 +0.24%/筆）與突破B進場（351 筆、44.2%、+1.17%/筆）分開記帳；跌破C停損、2N止盈、滿60日出場、成本 0.585%。<b>未證明有效</b>：v2 參數經全樣本挑選，歷史樣本外已被污染；本模擬盤自 2026-12-18 起累積真樣本外，目標 100 筆已平倉或 3 個月。模擬非實盤、不連券商、不下單、非投資建議。帳本 paper_trades.json，每日收盤後依規則更新。</div></div>
-"""
-        _html = f"""
-<style>
-.qd{{background:#fff;color:#111;font-family:ui-monospace,Menlo,Consolas,monospace;border:1px solid #111}}
-.qd *{{box-sizing:border-box}}
-.qd-head{{display:flex;flex-wrap:wrap;gap:0;border-bottom:1px solid #111;font-size:11px;letter-spacing:.08em}}
-.qd-head span{{padding:6px 10px;border-right:1px solid #ccc}}
-.qd-grid{{display:grid;grid-template-columns:1fr 1fr}}
-.qd-panel{{border-right:1px solid #ccc;border-bottom:1px solid #ccc;padding:10px;min-width:0}}
-.qd-title{{font-size:11px;letter-spacing:.14em;color:#444;border-bottom:1px solid #ddd;padding-bottom:5px;margin-bottom:8px}}
-.qd-big{{font-size:42px;font-weight:700;line-height:1.1}}
-.qd-red{{color:#b3261e}} .qd-green{{color:#1b7a43}}
-.qd-nums{{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;margin-top:6px}}
-.qd-nums b{{font-size:20px;display:block}}
-.qd table{{width:100%;border-collapse:collapse;font-size:12px}}
-.qd td,.qd th{{padding:5px 3px;border-bottom:1px solid #e3e3e3;text-align:right;white-space:nowrap}}
-.qd th{{font-size:10px;letter-spacing:.1em;color:#555}}
-.qd .qd-l{{text-align:left}}
-.qd-score{{color:#fff;font-weight:700;padding:2px 6px;border-radius:2px}}
-.qd-bar{{height:14px;background:#eee;position:relative;margin:4px 0 10px}}
-.qd-bar i{{position:absolute;left:0;top:0;bottom:0}}
-.qd-note{{font-size:11px;color:#555;line-height:1.6}}
-.qd-foot{{border-top:1px solid #111;padding:7px 10px;font-size:11px;letter-spacing:.06em;overflow-x:auto;white-space:nowrap}}
-@media(max-width:640px){{.qd-grid{{grid-template-columns:1fr}}.qd-big{{font-size:36px}}.qd table{{font-size:11px}}}}
-</style>
-<div class="qd">
-<div class="qd-head"><span><b>AI操盤室 • 量化儀表板</b></span><span>原型</span><span>非投資建議</span><span>不上實盤</span><span>資料 2026-12-18 收盤</span></div>
-<div class="qd-grid">
-<div class="qd-panel"><div class="qd-title">波段回測 v1 • 全市場</div>
-<div class="qd-big qd-red">-1.08%</div><div class="qd-note">淨期望值/筆 • <b class="qd-red">負期望・未證明有效</b></div>
-<div class="qd-nums"><span>交易筆數<b>6,057</b></span><span>勝率（扣成本）<b>18.7%</b></span><span>中位數<b>-5.64%</b></span></div>
-<div class="qd-note">訊號期間 2024-08-05 至 2026-12-10，上市+上櫃 1,960 檔。來源 Yahoo Finance 公開日K（非官方）。</div></div>
-<div class="qd-panel"><div class="qd-title">五條件回測 • 嚴格版</div>
-<div class="qd-big">+1.53%</div><div class="qd-note">扣成本期望值/次 • <b>未證明有效</b>（前後半段不穩）</div>
-<div class="qd-nums"><span>訊號<b>41</b></span><span>樣本<b>20 檔大型股</b></span><span>2330 單檔<b>僅 2 次</b></span></div>
-<div class="qd-note">樣本小、穩定性不足。下一步是擴大樣本與樣本外驗證，不是拿真錢試。</div></div>
-<div class="qd-panel"><div class="qd-title">掃描蜂群 • 示意圖</div>{_swarm_svg}
-<div class="qd-note">視覺化示意：節點代表全市場掃描股票，不是即時運算中的 AI 代理。</div></div>
-<div class="qd-panel"><div class="qd-title">出場原因 • 波段回測 v1</div>
-<div>停損出場 79%（4,789 筆）</div><div class="qd-bar"><i style="width:79%;background:#2e7d32"></i></div>
-<div>滿 60 日出場 15%（906 筆）</div><div class="qd-bar"><i style="width:15%;background:#757575"></i></div>
-<div>2N 止盈 6%（362 筆）</div><div class="qd-bar"><i style="width:6%;background:#d32f2f"></i></div>
-<div class="qd-note">大多數交易被停損，靠少數大賺（平均 +23.98%）撐平均。</div></div>
-</div>
-<div class="qd-panel" style="border-right:none"><div class="qd-title">決策評分表 • 2026-12-18 收盤 C 點符合 13 檔列前 10 • 僅觀察</div>
-<div style="overflow-x:auto"><table><tr><th>評分</th><th class="qd-l">代號 名稱</th><th>收盤</th><th>C</th><th>1N</th><th>離C</th><th>距1N</th><th>狀態</th></tr>{_ladder}</table></div>
-<div class="qd-note">評分為原型示意算法（離 C 越近分數越高），未經回測驗證，不可當買進依據。資料日期 2026-12-18 收盤，來源 Yahoo Finance 公開日K（非官方）；之後由每日掃描更新，本頁不假裝即時。僅觀察名單，非買賣建議。</div></div>
-<div class="qd-panel" style="border-right:none"><div class="qd-title">蒙地卡羅模擬 • 勝率 18.7% / 平均賺 +23.98% / 平均賠 -6.83%</div>
-{_mc_svg}
-<div class="qd-note">模擬 200 條路徑 × 100 筆複利（紅線為中位數路徑，中位終值 {(_med[-1]-1)*100:+.1f}%，正報酬路徑 {_pos}/200）。參數來自波段回測 v1，期望值約 -1.08%/筆；模擬結果多數向下，符合負期望。虛線為本金。</div></div>
-{_paper_panel}
-<div class="qd-panel" style="border-right:none"><div class="qd-title">研究紀錄 • LOG</div>
-<div class="qd-note">
-2026-12-18 全市場波段回測 v1 完成：6,057 筆、勝率 18.7%、淨期望值 -1.08%，判定負期望未證明有效。<br>
-2026-12-18 五條件嚴格版複核：41 訊號、扣成本 +1.53%/次，前後半段不穩，未證明有效。<br>
-2026-12-18 收盤 C 點掃描：符合 13 檔，列前 10 觀察（上表）。<br>
-2026-12-18 波段回測 v2 研究完成：診斷 v1 負期望主因是 C 點猜底勝率太低（18.7%，需 22.1% 才損益兩平）；v2 組合（過濾＋確認2日/突破B）歷史期望值 +0.24%/+1.17%，但參數經全樣本挑選、樣本外已污染，未證明有效。V2 模擬盤同日啟動累積真樣本外（上方面板）。<br>
-下一步：模擬盤累積 100 筆或 3 個月再評估；負期望策略不上實盤。</div></div>
-<div class="qd-foot">風控：單筆風險上限寫死 • 跌破 C 停損 • 樣本 &lt;30 不下結論 • 負期望不上實盤 • 不連券商不下單 • 僅供參考非投資建議</div>
-</div>
-"""
-        st.markdown(_html, unsafe_allow_html=True)
-        st.caption("資料來源與限制：回測與 C 點名單為 Yahoo Finance 公開日K（非官方，可能延遲或有誤），上市清單日期 2026-12-18、上櫃清單日期 2026-12-17。本頁為研究原型，不連接券商、不下單、不收個資；僅供參考，非投資建議。")
+            _rk_names = {}
+        _qt.render({**_rk_names, **stock_names})
 
     if _ai_section == "AI解讀":
         st.subheader("AI解讀（規則式，免費）")
@@ -3833,7 +3694,7 @@ if page == "AI操盤室":
         st.write("目前兩套規則都未證明有效。下一步是改定義、擴大樣本、做樣本外驗證，不是拿真錢試。規則式AI解讀、僅供參考非投資建議、不是買賣訊號。")
 
 if page == "熱力圖":
-    _heatmap()
+    _heatmap(expanded=True)
     try:
         _r=_daily_ranking()
         if not _r.empty:
@@ -3871,8 +3732,11 @@ if page == "加密貨幣":
         _g = st.columns(2)
         _g[0].metric("24小時最高", f'{float(_d["high24h"]):,.8f}'.rstrip("0").rstrip("."))
         _g[1].metric("24小時最低", f'{float(_d["low24h"]):,.8f}'.rstrip("0").rstrip("."))
-        _g[0].metric("24小時量", f'{float(_d["vol24h"]):,.0f}')
-        _g[1].metric("24小時額 USDT", f'{float(_d["volCcy24h"]):,.0f}')
+        def _abbr(v):
+            v = float(v)
+            return f"{v/1e8:,.2f} 億" if v >= 1e8 else f"{v/1e4:,.1f} 萬" if v >= 1e4 else f"{v:,.0f}"
+        _g[0].metric("24小時量", _abbr(_d["vol24h"]), help=f'{float(_d["vol24h"]):,.0f}')
+        _g[1].metric("24小時額 USDT", _abbr(_d["volCcy24h"]), help=f'{float(_d["volCcy24h"]):,.0f}')
     else:
         st.warning("OKX行情暫時抓不到，請稍後重新整理。")
     _b = st.columns(2)
