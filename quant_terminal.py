@@ -1179,16 +1179,19 @@ def render(name_lookup=None):
         st.session_state["qt_focus"] = next((o for o in focus_opts if o.endswith(" " + fc)), focus_opts[0])
     if st.session_state.get("qt_focus") not in focus_opts:
         st.session_state.pop("qt_focus", None)
-    c1, c2 = st.columns(2)
-    ladder_market = st.segmented_control("分數階梯要看哪個市場", ["全部", "上市", "上櫃"], default="全部",
-                                         key="qt_ladder_mkt") or "全部"
-    strategy = c1.selectbox("策略", names, key="qt_strategy")
-    focus = c2.selectbox("焦點股票", focus_opts, key="qt_focus").split()[-1]
-    params = {k: d for k, _, d, *_ in bt.STRATEGIES[strategy]["params"]}
     live = market_open()
 
+    # 控制項跟看板放同一個 fragment：切策略/焦點/階梯市場時只重跑這一塊，
+    # 不重跑整支 app（導覽、登入檢查、名單、政策頁尾都不用再算再傳一次）。
+    # 畫面位置與順序不變。
     @st.fragment(run_every=60 if live else None)
     def _board():
+        c1, c2 = st.columns(2)
+        ladder_market = st.segmented_control("分數階梯要看哪個市場", ["全部", "上市", "上櫃"], default="全部",
+                                             key="qt_ladder_mkt") or "全部"
+        strategy = c1.selectbox("策略", names, key="qt_strategy")
+        focus = c2.selectbox("焦點股票", focus_opts, key="qt_focus").split()[-1]
+        params = {k: d for k, _, d, *_ in bt.STRATEGIES[strategy]["params"]}
         # 三份資料互不相依，平行抓：冷啟動等最慢的那一份就好，不用三段時間相加。
         # 抓取函式都是 SWR 快取，暖機正在抓時會共用同一份（single-flight），不重複打。
         import market_data as md
