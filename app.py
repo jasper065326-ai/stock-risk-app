@@ -13,6 +13,32 @@ from urllib.request import Request, urlopen
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+
+def _fresh_module(name):
+    """Streamlit 重新部署時只會重跑 app.py，已 import 的模組會留在記憶體裡變成舊版。
+    檔案有更新（或這個行程第一次檢查）就重新載入，確保跟 GitHub 上的程式一致。"""
+    import importlib
+    import os
+    import sys
+    mod = sys.modules.get(name) or importlib.import_module(name)
+    try:
+        mtime = os.path.getmtime(mod.__file__)
+    except Exception:
+        return mod
+    if getattr(mod, "_loaded_mtime", None) != mtime:
+        if getattr(mod, "_loaded_mtime", None) is not None or name in sys.modules:
+            mod = importlib.reload(mod)
+        mod._loaded_mtime = mtime
+    return mod
+
+
+# 先載入被依賴的（引擎、行情），再載入用到它們的頁面模組
+for _mod_name in ("backtest_engine", "market_data", "backtest_page", "quant_terminal"):
+    try:
+        _fresh_module(_mod_name)
+    except Exception:
+        pass
+
 _BRAND_LOGO = Path(__file__).resolve().parent / "assets" / "j-logo.png"
 
 def _brand_logo_url() -> str:
