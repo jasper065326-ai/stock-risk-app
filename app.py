@@ -338,7 +338,7 @@ if st.session_state.get("page_choice") == "量化回測":
 # =========================
 if st.session_state.get("page_choice") == "量化終端":
     import quant_terminal as _qt_home
-    _qt_home.render(stock_names)
+    _qt_home.render()  # 這裡在 stock_names / _daily_ranking 定義之前，不能引用它們
     _cloud_sync()
     _policy_footer()
     st.stop()
