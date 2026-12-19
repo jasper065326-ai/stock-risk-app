@@ -880,16 +880,24 @@ def _stock_news(code, name):
             try:
                 from email.utils import parsedate_to_datetime as _pdt
                 _dt = _pdt(_date)
-                _date = _dt.strftime("%Y-%m-%d %H:%M")
+                # RSS 時間是 GMT，換成台北時間再顯示
+                _date = _dt.astimezone(pd.Timestamp.now(tz="Asia/Taipei").tz).strftime("%Y-%m-%d %H:%M")
             except Exception:
                 _dt = None
             _items.append({"title": _title, "link": _link,
                            "date": _date, "source": _src, "_dt": _dt})
     _items.sort(key=lambda x: x["_dt"] or pd.Timestamp.min.tz_localize("UTC"),
                 reverse=True)
+    # 同一標題不同來源/重複轉載只留最新一則
+    _seen, _dedup = set(), []
     for _it in _items:
+        _key = _it["title"].rsplit(" - ", 1)[0].strip()
+        if _key in _seen:
+            continue
+        _seen.add(_key)
         _it.pop("_dt", None)
-    return _items[:8]
+        _dedup.append(_it)
+    return _dedup[:8]
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
@@ -2331,7 +2339,8 @@ if page == "個股概況":
                     for _n in _news:
                         _meta = "・".join(x for x in (_n["source"], _n["date"][:25]) if x)
                         st.markdown(f"- [{_n['title']}]({_n['link']})" + (f"  \n  {_meta}" if _meta else ""))
-                    st.caption("新聞標題來自正規媒體（中央社/經濟日報/工商時報等），重大訊息以公開資訊觀測站為準，點標題看原文；本站不轉載內文，內容以原媒體為準。")
+                    _srcs = "、".join(dict.fromkeys(_n["source"] for _n in _news if _n["source"]))
+                    st.caption(f"新聞標題來自正規媒體（本次實際來源：{_srcs}），非官方資料；重大訊息以公開資訊觀測站為準，點標題看原文；本站不轉載內文，內容以原媒體為準。")
 
 
 def _recent_days(count=10):
