@@ -113,7 +113,7 @@ def test_policy_and_disclaimer_on_every_page():
     norm = src.replace("\r\n", "\n")
     assert "\ndef _policy_footer():" in norm
     assert norm.rstrip().endswith("_policy_footer()")
-    assert norm.count("_policy_footer()\n    st.stop()") == 3  # 量化終端、量化回測、查無資料
+    assert norm.count("_policy_footer()\n    st.stop()") == 4  # 熱力圖、量化終端（首頁）、量化回測、查無資料
     assert 'with st.expander("說明與政策' in block
     for s in ["不構成投資建議", "隱私權政策", "Cookie 政策", "OKX", "Google News",
               "境外", "GitHub Issues", "保存到你刪除"]:

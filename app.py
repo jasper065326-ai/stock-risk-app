@@ -334,6 +334,16 @@ if st.session_state.get("page_choice") == "量化回測":
     st.stop()
 
 # =========================
+# 熱力圖：全市場（上市／上櫃／興櫃），不需要先抓個股報價
+# =========================
+if st.session_state.get("page_choice") == "熱力圖":
+    import market_data as _md_page
+    _md_page.render_page()
+    _cloud_sync()
+    _policy_footer()
+    st.stop()
+
+# =========================
 # 首頁：J 量化終端（不需要先抓個股報價，打開比較快）
 # =========================
 if st.session_state.get("page_choice") == "量化終端":
@@ -1157,35 +1167,11 @@ def _dividend_table():
     return pd.DataFrame(requests.get("https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL", timeout=15).json())
 
 def _heatmap(expanded=False):
-    with st.expander("台股熱力圖（成交值前 60）（點選開合）", expanded=expanded):
-        _hm = _daily_ranking()
-        if _hm.empty:
-            st.info("熱力圖資料暫時無法取得，請稍後再試。")
-        else:
-            _hm = _hm[~_hm["代號"].str.startswith("00")].nlargest(60, "成交值（億）")
-            _imap = _industry_map()
-            _hm["產業"] = _hm["代號"].map(_imap).fillna("其他")
-            _sec = st.selectbox("產業分類（點選）",
-                                ["全部"] + sorted(_hm["產業"].unique()),
-                                key="hm_sector")
-            if _sec != "全部":
-                _hm = _hm[_hm["產業"] == _sec]
-            _sectors = sorted(_hm["產業"].unique())
-            _fig_hm = go.Figure(go.Treemap(
-                labels=_sectors + [f"{r['名稱']}<br>{r['代號']}<br>{r['漲跌幅%']:+.2f}%"
-                        for _, r in _hm.iterrows()],
-                parents=[""] * len(_sectors) + list(_hm["產業"]),
-                values=[0] * len(_sectors) + list(_hm["成交值（億）"].clip(lower=0.1)),
-                marker=dict(colors=[0] * len(_sectors) + list(_hm["漲跌幅%"]),
-                            colorscale=[[0, "#2e7d32"], [0.5, "#616161"],
-                                        [1, "#d32f2f"]],
-                            cmid=0, cmin=-5, cmax=5),
-                textfont=dict(size=13, color="white")))
-            _fig_hm.update_layout(height=520, margin=dict(l=2, r=2, t=2, b=2))
-            st.plotly_chart(_fig_hm, width="stretch",
-                            config={"displayModeBar": False})
-            st.caption(f"顯示 {len(_hm)} 檔。方塊大小＝成交值，紅漲綠跌（台股習慣），顏色越深漲跌越大。"
-                       "來源：證交所公開資料，僅供參考。")
+    # 上市＋上櫃＋興櫃全市場熱力圖（market_data.py，證交所／櫃買中心官方資料）
+    import market_data as _md
+    with st.expander("台股熱力圖・上市／上櫃／興櫃（點選開合）", expanded=expanded):
+        _md.heatmap_block("hm_overview", n_default=60)
+
 
 stock_names = {
     "2330": "台積電",
@@ -3702,19 +3688,6 @@ if page == "AI操盤室":
         st.write("勝率只說贏的比例，不說贏多少；期望值才是每筆平均賺賠，負的長期就賠。樣本數決定可不可信：幾次訊號的 100% 勝率沒有統計意義，幾千筆的負期望才是真證據。還要扣成本（來回約 0.585%）、看中位數和樣本外，數字才完整。")
         st.markdown("**4. 結論**")
         st.write("目前兩套規則都未證明有效。下一步是改定義、擴大樣本、做樣本外驗證，不是拿真錢試。規則式AI解讀、僅供參考非投資建議、不是買賣訊號。")
-
-if page == "熱力圖":
-    _heatmap(expanded=True)
-    try:
-        _r=_daily_ranking()
-        if not _r.empty:
-            _up=int((_r["漲跌幅%"]>=9.5).sum()); _dn=int((_r["漲跌幅%"]<=-9.5).sum())
-            st.write(f"漲停家數 {_up}｜跌停家數 {_dn}")
-            st.subheader("漲幅排行"); st.dataframe(_r.sort_values("漲跌幅%",ascending=False).head(10),hide_index=True,width="stretch")
-            st.subheader("跌幅排行"); st.dataframe(_r.sort_values("漲跌幅%").head(10),hide_index=True,width="stretch")
-            st.subheader("成交值排行"); st.dataframe(_r.sort_values("成交值（億）",ascending=False).head(10) if "成交值（億）" in _r else _r.head(10),hide_index=True,width="stretch")
-    except Exception:
-        st.info("排行資料暫時無法取得")
 
 if page == "加密貨幣":
     st.header("加密貨幣")

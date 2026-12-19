@@ -1,0 +1,72 @@
+import math
+import pathlib
+import sys
+
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+import market_data as md  # noqa: E402
+
+# 以下樣本取自 2026-12-18 證交所／櫃買中心 openapi 實際回傳格式
+ESB = [{"Average": "51.26", "CompanyName": "乾杯", "LatestPrice": "51", "PreviousAveragePrice": "49.05",
+        "SecuritiesCompanyCode": "1269", "TransactionVolume": "28043"},
+       {"Average": "", "CompanyName": "沒成交", "LatestPrice": "", "PreviousAveragePrice": "20",
+        "SecuritiesCompanyCode": "9999", "TransactionVolume": "0"}]
+OTC = [{"Change": "+0.12", "Close": "9.34", "CompanyName": "主動統一前沿科技", "SecuritiesCompanyCode": "00411A",
+        "TradingShares": "5291384", "TransactionAmount": "49543510"},
+       {"Change": "-3.50", "Close": "96.50", "CompanyName": "環球晶", "SecuritiesCompanyCode": "6488",
+        "TradingShares": "1,000,000", "TransactionAmount": "96,500,000"},
+       {"Change": "0.00", "Close": "---", "CompanyName": "無交易", "SecuritiesCompanyCode": "6000",
+        "TradingShares": "0", "TransactionAmount": "0"},
+       {"Change": "+1", "Close": "10", "CompanyName": "某權證", "SecuritiesCompanyCode": "70123P",
+        "TradingShares": "1", "TransactionAmount": "1"}]
+TWSE = [{"Code": "2330", "Name": "台積電", "ClosingPrice": "2125.00", "Change": "35.0000",
+         "TradeVolume": "54350348", "TradeValue": "115000000000"},
+        {"Code": "2603", "Name": "長榮", "ClosingPrice": "190.00", "Change": "-10.0000",
+         "TradeVolume": "1000", "TradeValue": "190000"}]
+
+
+def test_num_handles_official_formats():
+    assert md.num("1,234") == 1234 and md.num("+0.12") == 0.12 and md.num("-3.5") == -3.5
+    assert all(math.isnan(md.num(x)) for x in ["--", "---", "", None])
+
+
+def test_parse_esb_uses_previous_average():
+    rows = md.parse_esb(ESB)
+    assert len(rows) == 1  # 沒成交的那筆略過
+    r = rows[0]
+    assert r["市場"] == "興櫃" and r["漲跌"] == 51 - 49.05
+    assert abs(r["漲跌幅"] - (51 / 49.05 - 1) * 100) < 1e-9
+    assert r["成交值"] == 51.26 * 28043
+
+
+def test_parse_otc_filters_and_signs():
+    rows = {r["代號"]: r for r in md.parse_otc(OTC)}
+    assert set(rows) == {"00411A", "6488"}  # 無交易、權證排除
+    assert rows["00411A"]["類型"] == "ETF" and rows["6488"]["類型"] == "股票"
+    assert rows["6488"]["漲跌"] == -3.5 and rows["6488"]["成交值"] == 96_500_000
+
+
+def test_parse_listed():
+    rows = {r["代號"]: r for r in md.parse_listed(TWSE)}
+    assert abs(rows["2330"]["漲跌幅"] - 35 / 2090 * 100) < 1e-9
+    assert rows["2603"]["漲跌"] == -10
+
+
+def test_summary_and_industry_heat():
+    df = pd.DataFrame(md.parse_listed(TWSE) + md.parse_otc(OTC) + md.parse_esb(ESB))
+    df["產業"] = ["半導體", "航運", "ETF", "半導體", "食品"]
+    sm = md.summary(df).set_index("市場")
+    assert sm.loc["上市", "上漲"] == 1 and sm.loc["上市", "下跌"] == 1
+    assert sm.loc["興櫃", "漲停"] == 0  # 興櫃沒有漲跌停
+    ih = md.industry_heat(df, min_count=1)
+    assert "ETF" not in ih.index and ih.loc["半導體", "家數"] == 2
+
+
+def test_treemap_builds():
+    df = pd.DataFrame(md.parse_listed(TWSE) + md.parse_otc(OTC))
+    df["產業"] = ["半導體", "航運", "ETF", "半導體"]
+    fig = md.treemap(df)
+    assert len(fig.data[0].labels) == len(df) + df["產業"].nunique() + 1  # 含「全部」根節點
+    assert md.chg_color(0) == "#9e9e9e" and md.chg_color(10) == md.chg_color(6)

@@ -66,3 +66,28 @@ def test_market_open():
     assert qt.market_open(pd.Timestamp("2026-12-18 10:00", tz=tz))
     assert not qt.market_open(pd.Timestamp("2026-12-19 10:00", tz=tz))  # 週六
     assert not qt.market_open(pd.Timestamp("2026-12-18 14:00", tz=tz))
+
+
+def _table():
+    return pd.DataFrame([
+        ("2603", "長榮", "上市"), ("2618", "長榮航", "上市"), ("2607", "榮運", "上市"),
+        ("2330", "台積電", "上市"), ("TSM", "台積電ADR", "美股"), ("00878", "國泰永續高股息", "上市"),
+        ("2882", "國泰金", "上市"), ("NVDA", "輝達", "美股"), ("6488", "環球晶", "上櫃"),
+    ], columns=["代號", "名稱", "市場"])
+
+
+def test_find_by_chinese_name_exact_first():
+    hits = qt.find_stocks("長榮", _table())
+    assert list(hits["代號"])[:2] == ["2603", "2618"]  # 完全相同的「長榮」排第一
+
+
+def test_find_partial_and_code():
+    assert list(qt.find_stocks("台積", _table())["代號"]) == ["2330", "TSM"]
+    assert list(qt.find_stocks("國泰", _table())["代號"]) == ["2882", "00878"]
+    assert list(qt.find_stocks("6488", _table())["名稱"]) == ["環球晶"]
+    assert list(qt.find_stocks("nvda", _table())["名稱"]) == ["輝達"]
+    assert qt.find_stocks("不存在", _table()).empty
+
+
+def test_find_treats_regex_chars_literally():
+    assert qt.find_stocks("(", _table()).empty

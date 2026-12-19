@@ -59,11 +59,44 @@ BLUE = "#257de0"
 # 資料
 # =========================
 
-@st.cache_data(ttl=300, show_spinner=False)
-def load_universe(period: str = "2y"):
-    """一次批次下載全部大型股＋0050。回傳 {代號: DataFrame}，抓不到的代號不放進來。"""
+def default_meta():
+    return dict(core=[c for c, *_ in UNIVERSE], names=dict(NAMES), sectors=dict(SECTOR),
+                sym={c: c + ".TW" for c, *_ in UNIVERSE}, source="內建")
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def dynamic_universe(top_n: int = 70):
+    """宇宙＝51 檔核心權值股＋今天上市/上櫃成交值最大的 top_n 檔（官方資料，每天自動換）。
+    產業用證交所/櫃買中心的官方產業別。官方資料抓不到時退回內建 51 檔。"""
+    meta = default_meta()
+    try:
+        import market_data as md
+        df, _ = md.full_market()
+    except Exception:  # noqa: BLE001
+        df = pd.DataFrame()
+    if df.empty:
+        return meta
+    ind = dict(zip(df["代號"], df["產業"]))
+    mk = dict(zip(df["代號"], df["市場"]))
+    for c in meta["core"]:
+        meta["sectors"][c] = ind.get(c, meta["sectors"][c])
+        meta["sym"][c] = c + (".TWO" if mk.get(c) == "上櫃" else ".TW")
+    pool = df[(df["類型"] == "股票") & (df["市場"].isin(["上市", "上櫃"])) & (~df["代號"].isin(meta["core"]))]
+    for _, r in pool.nlargest(top_n, "成交值").iterrows():
+        c = r["代號"]
+        meta["core"].append(c)
+        meta["names"][c] = r["名稱"]
+        meta["sectors"][c] = r["產業"]
+        meta["sym"][c] = c + (".TWO" if r["市場"] == "上櫃" else ".TW")
+    meta["source"] = f"官方成交值前 {top_n}＋核心 {len(UNIVERSE)}"
+    return meta
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def load_universe(symbols: tuple = (), period: str = "2y"):
+    """一次批次下載宇宙＋0050。回傳 {代號: DataFrame}，抓不到的代號不放進來。"""
     import yfinance as yf
-    tickers = [c + ".TW" for c, *_ in UNIVERSE] + [BENCH + ".TW"]
+    tickers = list(symbols or [c + ".TW" for c, *_ in UNIVERSE]) + [BENCH + ".TW"]
     raw = yf.download(tickers, period=period, interval="1d", auto_adjust=True,
                       group_by="ticker", threads=True, progress=False)
     out = {}
@@ -108,6 +141,57 @@ def load_symbol(code: str, period: str = "2y"):
     return None
 
 
+# 常見美股中文名（搜尋與顯示用）
+US_NAMES = {
+    "NVDA": "輝達", "AAPL": "蘋果", "MSFT": "微軟", "GOOGL": "谷歌", "GOOG": "谷歌", "AMZN": "亞馬遜",
+    "META": "Meta", "TSLA": "特斯拉", "AMD": "超微", "AVGO": "博通", "TSM": "台積電ADR", "INTC": "英特爾",
+    "NFLX": "網飛", "QCOM": "高通", "MU": "美光", "ARM": "安謀", "ASML": "艾司摩爾", "SMCI": "美超微",
+    "PLTR": "Palantir", "ORCL": "甲骨文", "CRM": "Salesforce", "ADBE": "Adobe", "COST": "好市多",
+    "WMT": "沃爾瑪", "KO": "可口可樂", "MCD": "麥當勞", "DIS": "迪士尼", "NKE": "耐吉", "SBUX": "星巴克",
+    "JPM": "摩根大通", "BAC": "美國銀行", "V": "Visa", "MA": "萬事達", "BRK-B": "波克夏", "UNH": "聯合健康",
+    "LLY": "禮來", "PFE": "輝瑞", "JNJ": "嬌生", "XOM": "埃克森美孚", "BA": "波音", "UBER": "優步",
+    "COIN": "Coinbase", "SPY": "標普500 ETF", "QQQ": "那斯達克100 ETF", "VOO": "標普500 ETF(VOO)",
+    "VTI": "全美股市 ETF", "SOXX": "半導體 ETF", "TLT": "美債20年 ETF",
+}
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def name_table() -> pd.DataFrame:
+    """代號↔中文名稱：上市、上櫃、興櫃官方名單（market_data.full_market）＋內建＋常見美股。
+    任何一個來源抓不到就略過，不影響其他來源。"""
+    rows = []
+    try:
+        import market_data as md
+        df, _ = md.full_market()
+        rows += list(df[["代號", "名稱", "市場"]].itertuples(index=False, name=None))
+    except Exception:  # noqa: BLE001
+        pass
+    rows += [(c, n, "上市") for c, n, _ in UNIVERSE]
+    rows += [(c, n, "美股") for c, n in US_NAMES.items()]
+    df = pd.DataFrame(rows, columns=["代號", "名稱", "市場"]).drop_duplicates("代號", keep="first")
+    return df.reset_index(drop=True)
+
+
+def find_stocks(query: str, table: pd.DataFrame, limit: int = 8) -> pd.DataFrame:
+    """用名稱或代號找股票：完全相同優先，其次開頭相同，再來是包含；同類型台股優先、名稱短的先。"""
+    q = query.strip()
+    if not q or table is None or table.empty:
+        return pd.DataFrame(columns=["代號", "名稱", "市場"])
+    qu = q.upper()
+    name_u = table["名稱"].str.upper()
+    code_u = table["代號"].str.upper()
+    exact = (code_u == qu) | (name_u == qu)
+    starts = name_u.str.startswith(qu) | code_u.str.startswith(qu)
+    contains = name_u.str.contains(qu, regex=False)
+    hit = table[exact | starts | contains].copy()
+    if hit.empty:
+        return hit
+    hit["_r"] = np.where(exact.loc[hit.index], 0, np.where(starts.loc[hit.index], 1, 2))
+    hit["_m"] = (hit["市場"] == "美股").astype(int)   # 台股優先
+    hit["_l"] = hit["名稱"].str.len()                  # 名稱短的（越接近輸入）優先
+    return hit.sort_values(["_r", "_m", "_l", "代號"]).head(limit).drop(columns=["_r", "_m", "_l"])
+
+
 def market_open(now=None):
     now = now or pd.Timestamp.now(tz="Asia/Taipei")
     return now.weekday() < 5 and (9 * 60) <= now.hour * 60 + now.minute <= (13 * 60 + 35)
@@ -117,10 +201,11 @@ def market_open(now=None):
 # 計算（純函式，可測試）
 # =========================
 
-def factor_panel(prices: dict) -> dict:
+def factor_panel(prices: dict, core=None) -> dict:
     """每天的四因子橫斷面百分位與總分。回傳 {因子: DataFrame(日期×代號)}。"""
-    codes = _codes(prices)
-    base = [c for c, *_ in UNIVERSE if c in prices]
+    core = core or [c for c, *_ in UNIVERSE]
+    codes = _codes(prices, core)
+    base = [c for c in core if c in prices]
     # 以台股交易日為準；搜尋加入的美股對齊到台股日期（沿用前一個收盤）
     close = pd.DataFrame({c: prices[c]["Close"] for c in base}).sort_index().ffill()
     vol = pd.DataFrame({c: prices[c]["Volume"] for c in base}).reindex(close.index).fillna(0)
@@ -140,9 +225,10 @@ def factor_panel(prices: dict) -> dict:
     return ranks
 
 
-def _codes(prices):
+def _codes(prices, core=None):
     """先放固定的大型股宇宙，再放使用者搜尋加入的（0050 只當基準，不排名）。"""
-    base = [c for c, *_ in UNIVERSE if c in prices]
+    core = core or [c for c, *_ in UNIVERSE]
+    base = [c for c in core if c in prices]
     return base + [c for c in prices if c not in base and c != BENCH]
 
 
@@ -156,8 +242,10 @@ def status_of(score, above_ma20):
     return "略過"
 
 
-def snapshot(prices: dict, panel: dict, extra_names=None) -> pd.DataFrame:
+def snapshot(prices: dict, panel: dict, extra_names=None, meta=None) -> pd.DataFrame:
     extra_names = extra_names or {}
+    meta = meta or default_meta()
+    names, sectors, core = meta["names"], meta["sectors"], set(meta["core"])
     close = panel["_close"]
     last = close.index[-1]
     rows = []
@@ -168,8 +256,9 @@ def snapshot(prices: dict, panel: dict, extra_names=None) -> pd.DataFrame:
         sc = panel["總分"][c].iloc[-1]
         turnover = float((prices[c]["Close"] * prices[c]["Volume"]).tail(20).mean())
         rows.append(dict(
-            代號=c, 名稱=NAMES.get(c) or extra_names.get(c, c), 產業=SECTOR.get(c, "自選"),
-            搜尋=c not in NAMES, 收盤=float(s.iloc[-1]), 漲跌=chg,
+            代號=c, 名稱=names.get(c) or extra_names.get(c, c),
+            產業=sectors.get(c, "自選") if c in core else "自選",
+            搜尋=c not in core, 收盤=float(s.iloc[-1]), 漲跌=chg,
             總分=sc, 趨勢=panel["趨勢"][c].iloc[-1], 動能=panel["動能"][c].iloc[-1],
             量能=panel["量能"][c].iloc[-1], 低波動=panel["低波動"][c].iloc[-1],
             站上月線=bool(s.iloc[-1] > ma20), 成交值=turnover, 走勢=s.tail(30).to_numpy(),
@@ -206,10 +295,11 @@ def regime(prices: dict, br: pd.DataFrame):
     return "盤整", "#b26a00"
 
 
-def portfolio_backtest(prices: dict, name: str, params: dict, capital=1_000_000):
+def portfolio_backtest(prices: dict, name: str, params: dict, capital=1_000_000, core=None):
     """每檔分配相同資金各自跑策略，合併成等權組合；同時給出 0050 買進持有。"""
     costs = bt.CostModel(market="TW", fee_discount=0.6)
-    codes = [c for c, *_ in UNIVERSE if c in prices]  # 組合績效只算固定的大型股，搜尋加入的不影響
+    core = core or [c for c, *_ in UNIVERSE]
+    codes = [c for c in core if c in prices]  # 組合績效只算固定宇宙，搜尋加入的不影響
     per = capital / max(len(codes), 1)
     curves, trades, orders = [], [], []
     for c in codes:
@@ -278,10 +368,22 @@ def spark(values, w=78, h=22, color=INK):
             f"<polyline points='{_poly(xs, ys)}' fill='none' stroke='{col}' stroke-width='1.3'/></svg>")
 
 
-def ring_svg(snap: pd.DataFrame, corr: pd.DataFrame, size=380):
+def ring_sectors(snap: pd.DataFrame, max_n=8):
+    """掃描環的分區：家數最多的 max_n 個產業，其餘併成「其他」，搜尋加入的放「自選」。"""
+    cnt = snap.loc[snap["產業"] != "自選", "產業"].value_counts()
+    keep = list(cnt.index[:max_n])
+    mapping = {s: (s if s in keep else "其他") for s in cnt.index}
+    mapping["自選"] = "自選"
+    order = keep + (["其他"] if len(cnt) > max_n else []) + ["自選"]
+    return order, mapping
+
+
+def ring_svg(snap: pd.DataFrame, corr: pd.DataFrame, size=380, names=None):
+    names = names or NAMES
+    sectors, smap = ring_sectors(snap)
+    snap = snap.assign(產業=snap["產業"].map(smap).fillna("其他"))
     cx = cy = size / 2
     r_in, r_out = 62, 150
-    sectors = SECTORS
     counts = {s: int((snap["產業"] == s).sum()) for s in sectors}
     total = sum(counts.values()) + len(sectors)  # 每個產業之間留一格空隙
     pos, ang, k = {}, {}, 0
@@ -352,7 +454,7 @@ def ring_svg(snap: pd.DataFrame, corr: pd.DataFrame, size=380):
                     parts.append(f"<path d='M{x1:.1f},{y1:.1f} Q{qx:.1f},{qy:.1f} {x2:.1f},{y2:.1f}' fill='none' pathLength='1' "
                                  f"class='qt-draw' style='animation-delay:{(nchord % 40) * 0.04:.2f}s' "
                                  f"stroke='#555' stroke-width='{0.4 + (v - 0.6) * 3:.2f}' opacity='{0.25 + (v - 0.6) * 1.2:.2f}'>"
-                                 f"<title>{NAMES.get(a, a)} × {NAMES.get(b, b)} 相關 {v:.2f}</title></path>")
+                                 f"<title>{names.get(a, a)} × {names.get(b, b)} 相關 {v:.2f}</title></path>")
     # 節點
     tv = snap.set_index("代號")["成交值"]
     tv_rank = tv.rank(pct=True)
@@ -591,6 +693,14 @@ CSS = """
 @keyframes qtgrowx{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 .qt-ud{display:flex;height:10px;margin-top:2px}
 .qt-ud i{display:block;height:100%}
+.qt-gx{transform-origin:left;animation:qtgrowx .9s ease-out both}
+.qt-mk{margin:6px 0 10px}
+.qt-mk-h{display:flex;gap:12px;align-items:baseline;font-size:11px;margin-bottom:3px}
+.qt-mk-h b{font-size:13px}
+.qt-mk-f{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:10.5px;margin-top:3px;color:#555}
+.qt-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:3px}
+.qt-tile{padding:6px 7px;min-height:58px;display:flex;flex-direction:column;justify-content:space-between;animation:qtfade .8s ease-out both}
+.qt-tile b{font-size:12px}.qt-tile span{font-size:15px;font-weight:800}.qt-tile em{font-style:normal;font-size:9.5px;opacity:.85}
 @media(max-width:900px){.qt-s4,.qt-s5,.qt-s6,.qt-s7,.qt-s8{grid-column:span 12}.qt-p{border-right:none}}
 @media(max-width:640px){.qt-big{font-size:32px}.qt table{font-size:11px}.qt-hide-m{display:none}
 .qt-top{font-size:10px;letter-spacing:.02em}.qt-top span{padding:4px 6px}
@@ -607,14 +717,17 @@ def _col(x):
     return RED if x is not None and np.isfinite(x) and x > 0 else GREEN if x is not None and np.isfinite(x) and x < 0 else INK
 
 
-def build_html(prices, strategy, params, focus, paper=None, now=None, extra_names=None):
+def build_html(prices, strategy, params, focus, paper=None, now=None, extra_names=None, meta=None,
+               market=None):
     extra_names = extra_names or {}
-    panel = factor_panel(prices)
-    snap = snapshot(prices, panel, extra_names)
+    meta = meta or default_meta()
+    NAMES_ = {**meta["names"], **extra_names}
+    panel = factor_panel(prices, meta["core"])
+    snap = snapshot(prices, panel, extra_names, meta)
     corr = correlations(panel)
     br = breadth(panel)
     reg, reg_col = regime(prices, br)
-    res, bench_eq, m = portfolio_backtest(prices, strategy, params)
+    res, bench_eq, m = portfolio_backtest(prices, strategy, params, core=meta["core"])
     trades = res["trades"]
     mc = monte_carlo(trades["報酬率%"]) if len(trades) else None
     date = snap.attrs["date"]
@@ -626,7 +739,7 @@ def build_html(prices, strategy, params, focus, paper=None, now=None, extra_name
     n_extra = int(snap["搜尋"].sum())
     n_extra_txt = f"＋搜尋 {n_extra}" if n_extra else ""
     top = (f"<div class='qt-top'><span><span class='qt-live'>●</span><b>J QUANT TERMINAL</b></span>"
-           f"<span>{date:%m-%d} 收盤</span><span>{len(snap) - n_extra} 檔{n_extra_txt}</span>"
+           f"<span>{date:%m-%d} 收盤</span><span>宇宙 {len(snap) - n_extra} 檔{n_extra_txt}</span>"
            f"<span>市場狀態 <b style='color:{reg_col}'>{reg}</b></span>"
            f"<span class='qt-hide-m'>平均分數 <b>{snap['總分'].mean():.0f}</b></span>"
            f"<span>策略 <b>{esc(strategy)} {ptxt}</b></span>"
@@ -654,7 +767,7 @@ def build_html(prices, strategy, params, focus, paper=None, now=None, extra_name
 
     # --- 掃描環 ---
     ring = (f"<div class='qt-p qt-s7'><div class='qt-h'><span>◆ 掃描環 · SCAN RING</span>"
-            f"<em>離圓心越遠分數越高・連線＝60 日相關 ≥ 0.6</em></div>{ring_svg(snap, corr)}"
+            f"<em>離圓心越遠分數越高・連線＝60 日相關 ≥ 0.6</em></div>{ring_svg(snap, corr, names=NAMES_)}"
             f"<div class='qt-leg' style='justify-content:center'><span><i style='background:{RED};height:8px;width:8px;border-radius:50%'></i>今日上漲</span>"
             f"<span><i style='background:{GREEN};height:8px;width:8px;border-radius:50%'></i>今日下跌</span>"
             f"<span>○ 外框＝進場候選</span><span>圓點大小＝成交值</span><span style='color:{RED}'>-- 進場門檻 {ENTRY}</span></div></div>")
@@ -685,7 +798,7 @@ def build_html(prices, strategy, params, focus, paper=None, now=None, extra_name
     fp = panel["_close"][focus].reindex(fs.index) if len(fs) else fs
     osc = ""
     if len(fs) > 5:
-        fname = esc(NAMES.get(focus) or extra_names.get(focus, focus))
+        fname = esc(NAMES_.get(focus, focus))
         osc = (f"<div class='qt-p qt-s5'><div class='qt-h'><span>◆ 訊號強度 · {fname}</span>"
                f"<em>近 120 日分數</em></div>"
                f"<div class='qt-kv' style='margin:0 0 6px'><div>目前分數<b>{fs.iloc[-1]:.0f}</b></div>"
@@ -742,7 +855,7 @@ def build_html(prices, strategy, params, focus, paper=None, now=None, extra_name
 
     # --- 產業強弱 ---
     sec_rows = []
-    for sec in SECTORS:
+    for sec in snap["產業"].unique():
         g = snap[snap["產業"] == sec]
         if g.empty:
             continue
@@ -751,7 +864,9 @@ def build_html(prices, strategy, params, focus, paper=None, now=None, extra_name
         chg = g["漲跌"].mean()
         sec_rows.append((avg, sec, len(g), up, dn, fl, chg))
     sec_html = []
-    for avg, sec, n, up, dn, fl, chg in sorted(sec_rows, reverse=True):
+    # 產業多時只列家數最多的 10 個（其餘看下方「產業熱度・全市場」）
+    sec_rows = sorted(sorted(sec_rows, key=lambda r: -r[2])[:10], reverse=True)
+    for avg, sec, n, up, dn, fl, chg in sec_rows:
         sec_html.append(
             f"<div class='qt-sbar'><span><b>{sec}</b> <span style='color:#888'>{n}</span></span>"
             f"<span><span class='t' title='平均分數 {avg:.0f}'><i style='width:{avg:.0f}%'></i><b></b></span>"
@@ -759,11 +874,48 @@ def build_html(prices, strategy, params, focus, paper=None, now=None, extra_name
             f"<i style='flex:{up};background:{RED}'></i><i style='flex:{fl};background:#ccc'></i><i style='flex:{dn};background:{GREEN}'></i></span></span>"
             f"<span style='text-align:right'>{avg:.0f} 分<br><span style='color:{_col(chg)}'>{_pct(chg, 2)}</span></span></div>")
     n_up = int((snap["漲跌"] > 0).sum()); n_dn = int((snap["漲跌"] < 0).sum())
-    sector = (f"<div class='qt-p qt-s5'><div class='qt-h'><span>◆ 產業強弱 · SECTORS</span><em>依平均分數排序</em></div>"
+    sector = (f"<div class='qt-p qt-s5'><div class='qt-h'><span>◆ 產業強弱 · 宇宙內</span><em>家數最多的 10 個產業・依平均分數排序</em></div>"
               f"<div class='qt-kv' style='margin:0 0 6px'><div>上漲<b style='color:{RED}'>{n_up}</b></div>"
               f"<div>下跌<b style='color:{GREEN}'>{n_dn}</b></div><div>平盤<b>{len(snap) - n_up - n_dn}</b></div></div>"
               + "".join(sec_html) +
               "<div class='qt-note'>藍條＝產業平均分數（虛線 50＝中間）；下方細條＝今日上漲／平盤／下跌檔數比例；右側＝平均漲跌幅。</div></div>")
+
+    # --- 全市場（上市/上櫃/興櫃）＋產業熱度 ---
+    mkt_html = ""
+    heat_ind = ""
+    if market is not None and len(market):
+        import market_data as md
+        sm = md.summary(market)
+        bars = []
+        for _, r in sm.iterrows():
+            n = max(r["家數"], 1)
+            bars.append(
+                f"<div class='qt-mk'><div class='qt-mk-h'><b>{r['市場']}</b><span>{r['家數']:,} 檔</span>"
+                f"<span>成交值 <b>{r['成交值億']:,.0f}</b> 億</span></div>"
+                f"<div class='qt-ud' style='height:14px' title='上漲 {r['上漲']}・平盤 {r['平盤']}・下跌 {r['下跌']}'>"
+                f"<i class='qt-gx' style='flex:{r['上漲']};background:{RED}'></i><i class='qt-gx' style='flex:{r['平盤']};background:#ccc'></i>"
+                f"<i class='qt-gx' style='flex:{r['下跌']};background:{GREEN}'></i></div>"
+                f"<div class='qt-mk-f'><span style='color:{RED}'>漲 {r['上漲']}（{r['上漲'] / n * 100:.0f}%）</span>"
+                f"<span>平 {r['平盤']}</span><span style='color:{GREEN}'>跌 {r['下跌']}（{r['下跌'] / n * 100:.0f}%）</span>"
+                + (f"<span>漲停 {r['漲停']}・跌停 {r['跌停']}</span>" if r["市場"] != "興櫃" else "<span>無漲跌幅限制</span>")
+                + "</div></div>")
+        tot = int(sm["家數"].sum())
+        mkt_html = (f"<div class='qt-p qt-s7'><div class='qt-h'><span>◆ 全市場 · 上市／上櫃／興櫃</span>"
+                    f"<em>{tot:,} 檔股票（不含 ETF）</em></div>{''.join(bars)}"
+                    "<div class='qt-note'>證交所、櫃買中心當日公開行情。興櫃以最新成交價對前一日均價計算，成交值為均價×股數估算。</div></div>")
+        ih = md.industry_heat(market).head(24)
+        tiles = []
+        for ind, r in ih.iterrows():
+            v = r["平均漲跌幅"]
+            a = min(abs(v) / 4, 1) * 0.85 + 0.08
+            bg = f"rgba(198,40,40,{a:.2f})" if v > 0 else f"rgba(46,125,50,{a:.2f})" if v < 0 else "#eee"
+            fg = "#fff" if a > 0.45 else "#111"
+            tiles.append(f"<div class='qt-tile' style='background:{bg};color:{fg}' title='{ind}：{int(r['家數'])} 檔，"
+                         f"上漲比例 {r['上漲比例']:.0f}%，成交值 {r['成交值億']:,.0f} 億'>"
+                         f"<b>{ind}</b><span>{v:+.2f}%</span><em>{int(r['家數'])} 檔・{r['成交值億']:,.0f} 億</em></div>")
+        heat_ind = (f"<div class='qt-p qt-s12'><div class='qt-h'><span>◆ 產業熱度 · 全市場</span>"
+                    f"<em>依成交值排序前 {len(ih)} 個產業・顏色＝平均漲跌幅</em></div>"
+                    f"<div class='qt-tiles'>{''.join(tiles)}</div></div>")
 
     # --- 交易紀錄帶 ---
     tape_lines = []
@@ -774,7 +926,7 @@ def build_html(prices, strategy, params, focus, paper=None, now=None, extra_name
             cls = "b" if r["動作"] == "買進" else "s"
             tag = "BUY " if r["動作"] == "買進" else "SELL"
             tape_lines.append(f"<div><span class='d'>{pd.Timestamp(r['日期']):%Y-%m-%d}</span> <span class='{cls}'>{tag}</span> "
-                              f"{r['代號']} {NAMES.get(r['代號'], '')} @{r['價格']:,.2f} × {r['股數']:,.0f} "
+                              f"{r['代號']} {NAMES_.get(r['代號'], '')} @{r['價格']:,.2f} × {r['股數']:,.0f} "
                               f"<span class='d'>{r['原因']}</span></div>")
     tape = (f"<div class='qt-p qt-s7'><div class='qt-h'><span>◆ 交易紀錄帶 · TRADE TAPE</span>"
             f"<em>策略最近 24 筆委託（回測）・游標移上去暫停</em></div><div class='qt-tape'><div class='qt-roll'>"
@@ -796,8 +948,14 @@ def build_html(prices, strategy, params, focus, paper=None, now=None, extra_name
     foot = ("<div class='qt-foot'>RISK ▸ 只做多 · 隔日開盤成交 · 已扣手續費證交稅滑價 · 樣本 &lt;30 不下結論 · "
             "負期望不上實盤 · 不連券商不下單 · 規則式評分非投資建議 · 資料 Yahoo Finance 還原日K（非官方，可能延遲）</div>")
 
-    body = (top + "<div class='qt-grid'>" + ring + wallet + ladder + osc + mc_html + sector + tape
-            + breadth_html + ledger.replace("qt-s7", "qt-s7", 1) + heat.replace("qt-s5", "qt-s12", 1) + "</div>" + foot)
+    if mkt_html:
+        sector_full = sector  # 宇宙內產業強弱（s5）跟全市場（s7）同一列
+        body = (top + "<div class='qt-grid'>" + mkt_html + sector_full + heat_ind + ring + wallet + ladder
+                + osc + mc_html + breadth_html + tape + ledger.replace("qt-s7", "qt-s12", 1)
+                + heat.replace("qt-s5", "qt-s12", 1) + "</div>" + foot)
+    else:
+        body = (top + "<div class='qt-grid'>" + ring + wallet + ladder + osc + mc_html + sector + tape
+                + breadth_html + ledger + heat.replace("qt-s5", "qt-s12", 1) + "</div>" + foot)
     return CSS + f"<div class='qt'>{body}</div>", dict(snap=snap, metrics=m, mc=mc, regime=reg)
 
 
@@ -808,33 +966,85 @@ def _load_paper():
         return {}
 
 
+def _add_symbol(code: str):
+    """把搜尋到的代號加進比較清單並設為焦點；成功回傳 True。"""
+    code = code.strip().upper()
+    if code in (st.session_state.get("qt_core") or NAMES):
+        st.session_state["qt_focus_code"] = code
+        left = [r for r in st.session_state.get("qt_cands") or [] if r["代號"] != code]
+        st.session_state["qt_cands"] = left or None
+        return True
+    got = load_symbol(code)
+    if got is None:
+        st.session_state["qt_msg"] = f"查不到 {code} 的兩年日K（興櫃股票、或上市未滿半年的股票沒有足夠歷史資料）。"
+        return False
+    c = got[0]
+    ex = [e for e in st.session_state["qt_extra"] if e != c] + [c]
+    st.session_state["qt_extra"] = ex[-5:]
+    st.session_state["qt_focus_code"] = c
+    left = [r for r in st.session_state.get("qt_cands") or [] if r["代號"] != c]
+    st.session_state["qt_cands"] = left or None
+    return True
+
+
 def render(name_lookup=None):
-    """name_lookup：代號→中文名稱（由 app 傳入官方名單）。"""
-    name_lookup = name_lookup or {}
+    """name_lookup：額外的代號→名稱（可省略，預設用官方名單）。"""
+    import re as _re
+    try:
+        table = name_table()
+    except Exception:  # noqa: BLE001
+        table = pd.DataFrame(columns=["代號", "名稱", "市場"])
+    lookup = dict(zip(table["代號"], table["名稱"]))
+    lookup.update(name_lookup or {})
     names = [n for n in bt.STRATEGIES if n != "買進持有"]
     st.session_state.setdefault("qt_extra", [])
+    try:
+        meta = dynamic_universe()
+    except Exception:  # noqa: BLE001
+        meta = default_meta()
+    st.session_state["qt_core"] = meta["core"]
     with st.form("qt_search", clear_on_submit=True, border=False):
         s1, s2 = st.columns([4, 1])
-        q = s1.text_input("查詢股票", placeholder="輸入任何台股或美股代號（如 2603、00878、NVDA）加進儀表板比較",
+        q = s1.text_input("查詢股票", placeholder="輸入代號或中文名稱（如 長榮、00878、輝達、NVDA）",
                           label_visibility="collapsed", max_chars=12, icon=":material/search:")
         go_ = s2.form_submit_button("查詢", width="stretch")
     if go_ and q.strip():
-        code = q.strip().upper()
-        import re as _re
-        if not _re.match(r"^[A-Z0-9.^-]{1,12}$", code):
-            st.warning("代號格式不正確，只能輸入英文字母、數字、. - ^。")
-        elif code in NAMES:
-            st.session_state["qt_focus"] = f"{NAMES[code]} {code}"
+        q = q.strip()
+        if not _re.match(r"^[\u4e00-\u9fffA-Za-z0-9.^\- ]{1,12}$", q):
+            st.warning("只能輸入中英文、數字與 . - ^，最多 12 字。")
         else:
-            with st.spinner(f"查詢 {code}…"):
-                got = load_symbol(code)
-            if got is None:
-                st.warning(f"查不到 {code} 的兩年日K（或上市未滿半年）。")
+            hits = find_stocks(q, table)
+            exact = hits[(hits["代號"].str.upper() == q.upper()) | (hits["名稱"].str.upper() == q.upper())]
+            if len(exact) == 1 or len(hits) == 1:
+                pick = (exact if len(exact) == 1 else hits).iloc[0]
+                others = hits[hits["代號"] != pick["代號"]]
+                # 例如「長榮」直接加入長榮，同時列出長榮航、長榮鋼讓你選
+                st.session_state["qt_cands"] = others.to_dict("records") if len(others) else None
+                st.session_state["qt_cands_q"] = q
+                st.session_state["qt_cands_also"] = True
+                with st.spinner(f"查詢 {pick['名稱']} {pick['代號']}…"):
+                    _add_symbol(pick["代號"])
+            elif len(hits) > 1:
+                st.session_state["qt_cands"] = hits.to_dict("records")
+                st.session_state["qt_cands_q"] = q
+                st.session_state["qt_cands_also"] = False
+            elif _re.match(r"^[A-Z0-9.^-]{1,12}$", q.upper()):
+                with st.spinner(f"查詢 {q.upper()}…"):
+                    _add_symbol(q.upper())  # 名單裡沒有的代號（例如其他美股）也試著直接抓
             else:
-                c, mkt, _ = got
-                ex = [e for e in st.session_state["qt_extra"] if e != c] + [c]
-                st.session_state["qt_extra"] = ex[-5:]
-                st.session_state["qt_focus_code"] = c
+                st.warning(f"找不到名稱含「{q}」的股票，可以改用代號查詢。")
+    if st.session_state.get("qt_msg"):
+        st.warning(st.session_state.pop("qt_msg"))
+    cands = st.session_state.get("qt_cands")
+    if cands:
+        _qq = st.session_state.get("qt_cands_q", "")
+        st.caption(f"名稱也含「{_qq}」的還有 {len(cands)} 檔，點一下加入：" if st.session_state.get("qt_cands_also")
+                   else f"「{_qq}」找到 {len(cands)} 檔，點一下加入：")
+        cols = st.columns(min(len(cands), 4))
+        for i, r in enumerate(cands):
+            cols[i % len(cols)].button(f"{r['名稱']} {r['代號']}", key=f"qt_cand_{r['代號']}",
+                                       on_click=_add_symbol, args=(r["代號"],), width="stretch")
+    name_lookup = lookup
     extras = st.session_state["qt_extra"]
     if extras:
         st.caption("已加入比較：" + "、".join(f"{name_lookup.get(e, e)} {e}" for e in extras) + "（最多 5 檔）")
@@ -842,10 +1052,11 @@ def render(name_lookup=None):
             st.session_state["qt_extra"] = []
             st.session_state.pop("qt_focus_code", None)
             st.rerun()
-    focus_opts = [f"{n} {c}" for c, n, _ in UNIVERSE] + [f"{name_lookup.get(e, e)} {e}" for e in extras]
+    focus_opts = ([f"{meta['names'].get(c, c)} {c}" for c in meta["core"]]
+                  + [f"{name_lookup.get(e, e)} {e}" for e in extras])
     fc = st.session_state.pop("qt_focus_code", None)
     if fc:
-        st.session_state["qt_focus"] = next(o for o in focus_opts if o.endswith(" " + fc))
+        st.session_state["qt_focus"] = next((o for o in focus_opts if o.endswith(" " + fc)), focus_opts[0])
     if st.session_state.get("qt_focus") not in focus_opts:
         st.session_state.pop("qt_focus", None)
     c1, c2 = st.columns(2)
@@ -856,9 +1067,9 @@ def render(name_lookup=None):
 
     @st.fragment(run_every=60 if live else None)
     def _board():
-        with st.spinner("下載日K、計算因子與回測…"):
+        with st.spinner(f"下載 {len(meta['core'])} 檔日K、計算因子與回測…（第一次約需 20～40 秒）"):
             try:
-                prices = dict(load_universe())
+                prices = dict(load_universe(tuple(meta["sym"][c] for c in meta["core"])))
             except Exception as e:  # noqa: BLE001
                 prices = {}
                 st.caption(f"下載失敗：{type(e).__name__}")
@@ -869,8 +1080,13 @@ def render(name_lookup=None):
             got = load_symbol(e)
             if got:
                 prices[got[0]] = got[2]
+        try:
+            import market_data as md
+            market, _st = md.full_market()
+        except Exception:  # noqa: BLE001
+            market = None
         html, _ = build_html(prices, strategy, params, focus, paper=_load_paper(),
-                             extra_names={e: name_lookup.get(e, e) for e in extras})
+                             extra_names={e: name_lookup.get(e, e) for e in extras}, meta=meta, market=market)
         st.markdown(html, unsafe_allow_html=True)
         st.caption(("● 盤中每 60 秒自動更新（Yahoo 行情約延遲 15~20 分鐘）。" if live else
                     "目前非台股交易時段，顯示最近收盤資料；開盤時間會每 60 秒自動更新。")
