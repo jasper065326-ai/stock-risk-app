@@ -405,9 +405,10 @@ def line_chart(series_list, w=640, h=170, y_min=None, y_max=None, bands=(), y_fm
             p.append(f"<circle cx='{X(len(v) - 1):.1f}' cy='{Y(last[-1]):.1f}' r='3' fill='{color}' stroke='#fff' stroke-width='1.5'/>"
                      f"<circle cx='{X(len(v) - 1):.1f}' cy='{Y(last[-1]):.1f}' r='3' fill='none' stroke='{color}' class='qt-ping'/>")
     if x_labels and n > 1 and hasattr(idx, "strftime"):
+        dfmt = "%Y-%m" if (idx[-1] - idx[0]).days > 300 else "%m-%d"
         for i in (0, n // 2, n - 1):
             p.append(f"<text x='{X(i):.1f}' y='{h - 4}' class='qt-ax' text-anchor='{'start' if i == 0 else 'end' if i == n - 1 else 'middle'}'>"
-                     f"{idx[i]:%m-%d}</text>")
+                     f"{idx[i].strftime(dfmt)}</text>")
     p.append("</svg>")
     return "".join(p)
 
