@@ -61,9 +61,15 @@ def test_crypto_board_uses_okx():
     assert "本站不真下單" in src
 
 def test_crypto_has_its_own_tab():
-    nav = src.index("_NAV_PAGES")
-    order = src[nav:src.index("]", nav)]
+    nav = src.index("_NAV_GROUPS = {")
+    order = src[nav:src.index("}", nav)]
     assert order.index("大盤總覽") < order.index("加密貨幣") < order.index("個股概況")
+    # 大分頁最多 7 個
+    ns = {}
+    exec(order + "}", ns)
+    assert len(ns["_NAV_GROUPS"]) <= 7
+    pages = [p for ps in ns["_NAV_GROUPS"].values() for p in ps]
+    assert len(pages) == len(set(pages)) == 14
     assert 'if page == "加密貨幣":' in src
     assert "market_mode" not in src
 

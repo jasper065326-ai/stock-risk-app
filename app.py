@@ -127,6 +127,7 @@ st.html(
       .block-container {{ padding:0.05rem 0.35rem 1.5rem; }}
       [data-testid="stHeading"] h1 {{ font-size: 1.85rem; }}
       [data-testid="stHeading"] h2 {{ font-size: 1.35rem; }}
+      .st-key-nav_scroll [data-testid="stButton"] button {{ padding: 0.4rem 0.72rem; font-size: 0.95rem; }}
     }}
     </style>
     """
@@ -136,22 +137,37 @@ _tc.title("J台股看盤")
 if _rc.button("🔄 更新", help="清除快取、重新抓最新資料"):
     st.cache_data.clear()
     st.rerun()
-_NAV_PAGES = ["量化終端", "大盤總覽", "熱力圖", "加密貨幣", "個股概況", "ETF專區", "技術分析", "AI操盤室", "量化回測", "模擬練習", "法人動態", "資券變化", "基本財報", "選股器"]
+# 導覽：6 個大分頁，每個大分頁底下有小分頁。程式內部仍用小分頁名稱（page_choice）判斷要顯示什麼，
+# 所以各頁原本的 `if page == "個股概況":` 都不用改；別處把 page_choice 設成某個小分頁，也會自動跳到對的大分頁。
+_NAV_GROUPS = {
+    "首頁": ["量化終端"],
+    "市場": ["大盤總覽", "熱力圖", "加密貨幣"],
+    "個股": ["個股概況", "技術分析", "基本財報", "法人動態", "資券變化"],
+    "選股": ["選股器", "ETF專區"],
+    "量化": ["量化回測", "AI操盤室"],
+    "練習": ["模擬練習"],
+}
+_NAV_PAGES = [_p for _ps in _NAV_GROUPS.values() for _p in _ps]
 _OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報", "遊戲區": "模擬練習", "模擬交易": "模擬練習", "資金管理": "模擬練習"}
 if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
     st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
 if st.session_state.get("page_choice") not in _NAV_PAGES:
     st.session_state["page_choice"] = "量化終端"  # 首頁：J 量化終端
+_cur_page = st.session_state["page_choice"]
+_cur_group = next(_g for _g, _ps in _NAV_GROUPS.items() if _cur_page in _ps)
+st.session_state[f"nav_last_{_cur_group}"] = _cur_page  # 記住每個大分頁上次看的小分頁
 with st.container(key="nav_scroll"):
-    _nav_cols = st.columns(len(_NAV_PAGES))
-    for _col, _label in zip(_nav_cols, _NAV_PAGES):
-        if _col.button(
-            _label,
-            type="primary" if st.session_state["page_choice"] == _label else "secondary",
-        ):
-            st.session_state["page_choice"] = _label
+    _nav_cols = st.columns(len(_NAV_GROUPS))
+    for _col, _label in zip(_nav_cols, _NAV_GROUPS):
+        if _col.button(_label, type="primary" if _label == _cur_group else "secondary", key=f"nav_{_label}"):
+            st.session_state["page_choice"] = st.session_state.get(f"nav_last_{_label}", _NAV_GROUPS[_label][0])
             st.rerun()
-
+if len(_NAV_GROUPS[_cur_group]) > 1:
+    _sub = st.segmented_control("小分頁", _NAV_GROUPS[_cur_group], default=_cur_page,
+                                key=f"subnav_{_cur_group}_{_cur_page}", label_visibility="collapsed")
+    if _sub and _sub != _cur_page:
+        st.session_state["page_choice"] = _sub
+        st.rerun()
 
 # =========================
 # 登入（Google）＋雲端存檔（Supabase）
