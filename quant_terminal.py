@@ -724,7 +724,7 @@ MKT_COLOR = {"上市": "#1458a8", "上櫃": "#7b1fa2", "興櫃": "#b26a00", "自
 
 
 def build_html(prices, strategy, params, focus, paper=None, now=None, extra_names=None, meta=None,
-               market=None, ladder_market="全部", us=None, us_idx=None):
+               market=None, ladder_market="全部", us=None, us_idx=None, market_status=None):
     extra_names = extra_names or {}
     meta = meta or default_meta()
     NAMES_ = {**meta["names"], **extra_names}
@@ -918,8 +918,14 @@ def build_html(prices, strategy, params, focus, paper=None, now=None, extra_name
             idx_html = "<div class='qt-kv' style='grid-template-columns:repeat(4,minmax(0,1fr));margin:2px 0 8px'>" + "".join(
                 f"<div>{r['名稱']}<b style='color:{_col(r['漲跌幅'])}'>{r['漲跌幅']:+.2f}%</b>"
                 f"<span style='font-size:10px;color:#888'>{r['收盤']:,.0f}</span></div>" for _, r in us_idx.iterrows()) + "</div>"
+        miss_txt = ""
+        if market_status:
+            miss = [k for k in ("上市", "上櫃", "興櫃") if market_status.get(k) is None]
+            if miss:
+                why = "；".join(f"{k}：{v}" for k, v in market_status.get("_errors", {}).items() if v)
+                miss_txt = f"<div class='qt-note' style='color:#b26a00'>⚠ {'、'.join(miss)} 這次抓不到（{esc(why)}），稍後會自動重試。</div>"
         mkt_html = (f"<div class='qt-p qt-s7'><div class='qt-h'><span>◆ 全市場 · 上市／上櫃／興櫃／美股</span>"
-                    f"<em>{tot:,} 檔股票（不含 ETF）</em></div>{idx_html}{''.join(bars)}"
+                    f"<em>{tot:,} 檔股票（不含 ETF）</em></div>{idx_html}{''.join(bars)}{miss_txt}"
                     "<div class='qt-note'>證交所、櫃買中心當日公開行情。興櫃以最新成交價對前一日均價計算，成交值為均價×股數估算。</div></div>")
         ih = md.industry_heat(market).head(24)
         tiles = []
@@ -1113,13 +1119,13 @@ def render(name_lookup=None):
                 prices[got[0]] = got[2]
         try:
             import market_data as md
-            market, _st = md.full_market()
+            market, market_status = md.full_market()
             us, us_idx = md.us_market()
         except Exception:  # noqa: BLE001
-            market, us, us_idx = None, None, None
+            market, us, us_idx, market_status = None, None, None, None
         html, _ = build_html(prices, strategy, params, focus, paper=_load_paper(),
                              extra_names={e: name_lookup.get(e, e) for e in extras}, meta=meta, market=market,
-                             ladder_market=ladder_market, us=us, us_idx=us_idx)
+                             ladder_market=ladder_market, us=us, us_idx=us_idx, market_status=market_status)
         st.markdown(html, unsafe_allow_html=True)
         st.caption(("● 盤中每 60 秒自動更新（Yahoo 行情約延遲 15~20 分鐘）。" if live else
                     "目前非台股交易時段，顯示最近收盤資料；開盤時間會每 60 秒自動更新。")

@@ -31,15 +31,39 @@ STOCK_RE = re.compile(r"^\d{4}$")
 ETF_RE = re.compile(r"^00\d{2,4}[A-Z]?$")
 
 
-def _get(url, timeout=15):
+ERRORS = {}  # 最近一次失敗原因（顯示在畫面上，方便判斷是逾時、被擋還是格式變了）
+
+
+def _get(url, timeout=(10, 40), tries=2):
+    """抓官方 JSON：requests 失敗就改用 urllib 再試，兩種都失敗才放棄並記錄原因。"""
+    import json as _json
+    import time as _time
+    from urllib.request import Request, urlopen
     import requests
-    try:
-        r = requests.get(url, timeout=timeout, headers={"User-Agent": "Mozilla/5.0"})
-        r.raise_for_status()
-        data = r.json()
-        return data if isinstance(data, list) else None
-    except Exception:  # noqa: BLE001
-        return None
+    head = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Accept": "application/json"}
+    last = ""
+    for i in range(tries):
+        try:
+            r = requests.get(url, timeout=timeout, headers=head)
+            r.raise_for_status()
+            data = r.json()
+            if isinstance(data, list):
+                ERRORS.pop(url, None)
+                return data
+            last = f"格式不是清單（{type(data).__name__}）"
+        except Exception as e:  # noqa: BLE001
+            last = f"{type(e).__name__}: {str(e)[:90]}"
+        try:
+            with urlopen(Request(url, headers=head), timeout=timeout[1]) as resp:
+                data = _json.loads(resp.read().decode("utf-8-sig"))
+            if isinstance(data, list):
+                ERRORS.pop(url, None)
+                return data
+        except Exception as e:  # noqa: BLE001
+            last = f"{type(e).__name__}: {str(e)[:90]}"
+        _time.sleep(0.8 * (i + 1))
+    ERRORS[url] = last
+    return None
 
 
 def num(v):
@@ -141,6 +165,8 @@ def full_market():
     ind = industry_map()
     df["產業"] = np.where(df["類型"] == "ETF", "ETF", df["代號"].map(ind).fillna("其他"))
     status = {k: (int((df["市場"] == k).sum()) if raw[k] is not None else None) for k in MARKETS}
+    urls = {"上市": TWSE_DAY, "上櫃": TPEX_DAY, "興櫃": ESB_DAY}
+    status["_errors"] = {k: ERRORS.get(urls[k], "") for k in MARKETS if status[k] is None}
     return df.reset_index(drop=True), status
 
 
@@ -268,14 +294,15 @@ def heatmap_block(key="hm", n_default=60, markets_default="全部", show_control
         st.info("這個條件下沒有資料。")
         return
     st.plotly_chart(treemap(d, by_market=(mkt == "全部")), width="stretch", config={"displayModeBar": False}, key=f"{key}_fig", theme=None)
-    miss = [m for m, v in status.items() if v is None]
+    miss = [m for m in MARKETS if status.get(m) is None]
     st.caption(f"顯示 {len(d)} 檔（{mkt}{'、含 ETF' if etf else ''}）。"
                + ("先分上市／上櫃／興櫃，再依產業分組（上市 50%、上櫃 30%、興櫃 20% 的檔數）。" if mkt == "全部"
                   else "美股約 100 檔大型股，依產業分組，成交值＝收盤價×成交股數（美元）。" if mkt == "美股" else "依產業分組。")
                + "方塊大小＝成交值，紅漲綠跌。"
                "點產業方塊可放大，點上方路徑可返回。來源：證交所、櫃買中心公開資料；"
                "興櫃以最新成交價對前一日均價計算。"
-               + (f"　⚠️ {'、'.join(miss)} 這次抓不到，未顯示。" if miss else ""))
+               + (f"　⚠️ {'、'.join(miss)} 這次抓不到，未顯示（{'；'.join(f'{k}：{v}' for k, v in status.get('_errors', {}).items() if v)}）。"
+                  if miss else ""))
 
 
 def render_page():
