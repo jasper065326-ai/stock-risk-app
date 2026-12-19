@@ -241,14 +241,25 @@ def treemap(df: pd.DataFrame, height=560, by_market=False):
                 colors.append(chg_color(r["漲跌幅"]))
                 hover.append(f"{r['名稱']} {r['代號']}（{r['市場']}・{r['產業']}）<br>收盤 {r['收盤']:,.2f}　{r['漲跌幅']:+.2f}%"
                              f"<br>成交值 {r['成交值'] / 1e8:,.2f} 億")
-    leaf = {f"{(r['市場'] + '/') if by_market else ''}{r['產業']}/{r['代號']}": r["成交值"] for _, r in df.iterrows()}
+    # 分市場時，每個市場佔固定面積比例（上市 50%、上櫃 30%、興櫃 20%），市場內再依成交值分；
+    # 否則興櫃成交值太小，方塊會小到看不見
+    share = {"上市": 0.5, "上櫃": 0.3, "興櫃": 0.2}
+    tot = float(df["成交值"].clip(lower=1).sum())
+    scale = {}
+    if by_market:
+        present = {m: float(df.loc[df["市場"] == m, "成交值"].clip(lower=1).sum()) for m in MARKETS}
+        wsum = sum(share[m] for m, v in present.items() if v > 0) or 1
+        scale = {m: (share[m] / wsum) * tot / v for m, v in present.items() if v > 0}
+    leaf = {f"{(r['市場'] + '/') if by_market else ''}{r['產業']}/{r['代號']}":
+            max(r["成交值"], 1) * scale.get(r["市場"], 1.0) for _, r in df.iterrows()}
     values = [max(float(leaf.get(i.replace(root + "/", "", 1), 0)), 0) if i.count("/") >= (2 if by_market else 1) else 0
               for i in ids]
     values = [max(v, 1) if v else 0 for v in values]
     fig = go.Figure(go.Treemap(
         ids=ids, labels=labels, parents=parents, values=values, branchvalues="remainder",
         marker=dict(colors=colors, line=dict(color="#fff", width=1)),
-        hovertext=hover, hoverinfo="text", textfont=dict(size=12, color="white"),
+        hovertext=hover, hoverinfo="text",
+        textfont=dict(size=12, color=["#111" if i in MARKETS or i == root else "white" for i in ids]),
         tiling=dict(pad=2), pathbar=dict(visible=True, textfont=dict(color="#111")),
         root_color="#ffffff", maxdepth=4 if by_market else 3))
     fig.update_layout(height=height, margin=dict(l=2, r=2, t=24, b=2), paper_bgcolor="#ffffff")
@@ -296,7 +307,7 @@ def heatmap_block(key="hm", n_default=60, markets_default="全部", show_control
     st.plotly_chart(treemap(d, by_market=(mkt == "全部")), width="stretch", config={"displayModeBar": False}, key=f"{key}_fig", theme=None)
     miss = [m for m in MARKETS if status.get(m) is None]
     st.caption(f"顯示 {len(d)} 檔（{mkt}{'、含 ETF' if etf else ''}）。"
-               + ("先分上市／上櫃／興櫃，再依產業分組（上市 50%、上櫃 30%、興櫃 20% 的檔數）。" if mkt == "全部"
+               + ("先分上市／上櫃／興櫃，再依產業分組；三個市場分別取 50%／30%／20% 的檔數與面積，市場內方塊大小＝成交值。" if mkt == "全部"
                   else "美股約 100 檔大型股，依產業分組，成交值＝收盤價×成交股數（美元）。" if mkt == "美股" else "依產業分組。")
                + "方塊大小＝成交值，紅漲綠跌。"
                "點產業方塊可放大，點上方路徑可返回。來源：證交所、櫃買中心公開資料；"

@@ -93,4 +93,8 @@ def test_treemap_by_market_has_three_levels():
     assert "上市" in ids and "上櫃" in ids and "興櫃" in ids
     assert "上櫃/半導體/6488" in ids and "興櫃/食品/1269" in ids
     vals = dict(zip(ids, fig.data[0].values))
-    assert vals["上櫃/半導體/6488"] == 96_500_000 and vals["上櫃"] == 0
+    assert vals["上櫃"] == 0
+    # 面積比例：上市 50%、上櫃 30%、興櫃 20%
+    area = {m: sum(v for i, v in vals.items() if i.startswith(m + "/") and i.count("/") == 2) for m in ("上市", "上櫃", "興櫃")}
+    tot = sum(area.values())
+    assert abs(area["上市"] / tot - 0.5) < 1e-6 and abs(area["興櫃"] / tot - 0.2) < 1e-6
