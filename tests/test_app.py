@@ -146,3 +146,53 @@ def test_security_input_check_and_escape():
 def test_secrets_not_tracked():
     import pathlib as _p
     assert ".streamlit/secrets.toml" in _p.Path(".gitignore").read_text(encoding="utf-8")
+
+def _extract(name, extra_ns=None):
+    tree = ast.parse(src)
+    fn = next(x for x in tree.body if isinstance(x, ast.FunctionDef) and x.name == name)
+    ns = dict(extra_ns or {})
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), "<test>", "exec"), ns)
+    return ns[name]
+
+def test_cumulative_rows_base_is_n_days_ago():
+    import pandas as pd
+    # 2025-12-31 收盤 100，2026 年第一天 110，最後一天 121
+    idx = pd.bdate_range("2025-12-01", periods=30)
+    closes = [100.0] * 23 + [110.0] * 6 + [121.0]
+    hist = pd.DataFrame({"Open": closes, "High": closes, "Low": closes,
+                         "Close": closes, "Volume": 1}, index=idx)
+    # 讓今年第一天是 idx[23]
+    assert idx[23].year == 2026 and idx[22].year == 2025
+    rows = {r["區間"]: r for r in _extract("_cumulative_rows")(hist)}
+    # 週 = 5 個交易日前（110）-> +10%，不是區間第一天
+    assert rows["週"]["漲跌幅%"] == 10.0
+    # 今年基準 = 去年最後收盤 100 -> +21%，不是今年第一天 110
+    assert rows["今年"]["漲跌幅%"] == 21.0
+    # 資料只有 30 筆，季(63)以上不列
+    assert "季" not in rows and "1年" not in rows
+
+def test_official_rows_parse_ex_dividend_change():
+    import math as _math
+    import pandas as pd
+    parse = _extract("_parse_official_rows",
+                     {"pd": pd, "math": _math, "_num": _extract("_num", {"math": _math})})
+    rows = parse([
+        ["115/09/15", "1,000", "0", "2,405.00", "2,405.00", "2,380.00", "2,385.00", "+5.00", "1", ""],
+        ["115/09/16", "1,000", "0", "2,375.00", "2,395.00", "2,375.00", "2,380.00", "X0.00", "1", ""],
+    ])
+    assert rows[0]["Change"] == 5.0
+    # 除息日 X0.00 = 對參考價 0，不是收盤差 -5
+    assert rows[1]["Change"] == 0.0
+
+def test_ma_alignment_definition_includes_ma5():
+    # 基本財報亮點/風險與技術分析頁同一定義（現價+MA5+MA20+MA60）
+    assert "current > ma5 > ma20 > ma60" in src
+    assert "current < ma5 < ma20 < ma60" in src
+    assert "latest_price > last[\"MA5\"] > last[\"MA20\"] > last[\"MA60\"]" in src
+
+def test_five_condition_sensitivity_uses_full_conditions():
+    sens = src[src.index("參數敏感度（爆量倍數）"):]
+    sens = sens[:sens.index("專業數據報表")]
+    assert "_hist.shift(1)>_hist.shift(2)" in sens
+    assert "_c>_c.shift(1)" in sens
+    assert "爆量1.5倍" not in src  # 說明文字跟著滑桿走，不寫死

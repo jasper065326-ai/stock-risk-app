@@ -7,9 +7,12 @@ import quant_exit as q
 # Load the previous core without executing Streamlit.
 p=Path(sys.argv[1]) if len(sys.argv)>1 else Path(__file__).resolve().parents[1]/ "app.py"
 tree=ast.parse(p.read_text())
-f=next(x for x in tree.body if isinstance(x,ast.FunctionDef) and x.name=="_jq_simulate")
+f=next((x for x in tree.body if isinstance(x,ast.FunctionDef) and x.name=="_jq_simulate"),None)
+# _jq_simulate 已從 app.py 移除；要做新舊對照請把舊版 app.py 路徑當參數傳入，
+# 沒傳就跳過對照段，其餘 quant_exit 行為測試照跑。
 g={"pd":pd}
-exec(compile(ast.Module(body=[f],type_ignores=[]),"<baseline>","exec"),g)
+if f is not None:
+ exec(compile(ast.Module(body=[f],type_ignores=[]),"<baseline>","exec"),g)
 rng=np.random.default_rng(7)
 idx=pd.bdate_range("2020-01-01",periods=300)
 cl=100*np.cumprod(1+rng.normal(.0002,.017,len(idx)))
@@ -17,13 +20,16 @@ op=cl*(1+rng.normal(0,.003,len(idx)))
 d=pd.DataFrame({"Open":op,"High":np.maximum(op,cl)*1.01,"Low":np.minimum(op,cl)*.99,"Close":cl,"Volume":1000},index=idx)
 sig=pd.Series(np.arange(len(d))%17==0,index=idx);ex=pd.Series(np.arange(len(d))%13==0,index=idx)
 ready=pd.Series(True,index=idx);reg=pd.Series("多頭",index=idx)
-old=g["_jq_simulate"](d,sig,ex,80,len(d),.002,.005)
-new=q.simulate(d,sig,ex,ready,reg,80,len(d),.002,.005)
-for key in ("return","benchmark","drawdown","win","expectancy"):
+if f is not None:
+ old=g["_jq_simulate"](d,sig,ex,80,len(d),.002,.005)
+ new=q.simulate(d,sig,ex,ready,reg,80,len(d),.002,.005)
+ for key in ("return","benchmark","drawdown","win","expectancy"):
     assert math.isclose(old[key],new[key],abs_tol=1e-8),(key,old[key],new[key])
-assert old["count"]==new["count"] and old["open"]==new["open"]
-assert np.allclose(old["equity"]["策略"],new["equity"]["策略"])
-print("PASS V7 parity: return, trades, equity, drawdown, costs")
+ assert old["count"]==new["count"] and old["open"]==new["open"]
+ assert np.allclose(old["equity"]["策略"],new["equity"]["策略"])
+ print("PASS V7 parity: return, trades, equity, drawdown, costs")
+else:
+ print("SKIP V7 parity: baseline _jq_simulate not in app.py (pass old app.py path to compare)")
 # Close decision then next open, deliberately large gap.
 idx=pd.bdate_range("2021-01-01",periods=35)
 d=pd.DataFrame({"Open":100.,"High":102.,"Low":98.,"Close":100.,"Volume":1000},index=idx)
