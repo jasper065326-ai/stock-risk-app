@@ -3343,7 +3343,7 @@ if page == "AI操盤室":
                     st.info("這段期間沒有同時符合五條件的訊號。沒有訊號也是結果，不放寬條件湊數。")
                 else:
                     _r=_trades["未來報酬%"]/100; _win=(_r>0).mean()*100
-                    _eq=1+(_r*0.02).cumsum()  # 固定2%倉位，不全倉複利; _dd=(_eq/_eq.cummax()-1).min()*100
+                    _eq=1+(_r*0.02).cumsum(); _dd=(_eq/_eq.cummax()-1).min()*100
                     _half=len(_trades)//2; _oos=_trades.iloc[_half:]["未來報酬%"] if _half else _trades["未來報酬%"]
                     import numpy as _np; _rng=_np.random.default_rng(42)
                     _mc=[_np.sum(_rng.choice(_r.values,size=min(100,len(_r)),replace=True)*0.02) for _ in range(500)]
