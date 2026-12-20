@@ -3477,7 +3477,7 @@ if page == "AI操盤室":
         for _p in range(200):
             _eq = 1.0; _path = [1.0]
             for _t in range(100):
-                _eq *= 1 + (0.2398 if _mrng.random() < 0.187 else -0.0683)
+                _eq *= 1 + 0.02*(0.2398 if _mrng.random() < 0.187 else -0.0683)
                 _path.append(max(_eq, 0.001))
             _paths.append(_path)
         _med = [_stat.median(_paths[p][t] for p in range(200)) for t in range(101)]
@@ -3578,7 +3578,7 @@ if page == "AI操盤室":
 <div class="qd-note">評分為原型示意算法（離 C 越近分數越高），未經回測驗證，不可當買進依據。資料日期 2026-12-18 收盤，來源 Yahoo Finance 公開日K（非官方）；之後由每日掃描更新，本頁不假裝即時。僅觀察名單，非買賣建議。</div></div>
 <div class="qd-panel" style="border-right:none"><div class="qd-title">蒙地卡羅模擬 • 勝率 18.7% / 平均賺 +23.98% / 平均賠 -6.83%</div>
 {_mc_svg}
-<div class="qd-note">模擬 200 條路徑 × 100 筆複利（紅線為中位數路徑，中位終值 {(_med[-1]-1)*100:+.1f}%，正報酬路徑 {_pos}/200）。參數來自波段回測 v1，期望值約 -1.08%/筆；模擬結果多數向下，符合負期望。虛線為本金。</div></div>
+<div class="qd-note">模擬 200 條路徑 × 100 筆（每筆固定2%倉位）（紅線為中位數路徑，中位終值 {(_med[-1]-1)*100:+.1f}%，正報酬路徑 {_pos}/200）。參數來自波段回測 v1，期望值約 -1.08%/筆；模擬結果多數向下，符合負期望。虛線為本金。</div></div>
 {_paper_panel}
 <div class="qd-panel" style="border-right:none"><div class="qd-title">研究紀錄 • LOG</div>
 <div class="qd-note">
