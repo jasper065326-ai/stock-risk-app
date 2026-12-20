@@ -105,22 +105,29 @@ _tc.title("J台股看盤")
 if _rc.button("🔄 重新整理"):
     st.cache_data.clear()
     st.rerun()
-_NAV_PAGES = ["大盤總覽", "熱力圖", "加密貨幣", "個股概況", "ETF專區", "技術分析", "AI操盤室", "模擬練習", "法人動態", "資券變化", "基本財報", "選股器"]
+_NAV_GROUPS = {"大盤":["大盤總覽","熱力圖","加密貨幣"],"個股":["個股概況","技術分析","法人動態","資券變化","基本財報"],"ETF專區":["ETF專區"],"AI操盤室":["AI操盤室"],"模擬練習":["模擬練習"],"選股器":["選股器"]}
+_NAV_PAGES = [x for v in _NAV_GROUPS.values() for x in v]
 _OLD_PAGE_MAP = {"走勢圖": "個股概況", "河流圖": "基本財報", "遊戲區": "模擬練習", "模擬交易": "模擬練習", "資金管理": "模擬練習"}
 if st.session_state.get("page_choice") in _OLD_PAGE_MAP:
     st.session_state["page_choice"] = _OLD_PAGE_MAP[st.session_state["page_choice"]]
 if st.session_state.get("page_choice") not in _NAV_PAGES:
     st.session_state["page_choice"] = "個股概況"
 with st.container(key="nav_scroll"):
-    _nav_cols = st.columns(len(_NAV_PAGES))
-    for _col, _label in zip(_nav_cols, _NAV_PAGES):
+    _nav_cols = st.columns(len(_NAV_GROUPS))
+    for _col, _label in zip(_nav_cols, _NAV_GROUPS):
         if _col.button(
             _label,
-            type="primary" if st.session_state["page_choice"] == _label else "secondary",
+            type="primary" if st.session_state["page_choice"] in _NAV_GROUPS[_label] else "secondary",
         ):
-            st.session_state["page_choice"] = _label
+            st.session_state["page_choice"] = _NAV_GROUPS[_label][0]
             st.rerun()
 
+
+_grp=[k for k,v in _NAV_GROUPS.items() if st.session_state["page_choice"] in v][0]
+if len(_NAV_GROUPS[_grp])>1:
+    _sub=st.pills("子分頁",_NAV_GROUPS[_grp],default=st.session_state["page_choice"],key="sub_nav")
+    if _sub and _sub!=st.session_state["page_choice"]:
+        st.session_state["page_choice"]=_sub; st.rerun()
 
 # =========================
 # 登入（Google）＋雲端存檔（Supabase）
