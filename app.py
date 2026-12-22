@@ -3324,7 +3324,10 @@ if page == "模擬練習" and _practice_section == "資金管理":
 if page == "AI操盤室":
     st.header("J 量化研究引擎")
     st.caption("邏輯性・規律性・數據化・可驗證性・紀律性。歷史回測僅供研究，非投資建議，不保證未來獲利。")
-    _ai_section = st.radio("研究區塊", ["五條件回測", "波段回測", "量化儀表板", "AI解讀"], horizontal=True, key="ai_section")
+    _ai_section = st.radio("研究區塊", ["五條件回測", "波段回測", "量化儀表板", "AI解讀", "J-06 籌碼與市場狀態"], horizontal=True, key="ai_section")
+    if _ai_section == "J-06 籌碼與市場狀態":
+        from j06 import render as render_j06
+        render_j06(get_daily_history, get_insti_history, st.session_state.get("stock_code", "2330"))
     if _ai_section == "五條件回測":
         _qc = st.text_input("研究代號", value=st.session_state.get("stock_code","2330"), key="quant_code").strip().upper()
         _hold = st.selectbox("持有天數", [5,10,20], index=0, key="quant_hold")
