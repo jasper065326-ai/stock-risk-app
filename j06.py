@@ -245,8 +245,13 @@ def render(get_history, get_insti=None, default_code="2330"):
     st.write(f"**有效特徵 {len(x.columns)} 項｜連續完整特徵 {len(x)} 日｜樣本外 {len(probs)} 日**")
     st.subheader("市場狀態機率")
     chart=pd.DataFrame({"目前狀態":now,"5筆交易日後狀態":future},index=STATES)*100
-    st.bar_chart(chart)
-    st.caption("HMM 三個隱藏狀態依訓練期間5日報酬中心排序；是模型狀態機率，不是未來上漲機率。5日推演使用固定轉移矩陣，並非價格預測。")
+    fig=go.Figure()
+    for col,color in [("目前狀態","#2563eb"),("5筆交易日後狀態","#f59e0b")]:
+        fig.add_trace(go.Bar(name=col,x=STATES,y=chart[col],marker_color=color,hovertemplate="%{x}：%{y:.2f}%<extra></extra>"))
+    fig.update_layout(barmode="group",yaxis=dict(range=[0,100],ticksuffix="%"),height=330,margin=dict(l=10,r=10,t=10,b=10),legend=dict(orientation="h",y=-0.2))
+    st.plotly_chart(fig,width="stretch")
+    st.dataframe(chart.round(2),width="stretch")
+    st.caption("HMM 三個隱藏狀態依訓練期間5日報酬中心排序；是模型狀態機率，不是未來上漲機率。5日推演使用固定轉移矩陣，並非價格預測；機率未校準，接近100%也不代表確定。")
     state_table=pd.DataFrame(model["trans"]*100,index=STATES,columns=STATES)
     st.caption("目前機率來自全可用近期訓練窗的最後一筆濾波；歷史模型績效另以樣本外計算。")
     st.dataframe(pd.DataFrame({"訓練5日報酬中心 (%)":model["state_return"]*100,"訓練濾波平均占比 (%)":model["occupancy"]*100},index=STATES).round(2),width="stretch")
@@ -277,7 +282,7 @@ def render(get_history, get_insti=None, default_code="2330"):
         st.write(f"已結算交易資產曲線最大回撤：{dd:.2%}（全資金單股、非逐日盯市）。")
         st.line_chart(equity)
         st.dataframe(trades,hide_index=True,width="stretch")
-        st.download_button("下載樣本外事件結果",trades.to_csv(index=False).encode("utf-8-sig"),file_name=f"J06_{code}_oos.csv",key="j06_export")
+        st.download_button("下載樣本外事件結果",trades.to_csv(index=False).encode("utf-8-sig"),file_name=f"J06_{code}_oos.csv",key="j06_export",on_click="ignore")
         st.warning("尚未證明有效。單股、樣本依賴、選股偏差、未還原價格、成交限制均可能影響結論。" + (" 交易不足30筆，證據尤其薄弱。" if len(r)<30 else " 即使超過30筆也仍需獨立驗證。"))
     if fetch_insti and get_insti and sym and (sym.endswith(".TW") or sym.endswith(".TWO")):
         try:
