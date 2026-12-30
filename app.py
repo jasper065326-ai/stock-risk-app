@@ -188,12 +188,26 @@ def _db_request(method, path, payload=None):
 
 
 def _db_load(email):
+    """讀取雲端資料。回傳 (成功與否, 資料列)。
+    讀取失敗時成功與否為 False，呼叫端不可把失敗當成「沒有存檔」。
+    成功但尚無資料列時，資料列為 None，代表新帳號，之後可以寫入。
+    """
     from urllib.parse import quote as _q
     _rows = _db_request("GET", f"user_data?email=eq.{_q(email)}&select=*")
-    return _rows[0] if _rows else None
+    if _rows is None or not isinstance(_rows, list):
+        return False, None
+    return True, (_rows[0] if _rows else None)
+
+
+def _cloud_ready_to_save(email):
+    """只有這個帳號已成功讀取過雲端資料，才允許寫入。"""
+    return bool(email) and st.session_state.get("cloud_loaded_for") == email
 
 
 def _db_save(email):
+    # 讀取失敗時 session 可能是空白預設值，寫入會覆蓋使用者真正存過的資料
+    if not _cloud_ready_to_save(email):
+        return False
     _notes = {k[5:]: v for k, v in st.session_state.items()
               if k.startswith("note_") and v}
     _db_request("POST", "user_data", {
@@ -202,6 +216,35 @@ def _db_save(email):
         "notes": _notes,
         "alarms": st.session_state.get("price_alarms", {}),
     })
+    return True
+
+
+def _apply_cloud_row(cloud):
+    _url_fav = [c for c in st.query_params.get("fav", "").split(",")
+                if c.isalnum() and 4 <= len(c) <= 6]
+    _merged = list(dict.fromkeys(
+        (st.session_state.get("watchlist") or []) + _url_fav
+        + (cloud.get("favorites") or [])))
+    st.session_state["watchlist"] = _merged[:30]
+    for _code, _text in (cloud.get("notes") or {}).items():
+        st.session_state.setdefault(f"note_{_code}", _text)
+    if cloud.get("alarms"):
+        st.session_state["price_alarms"] = cloud["alarms"]
+
+
+def _load_cloud_user_data(email):
+    """登入後載入雲端資料。讀取失敗時不標記已載入，之後會再試，且禁止寫入。"""
+    if not email:
+        return False
+    if st.session_state.get("cloud_loaded_for") == email:
+        return True
+    _ok, _cloud = _db_load(email)
+    if not _ok:
+        return False
+    if _cloud:
+        _apply_cloud_row(_cloud)
+    st.session_state["cloud_loaded_for"] = email
+    return True
 
 
 def _current_user_email():
@@ -220,21 +263,10 @@ except Exception:
 if not _login_ready:
     st.sidebar.info("登入尚未設定完成")
 _user_email = _current_user_email()
-# 登入後載入雲端資料（每個帳號只載入一次，與本機最愛合併）
-if _user_email and st.session_state.get("cloud_loaded_for") != _user_email:
-    _cloud = _db_load(_user_email)
-    if _cloud:
-        _url_fav = [c for c in st.query_params.get("fav", "").split(",")
-                    if c.isalnum() and 4 <= len(c) <= 6]
-        _merged = list(dict.fromkeys(
-            (st.session_state.get("watchlist") or []) + _url_fav
-            + (_cloud.get("favorites") or [])))
-        st.session_state["watchlist"] = _merged[:30]
-        for _code, _text in (_cloud.get("notes") or {}).items():
-            st.session_state.setdefault(f"note_{_code}", _text)
-        if _cloud.get("alarms"):
-            st.session_state["price_alarms"] = _cloud["alarms"]
-    st.session_state["cloud_loaded_for"] = _user_email
+# 登入後載入雲端資料（每個帳號只在讀取成功後標記一次，與本機最愛合併）
+_cloud_ready = _load_cloud_user_data(_user_email) if _user_email else False
+if _user_email and not _cloud_ready:
+    st.warning("資料暫時無法讀取，為避免覆蓋已儲存的內容，暫停儲存")
 
 # =========================
 # 1. 股票資料查詢
@@ -3833,7 +3865,8 @@ if page == "個股概況":
             "行情資料來自臺灣證券交易所、證券櫃檯買賣中心公開資料與 Yahoo Finance，"
             "新聞標題來自 Google News，登入服務由 Google 提供。"
             "未滿 18 歲使用者請在家長或監護人同意下使用。"
-            "其他疑問請透過網站公告的聯絡方式提出（聯絡方式待填寫）。"
+            "其他疑問或資料相關問題，請至 GitHub Issues 回報："
+            "https://github.com/jasper065326-ai/stock-risk-app/issues。"
         )
         st.markdown("**服務條款與退款政策**")
         st.write(
@@ -3857,8 +3890,8 @@ if page == "個股概況":
 
 
 
-    # 雲端同步：最愛/筆記/鬧鈴有變更時才寫入
-    if (_user_email and st.session_state.get("cloud_loaded_for") == _user_email
+    # 雲端同步：最愛/筆記/鬧鈴有變更時才寫入；讀取失敗時絕不寫入
+    if (_cloud_ready and _user_email
             and st.session_state.get("cloud_deleted_for") != _user_email):
         _sync_state = json.dumps({
             "f": st.session_state.get("watchlist", []),
@@ -3867,8 +3900,8 @@ if page == "個股概況":
             "a": st.session_state.get("price_alarms", {}),
         }, sort_keys=True, ensure_ascii=False)
         if st.session_state.get("cloud_last_sync") != _sync_state:
-            _db_save(_user_email)
-            st.session_state["cloud_last_sync"] = _sync_state
+            if _db_save(_user_email):
+                st.session_state["cloud_last_sync"] = _sync_state
 
 if page == "模擬練習" and _practice_section == "遊戲區":
     st.subheader("遊戲區：K線盲測")
