@@ -1,0 +1,37 @@
+# Streamlit Community Cloud sleeps after inactivity. A plain HTTP ping only
+# fetches the static shell, so this job opens the live app in headless Chromium
+# and clicks "Yes, get this app back up!" when that wake-up button is shown.
+name: Keep Streamlit awake
+
+on:
+  schedule:
+    # Every 6 hours. Streamlit Community Cloud typically sleeps after ~12 hours idle.
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/keep-awake.yml"
+      - ".github/scripts/keep_awake.py"
+
+permissions:
+  contents: read
+
+jobs:
+  keep-awake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Playwright and Chromium
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+
+      - name: Open the app and wake it if needed
+        run: python .github/scripts/keep_awake.py
