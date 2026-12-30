@@ -196,3 +196,90 @@ def test_five_condition_sensitivity_uses_full_conditions():
     assert "_hist.shift(1)>_hist.shift(2)" in sens
     assert "_c>_c.shift(1)" in sens
     assert "爆量1.5倍" not in src  # 說明文字跟著滑桿走，不寫死
+
+
+def _cloud_ns(request_impl, session=None, query_fav=""):
+    class _State(dict):
+        def get(self, key, default=None):
+            return super().get(key, default)
+        def setdefault(self, key, default=None):
+            return super().setdefault(key, default)
+    class _Query(dict):
+        def get(self, key, default=None):
+            return super().get(key, default)
+    class _St:
+        session_state = _State(session or {})
+        query_params = _Query({"fav": query_fav} if query_fav else {})
+    ns = {"st": _St(), "_db_request": request_impl}
+    start = src.index("def _db_load")
+    end = src.index("\ndef _current_user_email")
+    exec(src[start:end], ns)
+    return ns
+
+
+def test_privacy_contact_uses_github_issues_not_placeholder():
+    assert "聯絡方式待填寫" not in src
+    assert "https://github.com/jasper065326-ai/stock-risk-app/issues" in src
+    assert "GitHub Issues" in src
+    privacy = src[src.index("**隱私權政策**"):src.index("**服務條款與退款政策**")]
+    assert "jasper065326@" not in privacy
+    assert "@gmail.com" not in privacy
+
+
+def test_failed_cloud_read_is_not_treated_as_empty_account():
+    calls = []
+    def boom(method, path, payload=None):
+        calls.append((method, path, payload))
+        return None
+    ns = _cloud_ns(boom, session={"watchlist": [], "price_alarms": {}})
+    ok, row = ns["_db_load"]("user@example.com")
+    assert ok is False and row is None
+    ready = ns["_load_cloud_user_data"]("user@example.com")
+    assert ready is False
+    assert ns["st"].session_state.get("cloud_loaded_for") is None
+    assert ns["_db_save"]("user@example.com") is False
+    assert [c[0] for c in calls] == ["GET", "GET"]
+    assert "資料暫時無法讀取，為避免覆蓋已儲存的內容，暫停儲存" in src
+    save_block = src[src.index("# 雲端同步"):]
+    assert "_cloud_ready" in save_block
+    assert "if _db_save(_user_email):" in save_block
+
+
+def test_successful_empty_cloud_read_allows_first_save():
+    calls = []
+    def fake(method, path, payload=None):
+        calls.append((method, path, payload))
+        if method == "GET":
+            return []
+        return [{"email": payload["email"]}]
+    ns = _cloud_ns(fake, session={"watchlist": ["2330"], "price_alarms": {}})
+    ready = ns["_load_cloud_user_data"]("user@example.com")
+    assert ready is True
+    assert ns["st"].session_state["cloud_loaded_for"] == "user@example.com"
+    assert ns["_db_save"]("user@example.com") is True
+    assert calls[0][0] == "GET"
+    assert calls[-1][0] == "POST"
+    assert calls[-1][2]["favorites"] == ["2330"]
+
+
+def test_successful_cloud_read_merges_saved_favorites_before_save():
+    calls = []
+    saved = {
+        "email": "user@example.com",
+        "favorites": ["2317"],
+        "notes": {"2317": "keep"},
+        "alarms": {"2317": {"direction": "漲到", "price": 100}},
+    }
+    def fake(method, path, payload=None):
+        calls.append((method, path, payload))
+        if method == "GET":
+            return [saved]
+        return [payload]
+    ns = _cloud_ns(fake, session={"watchlist": ["2330"], "price_alarms": {}})
+    assert ns["_load_cloud_user_data"]("user@example.com") is True
+    assert ns["st"].session_state["watchlist"] == ["2330", "2317"]
+    assert ns["st"].session_state["note_2317"] == "keep"
+    assert ns["st"].session_state["price_alarms"]["2317"]["price"] == 100
+    assert ns["_db_save"]("user@example.com") is True
+    assert calls[-1][2]["favorites"] == ["2330", "2317"]
+    assert calls[-1][2]["notes"] == {"2317": "keep"}
